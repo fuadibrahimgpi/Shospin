@@ -1103,7 +1103,7 @@
    *
    * "o paciente está em uso de timolol duas vezes ao dia, mantido timolol": o modelo
    * deixou tratamento null por já constar em medicacoes_em_uso, e a injeção escreveu
-   * "Nega uso de tratamentos" — o oposto da fala. Quando tratamento está vazio e a
+   * "Sem prescrição de tratamento" — o oposto da fala. Quando tratamento está vazio e a
    * fala liga "mantido/mantém/continua" a um remédio de medicacoes_em_uso, a linha
    * desse remédio (com a posologia já extraída) vira o tratamento. Só preenche
    * tratamento vazio; nunca altera o que o modelo escreveu.
@@ -1113,14 +1113,14 @@
    *
    * "o paciente está em uso de timolol duas vezes ao dia, mantido timolol": o modelo
    * deixou tratamento null por já constar em medicacoes_em_uso, e a injeção escreveu
-   * "Nega uso de tratamentos" — o oposto da fala. Quando tratamento está vazio e a
+   * "Sem prescrição de tratamento" — o oposto da fala. Quando tratamento está vazio e a
    * fala liga "mantido/mantém/continua" a um remédio de medicacoes_em_uso, a linha
    * desse remédio (com a posologia já extraída) vira o tratamento.
    *
    * Extensão 2026-10-26: cobre também manutenções de conduta em retorno/controle
    * (ex: "mantido óculos retorno para controle" com timolol em uso). Se a fala tem
    * verbo de manutenção e não há ordem de suspender, as medicações ativas em uso
-   * são preservadas no tratamento para impedir o placeholder "Nega uso de tratamentos".
+   * são preservadas no tratamento para impedir o placeholder "Sem prescrição de tratamento".
    * Se já há tratamento (ex.: colírio novo prescrito), os mantidos são mesclados.
    */
   const _VERBO_MANTER_RE = /\b(?:mantid[oa]s?|mantem|mantenho|manter|mantendo|continu(?:a|ar|e|o|ando)(?!\s+(?:a\s+|em\s+)?(?:acompanh\w*|vindo|vir|retorn\w*|monitor\w*|controle|consult\w*|avali\w*))|segue\s+com|seguir\s+com)\b/i;
@@ -1150,7 +1150,7 @@
       const suspenso = nomes.some(nome => {
         // DEPOIS do nome, "para" é preposição ("timolol para a pressão"), não o verbo
         // parar: lido como suspensão, o colírio mantido sumia do tratamento e o painel
-        // gravava "Nega uso de tratamentos" (revisão 2026-11-10). Só as formas que
+        // gravava "Sem prescrição de tratamento" (revisão 2026-11-10). Só as formas que
         // são inequivocamente do verbo contam aqui.
         const reSusp = new RegExp(`(?:${_VERBO_SUSPENDER_RE.source})\\s+(?:com\\s+)?(?:o|a|os|as)?\\s*${nome}|${nome}\\s+(?:suspend|interromp|par(?:ar|ou|e|em|ad[oa])\\b|para\\s+de\\b|descontinu|retir|cort)|nao\\s+precisa\\s+mais\\s+(?:de\\s+|do\\s+|da\\s+)?(?:o\\s+|a\\s+)?${nome}|nao\\s+(?:ping|us|tom|coloc)\\w*\\s+(?:mais\\s+)?(?:o\\s+|a\\s+|os\\s+|as\\s+)?${nome}|${nome}\\s+(?:\\w+\\s+){0,2}nao\\s+precisa\\s+mais`, 'i');
         return reSusp.test(fala);
@@ -2437,7 +2437,7 @@
 
   /**
    * TEXTO PADRÃO DO TRATAMENTO (regra do médico, 2026-11-12): quando NENHUM medicamento foi
-   * mencionado na conduta, o campo tratamento recebe "Nega uso de tratamentos". Quem
+   * mencionado na conduta, o campo tratamento recebe "Sem prescrição de tratamento". Quem
    * escreve o texto é o painel (`tratamentoPadrao`, em sidepanel-constants.js); este guard
    * decide só a EXCEÇÃO: o tratamento ficou vazio, mas a fala PRESCREVE ou MANTÉM uma
    * medicação. Escrever o texto padrão aí seria o oposto da fala; o campo fica vazio e o
@@ -2457,7 +2457,11 @@
    * comportamento de antes. Nenhum dos dois inventa prescrição. Não usa lista de remédios
    * própria: remédio vem do léxico, e o resto são palavras genéricas.
    */
-  const _VERBO_PRESCRICAO_TOKEN_RE = /^(?:passar|passo|prescrev\w*|receit\w*|indic\w*|manter|mantem|mantenho|mantido|mantida|mantidos|mantidas|mantendo|continu\w*|inici\w*|comec\w*|aplicar|aplique|aplica|pingar|pinga|pingue|pinguem|tomar|tome|colocar|coloque|coloca|passa|passe|trocar|troco|troque)$/;
+  // Pretérito NÃO é prescrição (2026-11-30): "começou a usar colírio", "iniciei o colírio", "continuou
+  // pingando" são histórico contado na anamnese — contavam como prescrição, suprimiam o texto padrão e o
+  // campo tratamento ia vazio ao prontuário. Só as formas de agora/ordem ("começar", "comece", "inicia")
+  // contam.
+  const _VERBO_PRESCRICAO_TOKEN_RE = /^(?:passar|passo|prescrev\w*|receit\w*|indic(?!ou$|ei$|aram$|ava$|avam$)\w*|manter|mantem|mantenho|mantido|mantida|mantidos|mantidas|mantendo|continu(?!ou$|aram$|ava$|avam$)\w*|inici(?!ou$|ei$|aram$|ava$|avam$)\w*|comec(?!ou$|ei$|aram$|ava$|avam$)\w*|aplicar|aplique|aplica|pingar|pinga|pingue|pinguem|tomar|tome|colocar|coloque|coloca|passa|passe|trocar|troco|troque)$/;
   const _VERBO_USAR_TOKEN_RE = /^(?:usar|use)$/;
   const _MODAL_ANTES_DE_USAR_RE = /^(?:pode|podem|vai|va|deve|devem|precisa|precisar|vamos|vou|quero|tem|tenha|recomendo|convem)$/;
   const _NEGACAO_TOKEN_RE = /^(?:nao|sem|nunca|nenhum|nenhuma|dispenso|dispensa|dispensar|desnecessario)$/;
@@ -2505,7 +2509,7 @@
         cloned.suprimirTextoPadraoTratamento = true;
         _pushAviso(cloned,
           `Tratamento: a fala indica medicação ("…${trecho}…"), mas o campo ficou vazio. ` +
-          'O texto "Nega uso de tratamentos" NÃO foi escrito — preencha o tratamento manualmente.');
+          'O texto "Sem prescrição de tratamento" NÃO foi escrito — preencha o tratamento manualmente.');
         log.push(`Texto padrão do tratamento suprimido — tratamento vazio com medicação prescrita/mantida na fala ("…${trecho}…")`);
         return;
       }
@@ -2587,12 +2591,12 @@
       if (naoNomeados.length) {
         linhas.push(`      ALERTA: fala cita ${naoNomeados.map(a => a.principio).join(', ')} e nem em_uso nem trat nomeiam`);
       }
-      // Ponto A: o painel troca tratamento vazio por "Nega uso de tratamentos" — salvo quando a
+      // Ponto A: o painel troca tratamento vazio por "Sem prescrição de tratamento" — salvo quando a
       // fala prescreve/mantém medicação (_guardTratamentoVazioComMedicacao): aí o campo fica vazio.
       if ((!d.tratamento || !String(d.tratamento).trim()) && (achados.length || genericos.length)) {
         linhas.push(cloned.suprimirTextoPadraoTratamento
-          ? '      ATENÇÃO: trat vazio com medicação prescrita/mantida na fala — o painel NÃO vai escrever "Nega uso de tratamentos"; o médico foi avisado para preencher'
-          : '      ATENÇÃO: trat vazio com palavra de medicação na fala — o painel vai escrever "Nega uso de tratamentos" (conferir se procede)');
+          ? '      ATENÇÃO: trat vazio com medicação prescrita/mantida na fala — o painel NÃO vai escrever "Sem prescrição de tratamento"; o médico foi avisado para preencher'
+          : '      ATENÇÃO: trat vazio com palavra de medicação na fala — o painel vai escrever "Sem prescrição de tratamento" (conferir se procede)');
       }
       return linhas.join('\n');
     } catch (e) {

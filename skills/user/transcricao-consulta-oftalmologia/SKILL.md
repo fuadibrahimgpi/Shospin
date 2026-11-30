@@ -407,7 +407,7 @@ O mesmo vale para `medicacoes_em_uso`, que **nunca** pode ficar em branco:
 > outra pessoa). As regras não são repetidas aqui.
 >
 > **Texto padrão do tratamento:** quando nenhum medicamento foi mencionado, o campo `tratamento`
-> recebe `Nega uso de tratamentos` (escrito pelo painel quando o campo vem `null`). Se a fala
+> recebe `Sem prescrição de tratamento` (escrito pelo painel quando o campo vem `null`). Se a fala
 > prescreve ou mantém medicação e o campo ficou vazio, o texto NÃO é escrito: o campo fica vazio
 > e o médico é avisado para preencher.
 

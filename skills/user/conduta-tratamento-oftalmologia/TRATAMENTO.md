@@ -221,7 +221,7 @@ código: `_guardBlefariteSequenciaPadrao`.
 
 ## 8. Tratamento sem nenhum medicamento
 
-Quando **nenhum medicamento foi mencionado**, o campo recebe `Nega uso de tratamentos`. Quem escreve
+Quando **nenhum medicamento foi mencionado**, o campo recebe `Sem prescrição de tratamento`. Quem escreve
 é o painel, não o modelo: o modelo devolve `null`.
 
 **Exceção:** a fala prescreve ou mantém uma medicação ("vou passar um colírio", "continua com o
@@ -295,7 +295,7 @@ tratamento_sugerido: "Compressa morna 2x/dia\nCarmelose sódica ou hialuronato d
 ```text
 Fala: "Está tudo bem com os olhos, volta em um ano."
 conduta: "Retorno anual"
-tratamento_sugerido: null      ← o painel escreve "Nega uso de tratamentos"
+tratamento_sugerido: null      ← o painel escreve "Sem prescrição de tratamento"
 ```
 
 ```text

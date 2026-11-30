@@ -116,7 +116,7 @@ Não registre em conduta. Envie para `tratamento`:
 - Compressa morna e higiene palpebral (ações físicas do paciente).
 
 Como nomear o remédio, o que fazer na blefarite, o lubrificante, a medicação de outra pessoa e o
-campo sem medicamento (`Nega uso de tratamentos`) estão em `TRATAMENTO.md`. Resumo do que mais
+campo sem medicamento (`Sem prescrição de tratamento`) estão em `TRATAMENTO.md`. Resumo do que mais
 pesa na separação:
 
 - Um tratamento só existe se o médico o prescreveu na fala. Diagnóstico não gera tratamento.

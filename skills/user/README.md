@@ -54,7 +54,7 @@ Uma skill pode dividir as regras em mais de um arquivo da própria pasta. Hoje s
 | Arquivo | Conteúdo |
 |---|---|
 | `conduta-tratamento-oftalmologia/SKILL.md` | campo `conduta` (óculos, retornos, exames, orientações) |
-| `conduta-tratamento-oftalmologia/TRATAMENTO.md` | campo `tratamento` e nomes de remédio. É o **único** lugar das skills que descreve o tratamento da blefarite, o lubrificante, a hierarquia de nomeação e o texto `Nega uso de tratamentos`; as demais skills remetem a ele |
+| `conduta-tratamento-oftalmologia/TRATAMENTO.md` | campo `tratamento` e nomes de remédio. É o **único** lugar das skills que descreve o tratamento da blefarite, o lubrificante, a hierarquia de nomeação e o texto `Sem prescrição de tratamento`; as demais skills remetem a ele |
 | `conduta-tratamento-oftalmologia/HISTORICO.md` | registro datado de erros e decisões |
 
 Os testes de sincronia leem `SKILL.md` e `TRATAMENTO.md` juntos (`ARQUIVOS_DE_REGRA_DA_SKILL`, em `utils/integration-test.js`). Ao reenviar a skill ao claude.ai, envie a pasta inteira.

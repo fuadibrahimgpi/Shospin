@@ -70,7 +70,7 @@ Perguntas que valem para toda skill:
 - **Consistência interna**: diagnóstico × exame × conduta × tratamento não se contradizem.
 - **Campo certo**: cada informação está no campo que a skill manda (ex.: conduta × tratamento, HDA × antecedentes).
 - **Formato**: o formato de saída da skill foi seguido à risca (campos, ordem, códigos, sem texto extra).
-- **Tratamento vazio**: sem nenhum medicamento mencionado, o campo é `Nega uso de tratamentos`; se a fala prescreve ou mantém medicação e o campo está vazio, **não** escrever o texto — o campo fica vazio e o médico é avisado. Regra completa em `skills/user/conduta-tratamento-oftalmologia/TRATAMENTO.md`, seção 8.
+- **Tratamento vazio**: sem nenhum medicamento mencionado, o campo é `Sem prescrição de tratamento`; se a fala prescreve ou mantém medicação e o campo está vazio, **não** escrever o texto — o campo fica vazio e o médico é avisado. Regra completa em `skills/user/conduta-tratamento-oftalmologia/TRATAMENTO.md`, seção 8.
 - **Medicação**: havendo colírio, pomada, lubrificante, compressa, higiene ou ômega 3, a "Checagem do tratamento" do mesmo arquivo entra inteira (nome só se foi dito, nada de associação ou marca não pronunciada, blefarite só com os itens orientados, remédio de outra pessoa fora).
 - **Verificação automática**: se a verificação do `DecisionEngine` não rodou por inteiro (injeção suspensa), o passo final automático **não** é liberado; o médico decide pelo botão.
 

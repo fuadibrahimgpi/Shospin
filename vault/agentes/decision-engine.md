@@ -62,7 +62,7 @@ Para que serve: medir, em consultas reais, quantas vezes o item estruturado disc
 
 ## Texto padrão do tratamento (2026-11-12)
 
-Regra do médico: quando **nenhum medicamento foi mencionado na conduta**, o campo tratamento recebe "Nega uso de tratamentos". O painel escreve o texto; um ponto só decide (`tratamentoPadrao`, em `scripts/sidepanel-constants.js`), usado pela tela (primeira consulta e retorno) e pela injeção.
+Regra do médico: quando **nenhum medicamento foi mencionado na conduta**, o campo tratamento recebe "Sem prescrição de tratamento". O painel escreve o texto; um ponto só decide (`tratamentoPadrao`, em `scripts/sidepanel-constants.js`), usado pela tela (primeira consulta e retorno) e pela injeção.
 
 O passo `_guardTratamentoVazioComMedicacao` trata a exceção: o tratamento ficou vazio, mas a fala **prescreve ou mantém** uma medicação ("vou passar um colírio", "continua com o colírio da pressão", "pode usar um lubrificante"). Escrever o texto padrão aí seria o oposto da fala. O campo fica vazio, o médico recebe um aviso para preencher, e a flag `suprimirTextoPadraoTratamento` (no nível de cima da resposta, fora de `dados`) impede que a injeção reponha o texto.
 
@@ -92,7 +92,7 @@ As regras, com exemplos, estão em `skills/user/conduta-tratamento-oftalmologia/
 | `_guardCondutaContaminada` | Compressa, higiene, lubrificante e ômega 3 saem da conduta e vão para o tratamento |
 | `_guardLubrificanteGenerico` | Lubrificante em dois momentos: marca sai do tratamento; "lubrificante" dito pelo médico vira "Carmelose sódica ou hialuronato de sódio" |
 | `_guardBlefaritePadrao` | Texto padrão de cada item da blefarite que o médico orientou (fonte única dos textos e das frequências: `_BLEF_PAD`, no próprio arquivo). As frequências ainda não foram confirmadas pelo médico |
-| `_guardTratamentoVazioComMedicacao` | Sem medicamento mencionado, "Nega uso de tratamentos"; fala que prescreve com campo vazio fica vazio e avisa |
+| `_guardTratamentoVazioComMedicacao` | Sem medicamento mencionado, "Sem prescrição de tratamento"; fala que prescreve com campo vazio fica vazio e avisa |
 
 ## Remédio em uso não nomeia colírio novo (2026-11-11)
 

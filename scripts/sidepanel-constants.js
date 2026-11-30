@@ -277,14 +277,14 @@ const BIOMICROSCOPIA_BLEFARITE = 'AO: hiperemia e espessamento da margem palpebr
 // foram removidas em 2026-11-15 (a primeira ainda punha compressa e higiene na conduta).
 
 // Texto padrão do campo TRATAMENTO (regra do médico, 2026-11-12): quando nenhum medicamento foi
-// mencionado na conduta, o campo recebe "Nega uso de tratamentos". UM só lugar decide, e os três
+// mencionado na conduta, o campo recebe "Sem prescrição de tratamento". UM só lugar decide, e os três
 // que escrevem o texto (displayAudioResults, primeira consulta e retorno, e o `_trat` do injectAll)
 // passam por aqui — se um deles lesse só o valor do campo, o painel vazio voltaria a receber o texto
 // na hora de injetar. Devolve null quando o texto NÃO deve ser escrito:
 //   • dilatação (fase 1): o tratamento pertence ao pós-dilatação;
 //   • `suprimirTextoPadraoTratamento` (DecisionEngine): o tratamento ficou vazio, mas a fala
-//     prescreve ou mantém uma medicação — "Nega uso de tratamentos" seria o oposto da fala; o médico foi avisado.
-const TEXTO_SEM_PRESCRICAO = 'Nega uso de tratamentos';
+//     prescreve ou mantém uma medicação — "Sem prescrição de tratamento" seria o oposto da fala; o médico foi avisado.
+const TEXTO_SEM_PRESCRICAO = 'Sem prescrição de tratamento';
 function tratamentoPadrao(data) {
   if (!data || data.dilatacaoDetectada || data.suprimirTextoPadraoTratamento) return null;
   return TEXTO_SEM_PRESCRICAO;

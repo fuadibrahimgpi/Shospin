@@ -183,7 +183,7 @@ Movido de `SKILL.md` em 2026-11-15, sem mudança de conteúdo além das duas not
 - **Origem**: revisão da estrutura de medicamentos (13 casos montados e rodados contra o código; não vieram de log de consulta).
 - **Erros confirmados**:
   1. Guard 2g: paciente em uso de Xalatan + colírio novo sem nome → `Latanoprosta (Xalatan) 4x/dia por 7 dias`, sem aviso. Na blefarite de quem usa timolol, o colírio do protocolo virava `Timolol 3x/dia`, porque o 2g roda antes do protocolo.
-  2. Guard 2e: "mantém o timolol **para** a pressão" contava como suspensão; o tratamento ficava vazio e o painel gravava "Nega uso de tratamentos".
+  2. Guard 2e: "mantém o timolol **para** a pressão" contava como suspensão; o tratamento ficava vazio e o painel gravava "Sem prescrição de medicação" (texto da época).
   3. "trometolol" era timolol para o modelo (correção de ASR do agente) e Cetorolaco para os guards (curinga do léxico sobre a fala crua).
   4. A restauração de nomes do léxico (`restaurarVariantesAsr`) desistia em silêncio com espaço duplo, espaço nas pontas ou quebra de linha — sempre presente na fase 2 da dilatação.
 - **Correção aplicada**:
@@ -216,7 +216,7 @@ Movido de `SKILL.md` em 2026-11-15, sem mudança de conteúdo além das duas not
 
 ### 2026-11-12 — Texto padrão do tratamento só quando nenhum medicamento foi mencionado
 
-- **Regra do médico**: quando não houver nenhum medicamento mencionado na conduta, escrever "Nega uso de tratamentos". Já era o comportamento do painel; faltava a exceção.
+- **Regra do médico**: quando não houver nenhum medicamento mencionado na conduta, escrever "Sem prescrição de medicação". Já era o comportamento do painel; faltava a exceção.
 - **Correção aplicada**: um só ponto decide o texto (`tratamentoPadrao`), usado pela tela e pela injeção; o guard `_guardTratamentoVazioComMedicacao` suprime o texto quando a fala prescreve ou mantém medicação e o tratamento ficou vazio, avisando o médico. A injeção manual também respeita a flag (`suprimirTextoPadraoTratamento`): sem isso, clicar em Injetar com o campo vazio repunha o texto.
 - **Medição em andamento (modo sombra)**: o modelo também devolve `medicacoes_itens`, uma lista estruturada da mesma medicação (nome, nível, novo/mantido/suspenso, posologia, trecho da fala). O `DecisionEngine` só a compara com o `tratamento` e registra no console; **não escreve no prontuário**. A saída desta skill (`tratamento_sugerido`) não muda.
 - **Testes**: `[TRAT-1..9]`, `[MED-SOMBRA-0..8]`.
@@ -270,3 +270,11 @@ Movido de `SKILL.md` em 2026-11-15, sem mudança de conteúdo além das duas not
 - **Momento 2 — Conduta/tratamento (fala do médico → `tratamento`)**: termo leigo do paciente não cria nem nomeia prescrição; **marca nunca vai em tratamento** (o guard 2f tira "(Systane)" da linha); o médico dizendo "lubrificante" → `Carmelose sódica ou hialuronato de sódio`; princípio dito (hialuronato, carmelose) vence o padrão.
 - **Implementação**: léxico (`config/medicamentos-lexico.js`: frases leigas reconhecidas; "lágrima" solta de fora) + base do prompt + regra no prompt do Gemini + Guard 2f (`_guardLubrificanteGenerico`). Testes `[LUB-4]`, `[LUB-11..13]`.
 - **Pendente de decisão**: a regra "médico não prescreve marca" foi aplicada só ao lubrificante; outros colírios (ex.: `Latanoprosta (Xalatan)` no tratamento) seguem a decisão antiga de manter a marca dita entre parênteses.
+
+### 2026-11-30 — Texto padrão passa a ser "Sem prescrição de tratamento"; pretérito deixa de suprimir
+
+- **Pedido do médico**: "na conduta usar sem prescrição de tratamento". Em 2026-11-15 o texto tinha sido trocado para "Nega uso de tratamentos" (texto de anamnese, não de conduta); antes era "Sem prescrição de medicação".
+- **Queixa**: em consulta sem remédio, nada entrava no campo tratamento.
+- **Causa encontrada**: o guard `_guardTratamentoVazioComMedicacao` lia a fala inteira, inclusive a anamnese, e contava o pretérito como prescrição ("a senhora começou a usar colírio"). Disparado, ele deixa o campo vazio e só avisa. Agora "começou", "comecei", "iniciou", "continuou" e afins não contam; "começar", "comece", "inicia" continuam contando. Manutenção dita ("continua usando a lágrima") segue suprimindo, como confirmado em 2026-11-12.
+- **Não confirmado**: sem log da consulta, não dá para afirmar que este foi o caso do médico; a conferência é ao vivo no SHOSP.
+- **Testes**: `[TRAT-1..10]`.

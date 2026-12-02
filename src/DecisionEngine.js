@@ -980,6 +980,8 @@
       linha: s.slice(0, iniSpan) + _juntarNomesMedicamento(substitutos, Lexico) + s.slice(fimSpan),
       substitutos,
       trocouPrincipio,
+      // Componentes da linha que a correção tiraria ("bimatoprosta" de "Bimatoprosta + timolol").
+      faltando: [...naLinhaComps].filter(c => !novosComps.has(c)),
     };
   }
 
@@ -1007,9 +1009,37 @@
     // Linha que nomeia remédio NÃO pronunciado (log 2026-11-11) → o remédio dito.
     const trocas = [];
     let corrigidas = 0;
+    // Revisão 2026-12-02 ("bridematoprosta com timolol" → "Timolol"): a correção não pode
+    // tirar um componente da linha quando (a) a fala tem palavra que SOA como ele (mesma
+    // terminação: "-prosta", "-nidina", "-lamida") — é o léxico que não reconheceu a variante
+    // de voz, não o modelo que inventou —, nem (b) deixar na linha um remédio que a própria
+    // conduta manda SUSPENDER (o tratamento saía "Timolol" com "Suspender Timolol" na conduta).
+    const palavrasFala = Lexico.normalizarLexico(ctx.transcribedText || '').split(/[^a-z0-9]+/).filter(Boolean);
+    const soaNaFala = (comp) => {
+      const raiz = comp.split(' ')[0];
+      if (raiz.length < 8) return false;
+      const fim = raiz.slice(-6);
+      return palavrasFala.some(p => p !== raiz && p.length >= 6 && p.includes(fim));
+    };
+    const linhasSuspensao = String(d.conduta || '').split('\n')
+      .filter(l => /suspend|suspens|interromp|parar/i.test(l)).map(l => Lexico.normalizarLexico(l));
+    const suspensoNaConduta = (a) => linhasSuspensao.some(l =>
+      Lexico.normalizarLexico(a.principio).split(/\s*\+\s*/).every(p => l.includes(p.split(' ')[0])));
     const corrigir = (linha, vetarPorClasse) => {
       const r = _corrigirNomeNaoPronunciado(linha, citados, Lexico, vetarPorClasse);
       if (!r) return linha;
+      const soados = r.faltando.filter(soaNaFala);
+      if (soados.length) {
+        log.push(`Guard 2g: linha "${linha.trim()}" mantida — a fala tem palavra parecida com ${soados.join(', ')} (variante de voz não reconhecida)`);
+        _pushAviso(cloned, `Medicação: "${linha.trim()}" foi mantido — a fala parece citar ${soados.join(', ')} com outra pronúncia. Confira o nome.`);
+        return linha;
+      }
+      const suspensos = r.substitutos.filter(suspensoNaConduta);
+      if (suspensos.length) {
+        log.push(`Guard 2g: linha "${linha.trim()}" mantida — ${suspensos.map(a => a.principio).join(', ')} está suspenso na conduta`);
+        _pushAviso(cloned, `Medicação: "${linha.trim()}" foi mantido — trocar por ${suspensos.map(a => a.principio).join(', ')} contradiria a suspensão da conduta. Confira.`);
+        return linha;
+      }
       usados.push(...r.substitutos);
       corrigidas++;
       if (r.trocouPrincipio) trocas.push({ de: linha.trim(), para: r.linha.trim() });

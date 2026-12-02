@@ -60,8 +60,10 @@ const MEDICAMENTOS_LEXICO = [
   { id: 'travoprosta',  principio: 'Travoprosta',  classe: 'hipotensor', nomes: ['travoprosta', 'travatan'], marcas: ['Travatan'], asr: [] },
   // ASR (log 2026-11-09): "bimatoprosta com timolol" saiu como "bimato à próstata com timol" e
   // "hematotrófico continua lol". `restaurar` = a transcrição enviada ao modelo recebe o nome certo.
+  // Log 2026-12-02: "bridematoprosta com timolol" — qualquer palavra com "matoprost" é bimatoprosta
+  // (também cobre "havia matoprosta" → "matoprosta").
   { id: 'bimatoprosta', principio: 'Bimatoprosta', classe: 'hipotensor', nomes: ['bimatoprosta', 'lumigan'], marcas: ['Lumigan'],
-    asr: ['bimato\\w*(?:\\s+(?:a|e|de)?\\s*prosta\\w*)?', 'hematotr\\w*'], restaurar: true },
+    asr: ['bimato\\w*(?:\\s+(?:a|e|de)?\\s*prosta\\w*)?', '\\w*matoprost\\w*', 'hematotr\\w*'], restaurar: true },
   // "trometolol"/"timetolol" são TIMOLOL (caso Consulta 4, 2026-10-26). Ficam aqui, e não só
   // na correção de ASR do agente de entrevista: o curinga do cetorolaco ("trometol…", mais
   // abaixo) pegava "trometolol", e os guards — que leem a fala crua — nomeavam Cetorolaco

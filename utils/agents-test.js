@@ -119,8 +119,9 @@ const RUIDO_FILA = [
 ];
 const ruidoAchado = RUIDO_FILA.map(f => [f, sus(f, null)]).filter(([, s]) => s);
 t('FEEDBACK-13', ruidoAchado.length === 0, 'fala comum virou suspeita: ' + JSON.stringify(ruidoAchado));
-const sMato = Fb.encontrarSuspeitas('é só um colírio havia matoprosta, ele é só à noite', null);
-t('FEEDBACK-14', sMato.length === 1 && sMato[0].termo === 'matoprosta' && sMato[0].parecidoComId === 'bimatoprosta',
+// "matoprosta" (o exemplo original) virou variante de voz do léxico em 2026-12-02; o exemplo agora é "travoposta".
+const sMato = Fb.encontrarSuspeitas('é só um colírio havia travoposta, ele é só à noite', null);
+t('FEEDBACK-14', sMato.length === 1 && sMato[0].termo === 'travoposta' && sMato[0].parecidoComId === 'travoprosta',
   'nome do léxico deformado pela voz vira suspeita, com o remédio parecido: ' + JSON.stringify(sMato));
 t('FEEDBACK-15', sus('Pode usar o colírio Lacrifresh à noite', null) === 'lacrifresh' && sus('usa o Lacrifresh', null) === '',
   'verbo sem fala de remédio por perto não basta; "colírio X" basta');
@@ -128,11 +129,11 @@ t('FEEDBACK-16', sus('tem usado algum remédio chamado Zirgan?', null) === 'zirg
   '"remédio" só vale como gatilho com "chamado"');
 const filaVelha = [
   { id: 'a', termo: 'banho', trecho: 'toda vez que eu tomar banho lavar o rosto', ocorrencias: 7, origem: 'auto', ts: 1 },
-  { id: 'b', termo: 'havia', trecho: 'que um colirio havia matoprosta ele e so a', ocorrencias: 1, origem: 'auto', ts: 2 },
+  { id: 'b', termo: 'havia', trecho: 'que um colirio havia travoposta ele e so a', ocorrencias: 1, origem: 'auto', ts: 2 },
   { id: 'c', termo: 'lacrimaxx', trecho: '', ocorrencias: 1, origem: 'manual', ts: 3 },
 ];
 const refilt = Fb.refiltrarFila(filaVelha);
-t('FEEDBACK-17', refilt.length === 2 && refilt[0].termo === 'matoprosta' && refilt[0].parecidoCom === 'Bimatoprosta' && refilt[1].origem === 'manual',
+t('FEEDBACK-17', refilt.length === 2 && refilt[0].termo === 'travoposta' && refilt[0].parecidoCom === 'Travoprosta' && refilt[1].origem === 'manual',
   'refiltrar tira o ruído, troca "havia" pela suspeita real e preserva o manual: ' + JSON.stringify(refilt));
 
 // Recheck da injeção — fidelidade enviado × prontuário (camada 1)

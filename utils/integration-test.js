@@ -2273,6 +2273,37 @@ test('[MED-NOME-12] marca entre parênteses só sobrevive se a marca foi dita; q
   expect(comMarca.guardsApplied.some(g => g.includes('Guard 2g'))).toBe(false);
 });
 
+// 2026-12-02 (log real) — "suspender e de iniciar bridematoprosta com timolol": o léxico não
+// reconhecia "bridematoprosta", o Guard 2g achou só "timolol" e reescreveu "Bimatoprosta + timolol"
+// como "Timolol" — com "Suspender Timolol" na mesma conduta.
+const _medDecisionConduta = (em_uso, tratamento, conduta, fala) => DecisionEngine.buildDecision({
+  tipo_consulta: 'retorno',
+  dados: { medicacoes_em_uso: em_uso, conduta, tratamento },
+}, { transcribedText: fala, hookFlags: {} });
+
+test('[MED-NOME-13] "bridematoprosta com timolol" (log 2026-12-02) mantém a associação no tratamento', () => {
+  const fala = 'uma gota por dia boa noite usa o timolol de manha feito a opcao de suspender e de iniciar bridematoprosta com timolol e retorno uma semana para controle da pressao';
+  expect(_LexMed.encontrarMedicamentos('iniciar bridematoprosta com timolol').map(a => a.id)).toEqual(['bimatoprosta', 'timolol']);
+  expect(_LexMed.encontrarMedicamentos('havia matoprosta').map(a => a.id)).toEqual(['bimatoprosta']);
+  const d = _medDecisionConduta('Timolol', 'Bimatoprosta + timolol', 'Suspender Timolol\nRetorno 1 semana', fala);
+  expect(d.clonedAIResponse.dados.tratamento).toBe('Bimatoprosta + timolol');
+  expect(d.avisos.some(a => a.includes('a fala não cita esse remédio'))).toBe(false);
+});
+
+test('[MED-NOME-14] variante de voz NÃO reconhecida que soa como o componente ("-prosta") impede tirá-lo da associação', () => {
+  const d = _medDecisionConduta('Nega uso de medicações oculares', 'Bimatoprosta + timolol 1x/dia', 'Retorno 1 mês',
+    'vou passar brimatroprosta com timolol uma vez por dia');
+  expect(d.clonedAIResponse.dados.tratamento).toBe('Bimatoprosta + timolol 1x/dia');
+  expect(d.avisos.some(a => a.includes('outra pronúncia'))).toBe(true);
+});
+
+test('[MED-NOME-15] a correção nunca deixa no tratamento o remédio que a conduta manda suspender', () => {
+  const d = _medDecisionConduta('Timolol 2x/dia', 'Brimonidina + timolol 2x/dia', 'Suspender Timolol',
+    'ela usa timolol duas vezes por dia e vai passar a usar outro colirio duas vezes por dia');
+  expect(d.clonedAIResponse.dados.tratamento).toBe('Brimonidina + timolol 2x/dia');
+  expect(d.avisos.some(a => a.includes('contradiria a suspensão'))).toBe(true);
+});
+
 // ──────────────────────────────────────────────────────────────────────────────
 // 2026-11-11 (revisão do sistema de medicamentos) — o Guard 2g punha o nome do colírio que
 // o paciente JÁ USAVA na linha de um colírio NOVO sem nome: princípio ativo errado, com a

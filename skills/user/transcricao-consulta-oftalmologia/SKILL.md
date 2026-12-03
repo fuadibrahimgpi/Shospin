@@ -21,7 +21,7 @@ description: >
 > `src/gemini-interview-agent.js` (`_buildConsultationPrompt`: regras anti-delírio,
 > regra de fontes, regra de ambiguidade pergunta/resposta e os blocos de cada campo
 > em `CAMPOS:`).** Depois do modelo, os guards de `src/DecisionEngine.js` corrigem
-> o resultado (Guard 0 ruído, 7 fase 2 da dilatação, 8 antecedentes, 9 comorbidades,
+> o resultado (Guard 0 ruído, 7 fase 2 da dilatação, antecedente familiar deslocado, 8 antecedentes, 9 comorbidades,
 > 6 presbiopia). Editar esta skill NÃO muda a extensão. Regra geral:
 > `skills/user/README.md`.
 
@@ -297,9 +297,22 @@ Detalhes e exemplos dessas regras: `skills/user/conduta-tratamento-oftalmologia/
 
 ❌ NÃO inclui medicamentos sistêmicos (insulina, metformina, losartan) → vão em `alteracoes_sistemicas`
 
+### `antecedentes_oftalmologicos`
+Cirurgias, procedimentos, uso de dispositivos corretivos (óculos/lentes) e diagnósticos ou suspeitas prévias **do próprio paciente**.
+
+- ⛔ **EXCLUSIVO DO PRÓPRIO PACIENTE — história de familiar NUNCA entra em antecedentes_oftalmologicos** (log 2026-12-03): doença ocular, cegueira, perda de visão, pressão ocular alta ou cirurgia de mãe, pai, irmão, avós, tios ou filhos pertence exclusivamente a `antecedentes_familiares` — nunca a `antecedentes_oftalmologicos` nem à `hda`, mesmo quando dita na mesma frase da consulta anterior do paciente (*"fui num mutirão, deu pressão alterada e minha mãe também é cega de um olho"* → separar: a avaliação do paciente fica em `antecedentes_oftalmologicos`; *"Mãe cega de um olho"* vai para `antecedentes_familiares`). Rede determinística: `_guardAntecedenteFamiliarDeslocado`, testes `[DE-FAM-1]` a `[DE-FAM-10]`.
+
 ### `alteracoes_sistemicas`
 Doenças sistêmicas + medicamentos sistêmicos em uso.
 Formato sugerido: `"DM em uso de insulina e metformina, HAS em uso de losartan"`
+
+### `antecedentes_familiares`
+Doenças familiares oculares com relevância hereditária (glaucoma, degeneração macular, retinose pigmentar, estrabismo, ceratocone, descolamento de retina) **e cegueira / perda de visão em familiar** (*"minha mãe é cega de um olho"*, *"meu pai perdeu a visão"*).
+
+- **Varra a transcrição inteira**, mesmo quando o médico **não** fez pergunta de histórico familiar: relato espontâneo claro do paciente durante a HDA ou ao falar de consultas anteriores obriga o preenchimento de `antecedentes_familiares` (a exceção de `null` vale só quando o tópico não foi perguntado **nem** relatado espontaneamente).
+- **Cegueira / perda visual com nome de doença ausente ou corrompido pelo STT:** registre o fato claro (`"Mãe cega de um olho"`), sem inventar o diagnóstico que o áudio não entregou limpo.
+- ❌ **Catarata familiar isolada** não entra (retornar `null` se for a única queixa familiar).
+- **Rede determinística:** `_guardFamiliaresNegativaFabricada` remove `"Nega diagnósticos oftalmológicos familiares"` quando a fala traz relato familiar positivo explícito em 1ª pessoa.
 
 ### Negativas do paciente — frases EXATAS:
 | O que o paciente disse | O que registrar |
@@ -319,7 +332,7 @@ Formato sugerido: `"DM em uso de insulina e metformina, HAS em uso de losartan"`
 >   perdeu a visão. Trechos embolados que só rimam com a pergunta não são resposta.
 > - ✅ Nesse caso, como o médico **perguntou** e não houve afirmação clara →
 >   `"Nega diagnósticos oftalmológicos familiares"` (negativa implícita). Se o tópico
->   nunca foi abordado → `null`. Jamais uma doença inventada.
+>   nunca foi perguntado nem relatado espontaneamente → `null`. Jamais uma doença inventada.
 
 > ⛔ **`antecedentes_oftalmologicos` não aceita negativa implícita quando a consulta
 > mostra história ocular prévia** (log 2026-08-03). A negativa implícita existe para o

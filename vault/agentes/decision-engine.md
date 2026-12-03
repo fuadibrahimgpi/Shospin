@@ -35,19 +35,21 @@ Lista conferida com o código em 2026-11-15 (o teste `[VAULT-3]` compara nome e 
 17. `_avisoTratamentoSemNomeRemedioEmUso`
 18. `_guardMultifocalSemEvidencia`
 19. `_guardManutencaoOculos`
-20. `_guardAntecedentesNegativaFabricada`
-21. `_guardComorbidadesNegativaFabricada`
-22. `_guardPseudofaciaSemEvidencia`
-23. `_guardNervoOpticoSemEvidencia`
-24. `_guardOculosNaConduta`
-25. `_guardPresbiopiaObrigatoria`
-26. `_ordenaOlhosODPrimeiro`
-27. `_guardTratamentoVazioComMedicacao`
-28. `_sombraMedicamentos`
-29. `_sombraItensMedicamentos`
-30. `_reconcileInjectFlags`
-31. `_avisoBiomicroscopiaOrfa`
-32. `_avisoFundoscopiaInterpretativa`
+20. `_guardAntecedenteFamiliarDeslocado`
+21. `_guardAntecedentesNegativaFabricada`
+22. `_guardComorbidadesNegativaFabricada`
+23. `_guardFamiliaresNegativaFabricada`
+24. `_guardPseudofaciaSemEvidencia`
+25. `_guardNervoOpticoSemEvidencia`
+26. `_guardOculosNaConduta`
+27. `_guardPresbiopiaObrigatoria`
+28. `_ordenaOlhosODPrimeiro`
+29. `_guardTratamentoVazioComMedicacao`
+30. `_sombraMedicamentos`
+31. `_sombraItensMedicamentos`
+32. `_reconcileInjectFlags`
+33. `_avisoBiomicroscopiaOrfa`
+34. `_avisoFundoscopiaInterpretativa`
 
 ## Modo sombra dos itens de medicação (2026-11-11)
 

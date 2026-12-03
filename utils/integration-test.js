@@ -1604,6 +1604,195 @@ test('[DE-ANTEC-8] pergunta "usa lente de contato?" sem uso NÃO derruba a negat
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
+// 2026-12-03 — ANTECEDENTE FAMILIAR EM ANTECEDENTES OCULARES (Guards 8a e 9b).
+//
+// Consulta real (13:22): ao responder sobre pressão ocular alterada num mutirão,
+// a paciente relatou espontaneamente "aí minha mãe também é cega do olho que ela
+// tem como ... problema que dá cega espiritual como" e o antecedente da mãe saiu
+// em `antecedentes_oftalmologicos` em vez de `antecedentes_familiares`.
+// ──────────────────────────────────────────────────────────────────────────────
+
+const _NEG_FAM = 'Nega diagnósticos oftalmológicos familiares';
+
+test('[DE-FAM-P1] prompt separa antecedentes pessoais de familiares e manda varrer relato espontâneo', () => {
+  expect(geminiJsSource).toContain('EXCLUSIVO DO PRÓPRIO PACIENTE — história de familiar NUNCA entra em antecedentes_oftalmologicos');
+  expect(geminiJsSource).toContain('VARRA A TRANSCRIÇÃO INTEIRA, mesmo quando o médico NÃO fez pergunta de histórico familiar');
+  expect(geminiJsSource).toContain('CEGUEIRA / PERDA VISUAL SEM NOME TÉCNICO OU COM ASR RUIDOSO');
+  expect(geminiJsSource).toContain('E o paciente NÃO relatou nada espontaneamente sobre ele, o valor deve ser null');
+});
+
+test('[DE-FAM-1] caso real 2026-12-03: mutirão + mãe cega de um olho separa paciente e mãe', () => {
+  const raw = {
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      hda: 'Incômodo ocular com os óculos atuais.',
+      medicacoes_em_uso: 'Nega uso de medicações oculares',
+      antecedentes_oftalmologicos: 'Pressão ocular alterada em consulta de mutirão; mãe cega de um olho',
+      alteracoes_sistemicas: 'Nega comorbidades',
+      antecedentes_familiares: null,
+      diagnostico: 'H110 - Pterígio OD\nH524 - Presbiopia',
+      conduta: 'Prescrição de óculos multifocais\nRetorno anual',
+    },
+  };
+  const falaReal = 'alguma outra consulta que a senhora fez tinha dado alterada pressao ou nao so nessa ai que foi da da de mutirao ai minha mae tambem e cega do olho que ela tem como eu faco quando o problema que da cega espiritual como';
+  const dec = DecisionEngine.buildDecision(raw, { transcribedText: falaReal, hookFlags: {} });
+  expect(dec.clonedAIResponse.dados.antecedentes_oftalmologicos).toBe('Pressão ocular alterada em consulta de mutirão');
+  expect(dec.clonedAIResponse.dados.antecedentes_familiares).toBe('Mãe cega de um olho');
+  // resposta crua imutável
+  expect(raw.dados.antecedentes_familiares).toBe(null);
+});
+
+test('[DE-FAM-2] antecedente único da mãe em antecedentes_oftalmologicos esvazia o pessoal e preenche o familiar', () => {
+  const variantes = [
+    'Mãe com cegueira unilateral',
+    'Histórico materno de cegueira unilateral',
+    'Mãe sem visão em um olho',
+  ];
+  for (const frase of variantes) {
+    const dec = DecisionEngine.buildDecision({
+      tipo_consulta: 'primeira_consulta',
+      dados: {
+        hda: 'Visão embaçada para perto',
+        antecedentes_oftalmologicos: frase,
+        antecedentes_familiares: null,
+      },
+    }, { transcribedText: 'minha mae e cega de um olho', hookFlags: {} });
+    expect(dec.clonedAIResponse.dados.antecedentes_oftalmologicos).toBe(null);
+    expect(dec.clonedAIResponse.dados.antecedentes_familiares).toBe(frase);
+  }
+});
+
+test('[DE-FAM-3] cláusula familiar movida substitui negativa automática de antecedentes_familiares', () => {
+  const dec = DecisionEngine.buildDecision({
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      hda: 'Ardência ocular',
+      antecedentes_oftalmologicos: 'Usuária de óculos de grau. Mãe com glaucoma.',
+      antecedentes_familiares: _NEG_FAM,
+    },
+  }, { transcribedText: 'uso oculos e minha mae tem glaucoma', hookFlags: {} });
+  expect(dec.clonedAIResponse.dados.antecedentes_oftalmologicos).toBe('Usuária de óculos de grau');
+  expect(dec.clonedAIResponse.dados.antecedentes_familiares).toBe('Mãe com glaucoma.');
+});
+
+test('[DE-FAM-4] divide sentenças mistas por vírgula, travessão, "e" e ordem invertida', () => {
+  const c1 = DecisionEngine.buildDecision({
+    tipo_consulta: 'primeira_consulta',
+    dados: { hda: 'Dor ocular', antecedentes_oftalmologicos: 'Pressão ocular alterada em mutirão, mãe cega de um olho', antecedentes_familiares: null },
+  }, { transcribedText: 'minha mae e cega de um olho', hookFlags: {} }).clonedAIResponse.dados;
+  expect(c1.antecedentes_oftalmologicos).toBe('Pressão ocular alterada em mutirão');
+  expect(c1.antecedentes_familiares).toBe('Mãe cega de um olho');
+
+  const c2 = DecisionEngine.buildDecision({
+    tipo_consulta: 'primeira_consulta',
+    dados: { hda: 'Dor ocular', antecedentes_oftalmologicos: 'Pressão ocular alterada em mutirão e pai perdeu a visão', antecedentes_familiares: null },
+  }, { transcribedText: 'meu pai perdeu a visao', hookFlags: {} }).clonedAIResponse.dados;
+  expect(c2.antecedentes_oftalmologicos).toBe('Pressão ocular alterada em mutirão');
+  expect(c2.antecedentes_familiares).toBe('Pai perdeu a visão');
+
+  const c3 = DecisionEngine.buildDecision({
+    tipo_consulta: 'primeira_consulta',
+    dados: { hda: 'Dor ocular', antecedentes_oftalmologicos: 'Mãe cega de um olho, usuária de óculos de grau', antecedentes_familiares: null },
+  }, { transcribedText: 'minha mae e cega de um olho', hookFlags: {} }).clonedAIResponse.dados;
+  expect(c3.antecedentes_oftalmologicos).toBe('Usuária de óculos de grau');
+  expect(c3.antecedentes_familiares).toBe('Mãe cega de um olho');
+});
+
+test('[DE-FAM-5] catarata familiar isolada sai de antecedentes_oftalmologicos sem entrar em antecedentes_familiares', () => {
+  const isolada = DecisionEngine.buildDecision({
+    tipo_consulta: 'primeira_consulta',
+    dados: { hda: 'Check-up', antecedentes_oftalmologicos: 'Usuária de óculos; mãe operou de catarata', antecedentes_familiares: null },
+  }, { transcribedText: 'minha mae operou de catarata', hookFlags: {} }).clonedAIResponse.dados;
+  expect(isolada.antecedentes_oftalmologicos).toBe('Usuária de óculos');
+  expect(isolada.antecedentes_familiares).toBe(null);
+
+  const combinada = DecisionEngine.buildDecision({
+    tipo_consulta: 'primeira_consulta',
+    dados: { hda: 'Check-up', antecedentes_oftalmologicos: 'Mãe com catarata e glaucoma', antecedentes_familiares: null },
+  }, { transcribedText: 'minha mae tem catarata e glaucoma', hookFlags: {} }).clonedAIResponse.dados;
+  expect(combinada.antecedentes_oftalmologicos).toBe(null);
+  expect(combinada.antecedentes_familiares).toBe('Mãe com catarata e glaucoma');
+});
+
+test('[DE-FAM-6] familiar como informante ou agente de trauma permanece em antecedentes_oftalmologicos', () => {
+  const casos = [
+    'Mãe relata estrabismo desde os 2 anos',
+    'Segundo a mãe, realizou cirurgia de estrabismo na infância',
+    'Trauma ocular por unhada do filho há 1 ano',
+  ];
+  for (const ant of casos) {
+    const d = DecisionEngine.buildDecision({
+      tipo_consulta: 'primeira_consulta',
+      dados: { hda: 'Avaliação oftalmológica', antecedentes_oftalmologicos: ant, antecedentes_familiares: _NEG_FAM },
+    }, { transcribedText: 'sem relato de doenca familiar', hookFlags: {} }).clonedAIResponse.dados;
+    expect(d.antecedentes_oftalmologicos).toBe(ant);
+    expect(d.antecedentes_familiares).toBe(_NEG_FAM);
+  }
+});
+
+test('[DE-FAM-7] consulta prévia motivada por história familiar preserva o evento pessoal e derruba negativa familiar contraditória', () => {
+  const dec = DecisionEngine.buildDecision({
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      hda: 'Avaliação de rotina',
+      antecedentes_oftalmologicos: 'Realizou consulta em 2018 devido à história familiar de glaucoma',
+      antecedentes_familiares: _NEG_FAM,
+    },
+  }, { transcribedText: 'fiz consulta em 2018', hookFlags: {} });
+  expect(dec.clonedAIResponse.dados.antecedentes_oftalmologicos).toBe('Realizou consulta em 2018 devido à história familiar de glaucoma');
+  expect(dec.clonedAIResponse.dados.antecedentes_familiares).toBe(null);
+  expect(dec.avisos.some(a => a.includes('Antecedentes familiares'))).toBe(true);
+});
+
+test('[DE-FAM-8] Guard 9b remove negativa fabricada quando a fala traz relato familiar positivo em 1ª pessoa', () => {
+  const falasPositivas = [
+    'da de mutirao ai minha mae tambem e cega do olho que ela tem como',
+    'meu pai tem glaucoma faz tratamento ha muitos anos',
+    'minha irma perdeu a visao de um olho',
+  ];
+  for (const fala of falasPositivas) {
+    const dec = DecisionEngine.buildDecision({
+      tipo_consulta: 'primeira_consulta',
+      dados: { hda: 'Visão cansada', antecedentes_familiares: _NEG_FAM },
+    }, { transcribedText: fala, hookFlags: {} });
+    expect(dec.clonedAIResponse.dados.antecedentes_familiares).toBe(null);
+    expect(dec.guardsApplied.some(g => g.includes('Guard 9b'))).toBe(true);
+  }
+
+  // Pergunta do médico ou negativa explícita sobre a mãe NÃO derrubam a frase negativa
+  const falasNegativas = [
+    'alguem na familia tem glaucoma ou perdeu a visao nao que eu saiba nao',
+    'minha mae nao tem glaucoma nem perdeu a visao',
+  ];
+  for (const fala of falasNegativas) {
+    const dec = DecisionEngine.buildDecision({
+      tipo_consulta: 'primeira_consulta',
+      dados: { hda: 'Visão cansada', antecedentes_familiares: _NEG_FAM },
+    }, { transcribedText: fala, hookFlags: {} });
+    expect(dec.clonedAIResponse.dados.antecedentes_familiares).toBe(_NEG_FAM);
+  }
+});
+
+test('[DE-FAM-9] deduplica quando antecedentes_familiares já tem o familiar e não toca em retorno', () => {
+  const dup = DecisionEngine.buildDecision({
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      hda: 'Check-up',
+      antecedentes_oftalmologicos: 'Mãe cega de um olho',
+      antecedentes_familiares: 'Pai com glaucoma\nMãe cega de um olho',
+    },
+  }, { transcribedText: 'meu pai tem glaucoma e minha mae e cega de um olho', hookFlags: {} }).clonedAIResponse.dados;
+  expect(dup.antecedentes_oftalmologicos).toBe(null);
+  expect(dup.antecedentes_familiares).toBe('Pai com glaucoma\nMãe cega de um olho');
+
+  const ret = DecisionEngine.buildDecision({
+    tipo_consulta: 'retorno',
+    dados: { retorno: 'Melhora', medicacoes_em_uso: 'Nega uso de medicações oculares', conduta: 'Retorno anual' },
+  }, { transcribedText: 'minha mae e cega de um olho', hookFlags: {} }).clonedAIResponse.dados;
+  expect(ret.antecedentes_familiares).toBe(undefined);
+});
+
+// ──────────────────────────────────────────────────────────────────────────────
 // 2026-08-04 — NEGATIVA DE COMORBIDADES FABRICADA (Guard 9).
 //
 // Mesma classe do Guard 8, no campo vizinho: à pergunta "tem alguma doença que
@@ -6484,6 +6673,7 @@ const SKILL_PROMPT_ANCHORS_ENTREVISTA = [
   ['afirmativa de uso de medicação sistêmica', 'Usa medicação sistêmica (doença não especificada)'],
   ['colírio afirmado sem nome não vira negativa', 'Refere uso de colírio (não identificado na consulta)'],
   ['negativa de antecedentes não apaga história prévia', 'Nega diagnósticos e procedimentos oftalmológicos prévios'],
+  ['história de familiar proibida em antecedentes_oftalmologicos (2026-12-03)', 'EXCLUSIVO DO PRÓPRIO PACIENTE — história de familiar NUNCA entra em antecedentes_oftalmologicos'],
   ['"lubrificante" dito vira o registro padrão do médico (2026-11-05)', 'Carmelose sódica ou hialuronato de sódio'],
 ];
 
@@ -9384,6 +9574,101 @@ async function _geminiTests() {
   });
 }
 
+async function _antecedentesFamiliaresE2eTests() {
+  await testAsync('[DE-FAM-10] ponta a ponta até ShospInjector: antecedente da mãe cai no editor 4 (Familiares) e não no 2 (Oftalmológicos)', async () => {
+    const vmMod = require('vm');
+    const contentSrc = readSrcNormalized('src', 'content.js');
+    const ini = contentSrc.indexOf('const FIELD_INDICES = {');
+    const fim = contentSrc.indexOf('const fieldDetector = new ShospFieldDetector();');
+    expect(ini > 0 && fim > ini).toBe(true);
+
+    const editores = [0, 1, 2, 3, 4].map(i => ({
+      idx: i,
+      innerHTML: '',
+      innerText: '',
+      style: {},
+      focus() {},
+      dispatchEvent() {},
+      closest() { return null; },
+    }));
+
+    const doc = {
+      querySelector(sel) {
+        if (sel.includes('divTextoProntuarioServico78073')) {
+          return {
+            offsetParent: {},
+            querySelectorAll(q) {
+              if (q === '.fr-element') return editores;
+              return [];
+            },
+          };
+        }
+        return null;
+      },
+      querySelectorAll() { return []; },
+      getElementById() { return { click() {} }; },
+    };
+
+    const sb = {
+      document: doc,
+      window: { HTMLTextAreaElement: { prototype: {} }, HTMLInputElement: { prototype: {} } },
+      Event: function (t) { this.type = t; },
+      KeyboardEvent: function (t) { this.type = t; },
+      console: { log() {}, warn() {}, error() {} },
+      contentLogger: { info() {}, warn() {}, error() {}, success() {}, debug() {} },
+      setTimeout: fn => { fn(); return 0; },
+      Promise,
+    };
+    vmMod.createContext(sb);
+    vmMod.runInContext(
+      'function _sanitizeFroalaText(v){return String(v).replace(/<(?!br\\s*\\/?>)[^>]+>/gi,"");}\n' +
+      'async function setFroalaValueSynced(el, v){el.innerHTML = _sanitizeFroalaText(v); el.innerText = el.innerHTML; return {ok:true};}\n' +
+      'function setFroalaValue(el, v){el.innerHTML = _sanitizeFroalaText(v); el.innerText = el.innerHTML;}\n' +
+      'function highlightElement(){}\n' +
+      contentSrc.slice(ini, fim),
+      sb
+    );
+    const Injector = vmMod.runInContext('ShospInjector', sb);
+    const inj = new Injector({
+      async refresh() {},
+      getTabId(sec) { return sec === 'atendimento' ? 'tdCadastro-78073' : null; },
+    });
+
+    const dec = DecisionEngine.buildDecision({
+      tipo_consulta: 'primeira_consulta',
+      dados: {
+        hda: 'Incômodo ocular com os óculos atuais',
+        medicacoes_em_uso: 'Nega uso de medicações oculares',
+        antecedentes_oftalmologicos: 'Pressão ocular alterada em mutirão; mãe cega de um olho',
+        alteracoes_sistemicas: 'Nega comorbidades',
+        antecedentes_familiares: null,
+      },
+    }, {
+      transcribedText: 'so nessa ai que foi da de mutirao ai minha mae tambem e cega do olho',
+      hookFlags: {},
+    });
+
+    const d = dec.clonedAIResponse.dados;
+    await inj.injectAll({
+      audio: {
+        tipo: 'primeira_consulta',
+        hda: d.hda,
+        medicacoes_em_uso: d.medicacoes_em_uso,
+        antecedentes_oftalmologicos: d.antecedentes_oftalmologicos,
+        alteracoes_sistemicas: d.alteracoes_sistemicas,
+        antecedentes_familiares: d.antecedentes_familiares,
+      },
+    });
+
+    expect(editores[0].innerHTML).toBe('Incômodo ocular com os óculos atuais');
+    expect(editores[1].innerHTML).toBe('Nega uso de medicações oculares');
+    expect(editores[2].innerHTML).toBe('Pressão ocular alterada em mutirão');
+    expect(editores[2].innerHTML.includes('Mãe')).toBe(false);
+    expect(editores[3].innerHTML).toBe('Nega comorbidades');
+    expect(editores[4].innerHTML).toBe('Mãe cega de um olho');
+  });
+}
+
 // ──────────────────────────────────────────────────────────────────────────────
 // RELATÓRIO FINAL
 // ──────────────────────────────────────────────────────────────────────────────
@@ -9398,6 +9683,7 @@ async function _geminiTests() {
   await _painelUnicoETimeoutTests();
   await _paginasPermissaoTests();
   await _geminiTests();
+  await _antecedentesFamiliaresE2eTests();
 
   console.log('\n');
   console.log('═══════════════════════════════════════════════════');

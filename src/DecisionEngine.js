@@ -130,7 +130,7 @@
   }
 
   // Vocabulário clínico oftalmológico mínimo esperado em uma transcrição real.
-  const _CLINICAL_VOCAB_RE = /\b(visao|vista|vistas|olho|olhos|ocular|oculares|retina|cornea|corneal|cristalino|macula|macular|nervo|pressao|tonometria|fundoscopia|dilata|colirio|biometria|refracao|catarata|glaucoma|astigmatismo|miopia|hipermetropia|cirurgia|lio|acuidade|fotofobia|lacrimejamento|conjuntiva|conjuntival|iris|esclerotica|pupila|pupilar|blefarite|calazio|ceratocone|biomicroscopia|campimetria|pachimetria|oct|lente|lentes|oftalmologico|oftalmologica|intraocular|periocular|refrac|oculo|oculos|grau|graus|consulta|consultas|retorno|retornos|receita|receitas|exame|exames|paciente|pacientes|medico|medica|medicos|medicas|doutor|doutora|doutores|doutoras|lagrima|lagrimas|medicacao|medicacoes|medicamento|medicamentos|remedio|remedios|posologia|gotas|gota|gotinha|gotinhas|instilar|pingar|acompanhamento|manutencao|conduta|tratamento|tratamentos|quadro|pterigio|higiene|compressa|compressas|omega|palpebra|palpebras|cilio|cilios|shampoo|casquinha|casquinhas|leitura|ler|perto|longe|multifocal|multifocais|laser|yag|hordeolo|tersol)\b/g;
+  const _CLINICAL_VOCAB_RE = /\b(visao|vista|vistas|olho|olhos|ocular|oculares|cega|cego|cegas|cegos|cegueira|retina|cornea|corneal|cristalino|macula|macular|nervo|pressao|tonometria|fundoscopia|dilata|colirio|biometria|refracao|catarata|glaucoma|astigmatismo|miopia|hipermetropia|cirurgia|lio|acuidade|fotofobia|lacrimejamento|conjuntiva|conjuntival|iris|esclerotica|pupila|pupilar|blefarite|calazio|ceratocone|biomicroscopia|campimetria|pachimetria|oct|lente|lentes|oftalmologico|oftalmologica|intraocular|periocular|refrac|oculo|oculos|grau|graus|consulta|consultas|retorno|retornos|receita|receitas|exame|exames|paciente|pacientes|medico|medica|medicos|medicas|doutor|doutora|doutores|doutoras|lagrima|lagrimas|medicacao|medicacoes|medicamento|medicamentos|remedio|remedios|posologia|gotas|gota|gotinha|gotinhas|instilar|pingar|acompanhamento|manutencao|conduta|tratamento|tratamentos|quadro|pterigio|higiene|compressa|compressas|omega|palpebra|palpebras|cilio|cilios|shampoo|casquinha|casquinhas|leitura|ler|perto|longe|multifocal|multifocais|laser|yag|hordeolo|tersol)\b/g;
 
   // Indicadores de ruído: palavrões ou tokens claramente não-clínicos e incoerentes.
   const _NOISE_INDICATOR_RE = /\b(merda|porra|caralho|puta|fodase|foda.se|cacete|desgraça|desgraca|inferno|droga)\b/;
@@ -1690,6 +1690,214 @@
     log.push(`Guard 9: negativa de alteracoes_sistemicas removida (evidência: ${origem})`);
   }
 
+  // Frase negativa padrão de antecedentes familiares (canônica do prompt e paráfrases).
+  const _NEGATIVA_ANTEC_FAM_RE = /^\s*nega\s+(?:diagn[oó]sticos?\s+(?:oftalmol[oó]gicos?\s+)?)?(?:antecedentes?\s+|hist[oó]ri(?:a|co)\s+)?familiar(?:es)?\s*\.?\s*$/i;
+
+  const _FAM_CABECALHO_RE = /^(?:(?:a?\s*paciente\s+)?(?:refere|relata|informa|menciona|cita)\s+(?:que\s+|ter\s+)?)?(?:(?:historia|historico|antecedentes?)\s+(?:familiar(?:es)?|matern[oa]s?|patern[oa]s?)|hf)\s*(?::|-|—|\bde\b|\bpositiv|\bcom\b)/;
+
+  const _FAM_SUJEITO_SRC = '(?:(?:a?\\s*paciente\\s+)?(?:refere|relata|informa|menciona|cita)\\s+(?:que\\s+)?)?' +
+    '(?:(?:minha|sua|seu|a|o|os|as)\\s+)?' +
+    '(?:mae|pai|pais|irmao|irma|irmaos|irmas|avo|avos|tio|tia|tios|tias|primo|prima|primos|primas|filho|filha|filhos|filhas)' +
+    '(?:\\s+(?:matern[oa]s?|patern[oa]s?))?' +
+    '(?:\\s+e\\s+(?:(?:a|o|sua|seu)\\s+)?(?:mae|pai|irmao|irma|avo|avos))?';
+
+  // Familiar como INFORMANTE ("Mãe relata estrabismo na infância") descreve o paciente, não a mãe.
+  const _FAM_INFORMANTE_RE = new RegExp(
+    '^' + _FAM_SUJEITO_SRC + '\\s+(?:relat\\w*|refer\\w*|inform\\w*|cont\\w*|diz|disse|notou|percebeu|observou|trouxe|acompanha\\w*)\\b' +
+    '(?!\\s+(?:ser\\s+ceg|estar\\s+ceg|ter\\s+(?:glaucom|cegueir|perdido\\s+(?:a\\s+)?visao|problema\\s+que\\s+(?:da|causa)\\s+ceg)))'
+  );
+
+  const _FAM_CONDICAO_OCULAR_SRC = '(?:\\bglaucom\\w*|\\bcegueir\\w*|\\bceg[oa]s?\\b|\\bamauros\\w*|\\bamaurotic\\w*|\\bperda\\s+(?:visual|d[ea]\\s+visao)|\\bbaixa\\s+visao|\\bsem\\s+visao\\b|' +
+    '\\bpressao\\s+(?:alta\\s+|alterada\\s+|elevada\\s+)?(?:no|do|nos|dos|ocular)|\\bretin\\w*|\\bmacul\\w*|\\bdmri\\b|\\bestrabism\\w*|\\bceratocon\\w*|' +
+    '\\bdescolament\\w*|\\bcatarat\\w*|\\bfacectom\\w*|\\bfacoemulsif\\w*|\\btransplant\\w*\\s+de\\s+cornea|' +
+    '\\bproblema\\s+(?:ocular|oftalm\\w*|de\\s+visao|no\\s+olho|nos\\s+olhos|que\\s+(?:da|causa)\\s+ceg\\w*)|' +
+    '\\bdoenca\\s+(?:ocular|oftalm\\w*|heredit\\w*|de\\s+visao|no\\s+olho|nos\\s+olhos))';
+
+  const _FAM_PREDICADO_RE = new RegExp(
+    '^' + _FAM_SUJEITO_SRC + '(?:' +
+      '(?:\\s+tambem)?\\s+(?:(?:e|esta|ficou|era|foi)\\s+)?(?:ceg[oa]s?|amaurotic[oa]s?)\\b' +
+      '|(?:\\s+tambem)?\\s+(?:perdeu|perda\\s+d[ea])\\s+(?:a\\s+)?visao\\b' +
+      '|(?:\\s+tambem)?\\s+(?:nao\\s+enxerga|sem\\s+visao)\\b' +
+      '|(?:\\s*[:—-]\\s*|\\s+(?:tambem\\s+)?(?:com|tem|tinha|teve|apresenta\\w*|portador\\w*\\s+de|sofre\\s+de|trata\\w*|em\\s+(?:tratamento|acompanhamento)\\s+(?:de|para|por)|diagnosticad\\w*\\s+(?:com|por)|quadro\\s+de|historico\\s+de|historia\\s+de)\\s+)[^.;\\n]*' + _FAM_CONDICAO_OCULAR_SRC +
+      '|\\s+(?:ja\\s+)?(?:operou|operad[oa]s?|fez\\s+(?:cirurgia|transplante)|submetid[oa]\\s+a\\s+cirurgia)\\b[^.;\\n]*(?:\\bolhos?\\b|\\bocular\\w*|\\bcatarat\\w*|\\bglaucom\\w*|\\bretin\\w*|\\bestrabism\\w*|\\bcornea\\b|\\btransplant\\w*)' +
+    ')'
+  );
+
+  const _ABERTURA_ANTEC_PACIENTE_RE = /^(?:usuari[oa]\s+de\s+(?:oculos|lentes?)|usa\s+(?:oculos|lentes?)|uso\s+(?:de\s+|previo\s+de\s+)?(?:oculos|lentes?|colirio)|pressao\s+ocular|consulta\s+(?:previa|anterior)|avaliacao\s+previa|cirurgia\s+(?:ocular|previa|de)|acompanhamento\s+(?:previo|por)|suspeita\s+de)\b/;
+
+  function _tipoClausulaFamiliar(clausula) {
+    const n = _normalizeForGuard(clausula || '').replace(/^[-•*\s,;:.—]+/, '').replace(/[.]+$/, '').trim();
+    if (!n) return null;
+    if (/^(?:nega|sem|ausencia\s+de)\s+(?:diagnosticos?\s+(?:oftalmologicos?\s+)?)?(?:antecedentes?\s+|historia\s+|historico\s+)?familiar(?:es)?\b/.test(n)) {
+      return 'negativa';
+    }
+    let positiva = _FAM_CABECALHO_RE.test(n);
+    if (!positiva) {
+      if (_FAM_INFORMANTE_RE.test(n)) return null;
+      positiva = _FAM_PREDICADO_RE.test(n);
+    }
+    if (!positiva) return null;
+
+    const temCatarata = /\b(?:catarat\w*|facectom\w*|facoemulsif\w*)\b/.test(n);
+    const temOutraCondicao = /\b(?:glaucom\w*|cegueir\w*|ceg[oa]s?\b|amauros\w*|amaurotic\w*|perdeu\s+(?:a\s+)?visao|perda\s+(?:visual|d[ea]\s+visao)|baixa\s+visao|sem\s+visao|nao\s+enxerga|retin\w*|macul\w*|dmri\b|estrabism\w*|ceratocon\w*|descolament\w*|transplant\w*|pressao)\b/.test(n);
+    if (temCatarata && !temOutraCondicao) return 'catarata_isolada';
+    return 'positiva';
+  }
+
+  function _dividirClausulasMistasAntec(sentenca) {
+    const s = String(sentenca || '').trim();
+    if (!s) return [];
+    const sepRe = /(?:,\s+|\s+[—–-]\s+|\s+e\s+)/g;
+    const tipoInteira = _tipoClausulaFamiliar(s);
+    let m;
+    while ((m = sepRe.exec(s)) !== null) {
+      const esq = s.slice(0, m.index).trim();
+      const dir = s.slice(m.index + m[0].length).trim();
+      if (esq.length < 4 || dir.length < 4) continue;
+      const esqNorm = _normalizeForGuard(esq);
+      const dirNorm = _normalizeForGuard(dir);
+      // Caso 1: antecedente do paciente à esquerda + cláusula familiar à direita
+      if (!tipoInteira && _tipoClausulaFamiliar(dir) !== null) {
+        if (/^(?:mae|pai|pais|irmao|irma|irmaos|avo|avos|tio|tia|primo|prima|filho|filha)\b/.test(esqNorm)) continue;
+        if (/\b(?:devido\s+a|por|pela|pelo|por\s+causa\s+de|em\s+funcao\s+de)$/.test(esqNorm)) continue;
+        return [esq, ..._dividirClausulasMistasAntec(dir)];
+      }
+      // Caso 2: cláusula familiar à esquerda + antecedente explícito do paciente à direita
+      if (tipoInteira && /,|\s+[—–-]\s+/.test(m[0]) && _ABERTURA_ANTEC_PACIENTE_RE.test(dirNorm)) {
+        return [esq, ..._dividirClausulasMistasAntec(dir)];
+      }
+    }
+    return [s];
+  }
+
+  function _segmentarAntecedentesOftalmologicos(texto) {
+    const protegido = String(texto || '').replace(/\b(Dr|Dra|Sr|Sra|aprox|obs|ex)\./gi, '$1\u0000')
+      .replace(/\b([OA])\.([DEO])\./g, '$1\u0000$2\u0000');
+    const partes = [];
+    for (const bloco of protegido.split(/\n|;/)) {
+      for (const sent of bloco.split(/\.\s+/)) {
+        const restaurada = sent.replace(/\u0000/g, '.').trim();
+        if (!restaurada) continue;
+        partes.push(..._dividirClausulasMistasAntec(restaurada));
+      }
+    }
+    return partes;
+  }
+
+  function _capitalizarClausula(s) {
+    const limpo = String(s || '').replace(/^[\s,;:.—–-]+/, '').replace(/[\s,;]+$/, '').trim();
+    if (!limpo) return '';
+    return limpo.charAt(0).toUpperCase() + limpo.slice(1);
+  }
+
+  /**
+   * Guard 8a (log 2026-12-03): antecedente ocular de FAMILIAR alocado em
+   * `antecedentes_oftalmologicos` em vez de `antecedentes_familiares`.
+   *
+   * Consulta real: ao responder sobre pressão ocular alterada num mutirão, a
+   * paciente emendou espontaneamente "minha mãe também é cega do olho..." e o
+   * modelo gravou o antecedente da mãe em `antecedentes_oftalmologicos`.
+   *
+   * Separa cláusulas cujo sujeito é um familiar:
+   *  • doença hereditária / cegueira / perda visual → move para `antecedentes_familiares`
+   *    (substituindo "Nega diagnósticos oftalmológicos familiares" se lá estivesse);
+   *  • catarata familiar isolada → apenas remove de `antecedentes_oftalmologicos`
+   *    (catarata senil isolada não entra em `antecedentes_familiares`).
+   * Preserva intactas as cláusulas que são do próprio paciente.
+   */
+  function _guardAntecedenteFamiliarDeslocado(cloned, _ctx, log) {
+    if (!cloned || !cloned.dados || cloned.tipo_consulta !== 'primeira_consulta') return;
+    const d = cloned.dados;
+    const valor = d.antecedentes_oftalmologicos;
+    if (typeof valor !== 'string' || !valor.trim() || _NEGATIVA_ANTEC_OFT_RE.test(valor)) return;
+
+    const segmentos = _segmentarAntecedentesOftalmologicos(valor);
+    const ficamNoPaciente = [];
+    const moverParaFamilia = [];
+    let removeuCatarataFam = false;
+    let moveuNegativaFam = false;
+
+    for (const seg of segmentos) {
+      const tipo = _tipoClausulaFamiliar(seg);
+      if (tipo === 'positiva') {
+        const fmt = _capitalizarClausula(seg);
+        if (fmt) moverParaFamilia.push(fmt);
+      } else if (tipo === 'catarata_isolada') {
+        removeuCatarataFam = true;
+      } else if (tipo === 'negativa') {
+        moveuNegativaFam = true;
+      } else {
+        const fmt = _capitalizarClausula(seg);
+        if (fmt) ficamNoPaciente.push(fmt);
+      }
+    }
+
+    if (!moverParaFamilia.length && !removeuCatarataFam && !moveuNegativaFam) return;
+
+    d.antecedentes_oftalmologicos = ficamNoPaciente.length ? ficamNoPaciente.join('; ') : null;
+
+    if (moverParaFamilia.length) {
+      const famAtual = typeof d.antecedentes_familiares === 'string' ? d.antecedentes_familiares.trim() : '';
+      const basePositiva = famAtual && !_NEGATIVA_ANTEC_FAM_RE.test(famAtual)
+        ? famAtual.split('\n').map(l => l.trim()).filter(Boolean)
+        : [];
+      for (const item of moverParaFamilia) {
+        const itemNorm = _normalizeForGuard(item).replace(/[.]+$/, '');
+        const jaExiste = basePositiva.some(ex => {
+          const exNorm = _normalizeForGuard(ex).replace(/[.]+$/, '');
+          return exNorm.includes(itemNorm) || itemNorm.includes(exNorm);
+        });
+        if (!jaExiste) basePositiva.push(item);
+      }
+      d.antecedentes_familiares = basePositiva.join('\n') || null;
+      log.push(`Antecedente familiar movido de antecedentes_oftalmologicos → antecedentes_familiares: "${moverParaFamilia.join('; ')}"`);
+    } else if (moveuNegativaFam && (!d.antecedentes_familiares || !String(d.antecedentes_familiares).trim())) {
+      d.antecedentes_familiares = 'Nega diagnósticos oftalmológicos familiares';
+      log.push('Negativa de antecedentes familiares movida de antecedentes_oftalmologicos → antecedentes_familiares');
+    }
+
+    if (removeuCatarataFam) {
+      log.push('Catarata de familiar removida de antecedentes_oftalmologicos (não pertence ao paciente nem entra em antecedentes_familiares)');
+    }
+  }
+
+  const _FAM_FALA_POSITIVA_RE = /\b(?:minha\s+mae|meu\s+pai|meu\s+irmao|minha\s+irma|minha\s+avo|meu\s+avo)\s+(?:tambem\s+|ja\s+|ate\s+)?(?:(?:e|esta|ficou|era)\s+ceg[oa]\b|ceg[oa]\s+d[eo]\s+(?:um\s+)?olho\b|perdeu\s+(?:a\s+)?visao\b|(?:tem|tinha|teve|trata)\s+(?:glaucom\w*|cegueir\w*|retinose|ceratocon\w*|degeneracao\s+macular))/g;
+  const _FAM_EM_CAMPOS_RE = /\b(?:historia|historico|antecedentes?)\s+familiar(?:es)?\s+de\s+(?:glaucom|cegueir|retin|macul|dmri|ceratocon|descolament|estrabism)/i;
+
+  /**
+   * Guard 9b (log 2026-12-03): "Nega diagnósticos oftalmológicos familiares"
+   * FABRICADA quando o paciente relatou explicitamente em 1ª pessoa cegueira ou
+   * doença hereditária de familiar próximo. Estritamente subtrativo como os
+   * Guards 8 e 9: remove a negativa falsa e avisa o médico.
+   */
+  function _guardFamiliaresNegativaFabricada(cloned, ctx, log) {
+    const d = cloned && cloned.dados;
+    if (!d) return;
+    const valor = d.antecedentes_familiares;
+    if (typeof valor !== 'string' || !_NEGATIVA_ANTEC_FAM_RE.test(valor)) return;
+
+    const camposNarrativos = [d.hda, d.antecedentes_oftalmologicos]
+      .filter(v => typeof v === 'string').join(' \n ');
+    const contradizCampos = _FAM_EM_CAMPOS_RE.test(_normalizeForGuard(camposNarrativos));
+
+    const fala = _normalizeForGuard(ctx.transcribedText || '');
+    let contradizFala = false;
+    _FAM_FALA_POSITIVA_RE.lastIndex = 0;
+    let m;
+    while ((m = _FAM_FALA_POSITIVA_RE.exec(fala)) !== null) {
+      const antes = fala.slice(Math.max(0, m.index - 15), m.index);
+      if (!/\b(?:nao|nem|nunca)\s+$/.test(antes)) { contradizFala = true; break; }
+    }
+
+    if (!contradizCampos && !contradizFala) return;
+
+    d.antecedentes_familiares = null;
+    const origem = [contradizCampos && 'campos da própria análise', contradizFala && 'transcrição']
+      .filter(Boolean).join(' + ');
+    _pushAviso(cloned, 'Antecedentes familiares: a negativa automática ("Nega diagnósticos oftalmológicos familiares") foi removida — há relato de doença ou cegueira ocular na família nesta consulta. Preencha o campo manualmente.');
+    log.push(`Guard 9b: negativa de antecedentes_familiares removida (evidência em: ${origem})`);
+  }
+
   /**
    * Guard de dilatação: quando o médico vai dilatar, conduta e tratamento
    * pertencem ao pós-dilatação. Zera ambos para evitar injeção prematura.
@@ -2749,8 +2957,10 @@
       // conduta com tipo fabricado arrastaria H524 junto (log 2026-08-05).
       rodar('_guardMultifocalSemEvidencia', () => _guardMultifocalSemEvidencia(cloned, ctx, guardsApplied));
       rodar('_guardManutencaoOculos', () => _guardManutencaoOculos(cloned, ctx, guardsApplied));
+      rodar('_guardAntecedenteFamiliarDeslocado', () => _guardAntecedenteFamiliarDeslocado(cloned, ctx, guardsApplied));
       rodar('_guardAntecedentesNegativaFabricada', () => _guardAntecedentesNegativaFabricada(cloned, ctx, guardsApplied));
       rodar('_guardComorbidadesNegativaFabricada', () => _guardComorbidadesNegativaFabricada(cloned, ctx, guardsApplied));
+      rodar('_guardFamiliaresNegativaFabricada', () => _guardFamiliaresNegativaFabricada(cloned, ctx, guardsApplied));
       // Antes do guard de presbiopia: o veto de pseudofacia bilateral é regente
       // lá dentro — desfazer a lente depois deixaria a H52.4 apagada por uma
       // pseudofacia que já não existe (log 2026-09-02).

@@ -728,8 +728,18 @@ CAMPOS:
     Se o paciente AFIRMOU usar mas não nomeou nem deu a finalidade →
       "Refere uso de colírio (não identificado na consulta)" — NUNCA a frase negativa.
     Aplica-se tanto em primeira_consulta (campo Atendimento) quanto em retorno (campo Medicações).
-- antecedentes_oftalmologicos: cirurgias, tratamentos prévios E suspeitas diagnósticas relatadas pelo paciente
-  Inclui TAMBÉM:
+- antecedentes_oftalmologicos: cirurgias, tratamentos prévios E suspeitas diagnósticas relatadas pelo paciente (DO PRÓPRIO PACIENTE)
+  ⛔ EXCLUSIVO DO PRÓPRIO PACIENTE — história de familiar NUNCA entra em antecedentes_oftalmologicos (log 2026-12-03):
+     Doença ocular, cegueira, perda de visão, pressão ocular alta ou cirurgia de MÃE, PAI, IRMÃO,
+     AVÓS, TIOS ou FILHOS pertence EXCLUSIVAMENTE a antecedentes_familiares — NUNCA a
+     antecedentes_oftalmologicos nem à HDA, mesmo quando o paciente menciona o familiar na MESMA
+     frase da própria consulta anterior para explicar sua preocupação (ex.: "fui num mutirão, deu
+     pressão alterada e minha mãe também é cega de um olho").
+     ✅ CERTO nesse caso — SEMPRE separe os sujeitos nos dois campos:
+        • antecedentes_oftalmologicos: apenas o evento do PACIENTE ("Pressão ocular alterada em avaliação prévia de mutirão")
+        • antecedentes_familiares: apenas o dado do FAMILIAR ("Mãe cega de um olho")
+     ❌ ERRADO: juntar ou colocar "Mãe cega de um olho" / "História familiar de..." em antecedentes_oftalmologicos.
+  Inclui TAMBÉM (quando do próprio paciente):
   ✅ Suspeitas diagnósticas de consultas anteriores: "Suspeita de glaucoma em consulta prévia — não confirmado"
   ✅ Exames com resultado relevante: "Campo visual alterado em 2023", "Fundo de olho com escavação aumentada — sem progressão"
   ✅ Acompanhamentos sem diagnóstico fechado: "Em acompanhamento por suspeita de glaucoma"
@@ -762,20 +772,30 @@ CAMPOS:
        (+ o medicamento, se dito: "Diabetes mellitus em uso de metformina")
     ✅ "tomo remédio pra pressão" → "HAS em uso de anti-hipertensivo"
     Registre a doença mesmo quando o paciente não souber o nome técnico dela.
-- antecedentes_familiares: doenças familiares oculares com relevância hereditária (glaucoma, degeneração macular, retinose pigmentar, estrabismo, etc.)
+- antecedentes_familiares: doenças familiares oculares com relevância hereditária (glaucoma, degeneração macular, retinose pigmentar, estrabismo, ceratocone, descolamento de retina, etc.) E cegueira / perda de visão em familiar ("minha mãe é cega de um olho", "meu pai perdeu a visão")
+  * ⚠️ VARRA A TRANSCRIÇÃO INTEIRA, mesmo quando o médico NÃO fez pergunta de histórico familiar:
+    o paciente frequentemente relata doença ocular ou cegueira de mãe, pai, irmão ou avós de forma
+    espontânea durante a HDA ou ao falar de consultas anteriores ("aí minha mãe também é cega do olho...").
+    Relato espontâneo claro do paciente OBRIGA o preenchimento de antecedentes_familiares — nunca o
+    descarte nem o coloque em antecedentes_oftalmologicos só porque o médico não perguntou.
+  * ✅ CEGUEIRA / PERDA VISUAL SEM NOME TÉCNICO OU COM ASR RUIDOSO: se o paciente afirma claramente
+    que um familiar é cego ou perdeu a visão, mas não sabe o nome da doença ou o reconhecimento de
+    voz corrompeu o nome (ex.: "minha mãe é cega do olho que ela tem como ... espiritual como"),
+    registre o fato claro ("Mãe cega de um olho") em antecedentes_familiares, sem inventar o diagnóstico
+    que o áudio não entregou limpo.
   ❌ NÃO registrar em antecedentes_familiares: catarata — é doença degenerativa/senil sem valor hereditário significativo; se for a única queixa familiar, retornar null
   ⚠️ Esta restrição é EXCLUSIVA de antecedentes_familiares. Catarata encontrada no PACIENTE (ex: "tem uma catarata incipiente", "cristalino com opacidade") deve ser registrada normalmente em diagnostico (H250, H251, H259, H260 ou H269 conforme o caso).
   ⚠️ ANTI-ALUCINAÇÃO (CRÍTICO) — NUNCA fabrique um antecedente familiar positivo a partir de
      ruído de reconhecimento de voz que apenas SE PARECE com a pergunta do médico. Só registre
-     doença familiar quando o PACIENTE der uma resposta positiva CLARA ("minha mãe tem glaucoma",
-     "meu pai perdeu a visão").
+     doença ou cegueira familiar quando o PACIENTE der uma afirmação positiva CLARA ("minha mãe tem glaucoma",
+     "minha mãe é cega do olho", "meu pai perdeu a visão").
      ❌ ERRADO: médico pergunta "algum parente perdeu a visão?" e a transcrição traz o ruído
         "perdeu a amizade muito muito carregamento" → NÃO interprete como "parente perdeu a visão".
         Trechos embolados/sem sentido que apenas rimam com a pergunta NÃO são resposta positiva.
      ✅ CERTO nesse caso: o médico PERGUNTOU e não houve resposta positiva clara →
         "Nega diagnósticos oftalmológicos familiares" (negativa implícita — ver checklist adiante).
      Regra: sem afirmação inequívoca do paciente, o campo é a frase negativa padrão (se o médico
-     perguntou) ou null (se o tópico nunca foi abordado) — jamais uma doença inventada.
+     perguntou) ou null (se o tópico nunca foi perguntado nem relatado espontaneamente) — jamais uma doença inventada.
 
 ★ ANTECEDENTES EM PRIMEIRA_CONSULTA — checklist de negativa implícita
   Em primeira_consulta o médico normalmente percorre: medicações oculares → cirurgias/tratamentos →
@@ -796,8 +816,11 @@ CAMPOS:
     - Perguntou sobre "doença", "remédio para pressão/diabetes" → alteracoes_sistemicas obrigatório
     - Perguntou sobre "parente com problema de visão", "família com glaucoma" → antecedentes_familiares obrigatório
 
-  ⚠️ Exceção: se o médico NÃO perguntou sobre o campo, o valor deve ser null.
+  ⚠️ Exceção (vale SÓ para as frases negativas): se o médico NÃO perguntou sobre o campo
+     E o paciente NÃO relatou nada espontaneamente sobre ele, o valor deve ser null.
      Não use frases negativas quando o tópico nunca foi abordado na consulta.
+     Se o paciente relatou espontaneamente (ex.: citou mãe cega ou com glaucoma sem o médico
+     perguntar), REGISTRE o achado no campo correspondente — nunca use null nem a frase negativa.
 
   ⛔ EXCEÇÃO OBRIGATÓRIA — antecedentes_oftalmologicos NÃO ACEITA negativa implícita
      quando a própria consulta mostra história ocular prévia.
@@ -833,6 +856,9 @@ CAMPOS:
      contato, então antecedentes_oftalmologicos NÃO pode ser a frase negativa.
      Corrija o campo antes de responder — e MOVA o histórico do dispositivo para lá,
      tirando-o da HDA.
+     Se antecedentes_oftalmologicos ou hda mencionam doença ocular, cegueira ou perda de visão de
+     FAMILIAR (mãe, pai, irmão, avós, tios, filhos), MOVA esse trecho para antecedentes_familiares
+     (exceto catarata familiar isolada, que apenas sai de antecedentes_oftalmologicos).
 
   ⛔ EXCEÇÃO OBRIGATÓRIA — "Nega comorbidades" É PROIBIDA APÓS RESPOSTA AFIRMATIVA.
      A negativa implícita existe para a pergunta SEM RESPOSTA. Ela NUNCA se aplica quando o

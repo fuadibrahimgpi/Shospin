@@ -354,6 +354,29 @@ const OCR_TOL = {
 // v5.4.8 — ver _proximoAlvoRotacao e os testes ROT-11/12.
 const PRE_ROTACAO_MOLDURA = 270;
 
+// Adendos do prompt para o conflito de rotação (2026-12-03). O ticket de
+// TONO/PACH costuma vir grampeado A 180° do de refração (memória
+// ticket-sempre-deitado): em qualquer orientação um dos dois está de cabeça
+// para baixo, e o modelo pedia mais 180 nos dois sentidos — a captura falhava
+// e só a refoto resolvia.
+const ADENDO_TICKETS_OPOSTOS = `
+
+━━━━ ATENÇÃO — ROTAÇÃO JÁ TENTADA NOS DOIS SENTIDOS ━━━━
+O sistema já girou esta foto nos dois sentidos e nos dois você pediu mais 180°.
+Isso acontece quando há DOIS tickets na foto em sentidos opostos (o de TONO/PACH
+costuma estar grampeado de cabeça para baixo em relação ao de refração).
+Decida a rotação pela palavra "REF.DATA" e SOMENTE por ela:
+  • Se "REF.DATA" está legível na horizontal nesta imagem → "_ticketRotacao": 0
+    e transcreva. O outro ticket pode estar de cabeça para baixo: leia-o assim
+    mesmo, com atenção a R/L; se não conseguir, retorne null nessa seção.
+  • Só peça 180 se a PRÓPRIA palavra "REF.DATA" estiver de cabeça para baixo.
+`;
+const ADENDO_SEM_ROTACAO = `
+Nesta imagem a REF.DATA está na horizontal (foi a sua própria indicação na
+leitura anterior). NÃO peça rotação: responda "_ticketRotacao": 0. Se ainda
+assim não conseguir ler a REF.DATA, retorne "refracao": null.
+`;
+
 // Teto de referência de chamadas à API por captura (v5.5.0). Não é um corte
 // rígido no meio do fluxo — abortar entre a verificação e a política de sinal
 // deixaria a refração meio conferida, que é pior do que demorar. Serve para o
@@ -500,6 +523,18 @@ class GeminiExamAgent {
     return alvo;
   }
 
+  /**
+   * A leitura não trouxe NADA (nem refração, nem tono, nem paqui) e não pediu
+   * rotação? É o sinal de uma orientação errada que o modelo não reconheceu
+   * como tal — ver o uso em _straightenTicket.
+   */
+  _leituraVazia(raw) {
+    if (!raw || typeof raw !== 'object') return true;
+    const temOlho = (r) => !!(r && (r.od || r.oe));
+    const temPar = (p) => !!(p && (p.od != null || p.oe != null));
+    return !temOlho(raw.refracao) && !temPar(raw.tonometria) && !temPar(raw.paquimetria);
+  }
+
   /** Compat: o caminho antigo (e os testes) chamavam a rotação de 180°. */
   async _rotateImage180(base64Image) {
     return this._rotateImage(base64Image, 180);
@@ -586,30 +621,86 @@ class GeminiExamAgent {
       return { erro: 'Erro na comunicação com a IA. Tente novamente.' };
     }
 
-    for (let giro = 0; giro < _MAX_GIROS; giro++) {
-      const passo = this._rotacaoPedida(raw);
-      if (!passo) break;
-
-      const alvo = this._proximoAlvoRotacao(rotAcumulada, passo, tentadas);
-      if (alvo === null) {
-        // O modelo está oscilando (pede 90, depois 270) — mais uma volta cairia
-        // numa orientação já reprovada. Parar aqui é honesto; insistir é loop.
-        this.logger.warn(`[OCR] Rotação pedida (${passo}°) levaria a uma orientação já tentada — parando de girar.`);
-        break;
-      }
-      this.logger.warn(`[OCR] Ticket torto: girando ${passo}° (acumulado ${alvo}°) e relendo`);
+    // Relê numa orientação ABSOLUTA. Devolve false se a chamada falhou.
+    const reler = async (alvo, promptUsado, label) => {
       rotAcumulada = alvo;
       tentadas.add(alvo);
       atual = await aplicar(rotAcumulada);
-
       try {
         const { text } = await this._callApi(
-          apiService, [{ text: prompt }, ...atual.imageParts], EXAM_CONFIG, `releitura após girar ${alvo}°`
+          apiService, [{ text: promptUsado }, ...atual.imageParts], EXAM_CONFIG, label
         );
         raw = _parseGeminiJSON(text, 'exames');
+        return true;
       } catch (err) {
         this.logger.error('[OCR] Falha após rotação:', err);
+        return false;
+      }
+    };
+
+    let giros = 0;
+    let tentouOpostoPorVazio = false;
+    let conflito = false;
+    for (;;) {
+      const passo = this._rotacaoPedida(raw);
+      if (!passo) {
+        // Leitura VAZIA sem pedido de rotação (log 2026-12-03 17:35: tudo null
+        // na orientação da moldura; a recaptura girada leu o ticket). Um ticket
+        // deitado com o cabeçalho do lado errado da moldura chega de cabeça para
+        // baixo, e o modelo às vezes devolve "nada" em vez de pedir 180. Uma
+        // releitura no sentido oposto custa uma chamada só no caminho de falha.
+        if (!tentouOpostoPorVazio && this._leituraVazia(raw)) {
+          const oposto = (rotAcumulada + 180) % 360;
+          if (!tentadas.has(oposto)) {
+            tentouOpostoPorVazio = true;
+            this.logger.warn(`[OCR] 1ª leitura veio vazia — relendo no sentido oposto (${oposto}°) antes de desistir.`);
+            if (!(await reler(oposto, prompt, `releitura vazia → ${oposto}°`))) {
+              return { erro: 'Erro ao re-ler o ticket rotacionado.' };
+            }
+            continue;
+          }
+        }
+        break;
+      }
+
+      const alvo = this._proximoAlvoRotacao(rotAcumulada, passo, tentadas);
+      if (alvo === null && passo === 180) {
+        // Pediu 180 aqui e 180 no sentido oposto. Causa provável no log
+        // 2026-12-03 17:45: DOIS tickets grampeados em sentidos opostos
+        // (refração e TONO/PACH) — em qualquer orientação um deles está de cabeça
+        // para baixo. Antes: falha e refoto. Agora: uma leitura ancorada SÓ na
+        // palavra REF.DATA (ver ADENDO_TICKETS_OPOSTOS).
+        this.logger.warn('[OCR] 180° pedido nos dois sentidos — provável par de tickets em sentidos opostos; relendo ancorado na REF.DATA.');
+        conflito = true;
+        break;
+      }
+      if (alvo === null || giros >= _MAX_GIROS) {
+        // Pedido de 90/270 que fecha a volta (devolveria uma orientação já
+        // reprovada) ou limite de giros: insistir seria loop.
+        this.logger.warn(`[OCR] Rotação pedida (${passo}°) recusada (orientação já tentada ou limite de giros) — parando de girar.`);
+        break;
+      }
+      giros++;
+      this.logger.warn(`[OCR] Ticket torto: girando ${passo}° (acumulado ${alvo}°) e relendo`);
+      if (!(await reler(alvo, prompt, `releitura após girar ${alvo}°`))) {
         return { erro: 'Erro ao re-ler o ticket rotacionado.' };
+      }
+    }
+
+    if (conflito) {
+      // 1) Mesma orientação, prompt ancorado na REF.DATA.
+      if (!(await reler(rotAcumulada, prompt + ADENDO_TICKETS_OPOSTOS, `leitura ancorada na REF.DATA (${rotAcumulada}°)`))) {
+        return { erro: 'Erro ao re-ler o ticket rotacionado.' };
+      }
+      // 2) Se a própria REF.DATA está de cabeça para baixo aqui, vai para o
+      // sentido oposto e lê SEM permitir novo pedido de rotação. Só o 180 é
+      // aceito aqui: 90/270 neste ponto é resposta inconsistente e cairia numa
+      // orientação nunca validada — a captura falha pedindo refoto.
+      if (this._rotacaoPedida(raw) === 180) {
+        const alvoFinal = (rotAcumulada + 180) % 360;
+        if (!(await reler(alvoFinal, prompt + ADENDO_TICKETS_OPOSTOS + ADENDO_SEM_ROTACAO, `leitura final sem rotação (${alvoFinal}°)`))) {
+          return { erro: 'Erro ao re-ler o ticket rotacionado.' };
+        }
       }
     }
 
@@ -624,6 +715,7 @@ class GeminiExamAgent {
     // local — o consumidor usa isso para saber que a imagem lida não é a foto
     // como ela saiu da câmera.
     if (raw && rotAcumulada !== 0) raw._ticketFoiRotacionado = true;
+    if (raw && conflito) raw._ticketsOpostos = true;
 
     return { raw, imageParts: atual.imageParts, cropSources: atual.cropSources };
   }
@@ -807,6 +899,11 @@ class GeminiExamAgent {
 
     // Pós-processamento determinístico
     const processed = this._postProcessRefraction(raw);
+    if (raw?._ticketsOpostos) {
+      // Tono/paqui não têm 2ª leitura, e aqui um dos papéis foi lido invertido.
+      processed._avisos = processed._avisos || [];
+      processed._avisos.push('Tickets em sentidos opostos na foto — confira tonometria e paquimetria no papel.');
+    }
 
     // Recorte ampliado da REF.DATA — memoizado como PROMESSA (não como valor),
     // para que a leitura de sinal possa ser DISPARADA cedo e correr em paralelo
@@ -1212,6 +1309,19 @@ class GeminiExamAgent {
         }
         this.logger.warn('[OCR] Releitura automática também falhou — retornando resultado original.');
       }
+    }
+
+    // Nada lido em seção nenhuma NÃO é sucesso (log 2026-12-03 17:35: tudo null
+    // com _captureFailed=false — o painel tentava injetar zero linhas e o médico
+    // não era avisado de que precisava refazer a foto).
+    if (!processed._captureFailed && this._leituraVazia(processed)) {
+      const motivo = 'Nada foi lido nesta foto. Refaça a captura com o ticket dentro da moldura, a data / REF.DATA do lado marcado.';
+      processed._captureFailed = true;
+      processed._blockAutoInject = true;
+      processed._reason = motivo;
+      processed._avisos = processed._avisos || [];
+      processed._avisos.push(motivo);
+      processed._validationWarnings = [motivo];
     }
 
     this.logger.info(
@@ -2149,6 +2259,10 @@ sai da impressora e é largado na mesa de qualquer jeito.
   • 180 — topo EMBAIXO, texto de cabeça para baixo ("REF.DATA" vira "ATAD.FER",
           ">R<" em vez de "<R>", "TOPCON" parece "NOCTPOT").
   • 270 — topo do ticket à DIREITA da foto.
+
+Com MAIS DE UM ticket na foto, decida SÓ pelo ticket da REF.DATA: um ticket de
+TONO/PACH de cabeça para baixo (é comum ele vir grampeado a 180°) NÃO justifica
+pedir rotação se a REF.DATA já está legível.
 
 Se a resposta NÃO for 0, pare imediatamente e responda APENAS:
   {"_ticketRotacao": 270}

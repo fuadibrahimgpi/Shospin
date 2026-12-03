@@ -5256,13 +5256,16 @@ function _fakeRotAgent(respostas) {
   return { agente, api, chamadas };
 }
 
+// Leitura legível mínima: sem dado nenhum o agente trata como foto mal orientada.
+const LIDO = () => ({ tonometria: { od: 15, oe: 15 } });
+
 async function _straightenTicketTests() {
   await testAsync('[ROT-3] a foto nativa do recorte gira junto com a que vai ao modelo', async () => {
     // Se só as imagens do prompt girarem, a _refDataBox (medida sobre a imagem
     // girada) recorta o lugar errado da foto nativa.
     const { agente, api } = _fakeRotAgent([
       { _ticketRotacao: 90 },          // 1ª leitura: ticket deitado
-      { refracao: null }               // releitura já endireitada
+      LIDO()                           // releitura já endireitada
     ]);
     const out = await agente._straightenTicket('P', ['proc'], ['nativa'], 0, api);
     expect(out.erro === undefined).toBe(true);
@@ -5285,7 +5288,7 @@ async function _straightenTicketTests() {
     const { agente, api, chamadas } = _fakeRotAgent([
       { _ticketRotacao: 90 },     // chuta 90 — errado, sai de cabeça para baixo
       { _ticketRotacao: 180 },    // e então pede 180
-      { refracao: null }          // 270: a outra apresentação, legível
+      LIDO()                      // 270: a outra apresentação, legível
     ]);
     const out = await agente._straightenTicket('P', ['proc'], ['nativa'], 0, api);
     expect(out.erro === undefined).toBe(true);
@@ -5319,7 +5322,7 @@ async function _straightenTicketTests() {
     // uma orientação já reprovada.
     const { agente, api } = _fakeRotAgent([
       { _ticketRotacao: 270 },   // o modelo diz: você girou para o lado errado
-      { refracao: null }
+      LIDO()
     ]);
     const out = await agente._straightenTicket('P', ['proc'], ['nativa'], 90, api);
     expect(out.erro === undefined).toBe(true);
@@ -5330,11 +5333,83 @@ async function _straightenTicketTests() {
   });
 
   await testAsync('[ROT-12] sem rotação nenhuma, as imagens seguem intocadas', async () => {
-    const { agente, api } = _fakeRotAgent([{ refracao: null }]);
+    const { agente, api } = _fakeRotAgent([LIDO()]);
     const out = await agente._straightenTicket('P', ['proc'], ['nativa'], 0, api);
     expect(out.imageParts[0].inlineData.data).toBe('proc');
     expect(out.cropSources[0]).toBe('nativa');
     expect(out.raw._ticketFoiRotacionado === undefined).toBe(true);
+  });
+
+  await testAsync('[ROT-14] leitura vazia sem pedido de giro é relida no sentido oposto', async () => {
+    const { agente, api, chamadas } = _fakeRotAgent([{ _ticketRotacao: 0, refracao: null }, LIDO()]);
+    const out = await agente._straightenTicket('P', ['proc'], ['nativa'], 270, api);
+    expect(out.erro === undefined).toBe(true);
+    expect(chamadas.length).toBe(2);
+    expect(out.imageParts[0].inlineData.data).toBe('proc@90');
+    expect(out.cropSources[0]).toBe('nativa@90');
+  });
+
+  await testAsync('[ROT-15] vazia nos dois sentidos para em 2 chamadas', async () => {
+    const { agente, api, chamadas } = _fakeRotAgent([{ refracao: null }, { refracao: null }]);
+    const out = await agente._straightenTicket('P', ['proc'], null, 270, api);
+    expect(out.erro === undefined).toBe(true);
+    expect(chamadas.length).toBe(2);
+  });
+
+  await testAsync('[ROT-16] 180 nos dois sentidos (tickets opostos) é relido ancorado na REF.DATA', async () => {
+    const { agente, api, chamadas } = _fakeRotAgent([
+      { _ticketRotacao: 180 }, { _ticketRotacao: 180 }, LIDO()
+    ]);
+    const out = await agente._straightenTicket('P', ['proc'], null, 270, api);
+    expect(out.erro === undefined).toBe(true);
+    expect(chamadas.length).toBe(3);
+    expect(out.imageParts[0].inlineData.data).toBe('proc@90');
+    expect(out.raw._ticketsOpostos).toBe(true);
+  });
+
+  await testAsync('[ROT-17] se ainda pedir 180 na leitura ancorada, lê o oposto uma última vez', async () => {
+    const { agente, api, chamadas } = _fakeRotAgent([
+      { _ticketRotacao: 180 }, { _ticketRotacao: 180 }, { _ticketRotacao: 180 }, LIDO()
+    ]);
+    const out = await agente._straightenTicket('P', ['proc'], null, 270, api);
+    expect(out.erro === undefined).toBe(true);
+    expect(chamadas.length).toBe(4);
+    expect(out.imageParts[0].inlineData.data).toBe('proc@270');
+  });
+
+  await testAsync('[ROT-18] 90 na leitura ancorada não leva a orientação nova: falha pedindo refoto', async () => {
+    const { agente, api, chamadas } = _fakeRotAgent([
+      { _ticketRotacao: 180 }, { _ticketRotacao: 180 }, { _ticketRotacao: 90 }
+    ]);
+    const out = await agente._straightenTicket('P', ['proc'], null, 270, api);
+    expect(out.erro).toContain('Fotografe o ticket');
+    expect(chamadas.length).toBe(3);
+  });
+
+  // Captura inteira (extractExams), com canvas e API de mentira.
+  const capturar = async (respostas) => {
+    const { agente, api } = _fakeRotAgent(respostas);
+    agente._preprocessImage = async (b64) => b64;
+    const antes = globalThis.apiService;
+    globalThis.apiService = api;   // o agente usa o `apiService` global do painel
+    try { return await agente.extractExams(['proc']); }
+    finally { globalThis.apiService = antes; }
+  };
+
+  await testAsync('[OCR-VAZIO-1] nada lido em seção nenhuma vira captura falha, com pedido de refoto', async () => {
+    const r = await capturar([{ refracao: null }, { refracao: null }]);
+    expect(r._captureFailed).toBe(true);
+    expect(r._reason).toContain('Refaça a captura');
+  });
+
+  await testAsync('[OCR-VAZIO-2] só tonometria lida continua sendo captura aproveitável', async () => {
+    const r = await capturar([LIDO()]);
+    expect(r._captureFailed === true).toBe(false);
+  });
+
+  await testAsync('[OCR-OPOSTOS-1] leitura de tickets opostos avisa para conferir tono/paqui', async () => {
+    const r = await capturar([{ _ticketRotacao: 180 }, { _ticketRotacao: 180 }, LIDO()]);
+    expect(r._avisos.some(a => a.includes('sentidos opostos'))).toBe(true);
   });
 
   await testAsync('[ROT-13] falha de rede na 1ª leitura vira erro explicado, não exceção solta', async () => {

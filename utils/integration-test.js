@@ -9748,6 +9748,83 @@ async function _antecedentesFamiliaresE2eTests() {
 // RELATÓRIO FINAL
 // ──────────────────────────────────────────────────────────────────────────────
 
+// ──────────────────────────────────────────────────────────────────────────────
+// Consulta cortada por silêncio: recuperação do texto pela gravação (2026-12-03)
+// ──────────────────────────────────────────────────────────────────────────────
+async function _recuperacaoAudioTests() {
+  const audio = readSrcNormalized('scripts', 'sidepanel-audio.js');
+  const facade = readSrcNormalized('src', 'geminiService.js');
+
+  test('[AUDIO-REC-1] tudo que o painel chama em GeminiService existe na fachada', () => {
+    // A recuperação chegou a chamar transcribeAudio sem a função existir: falhava calada.
+    const usados = new Set();
+    for (const arq of ['sidepanel-audio.js', 'sidepanel-camera.js']) {
+      const src = readSrcNormalized('scripts', arq);
+      for (const m of src.matchAll(/window\.GeminiService\.(\w+)/g)) usados.add(m[1]);
+    }
+    expect(usados.has('transcribeAudio')).toBe(true);
+    for (const nome of usados) expect(new RegExp(`\\b${nome}:`).test(facade)).toBe(true);
+  });
+
+  await testAsync('[AUDIO-REC-2] a transcrição envia o áudio e as regras de não inventar', async () => {
+    const src = readSrcNormalized('src', 'gemini-interview-agent.js');
+    const ini = src.indexOf('const TRANSCRICAO_CONFIG');
+    const fim = src.indexOf('// --------', ini);
+    // Método de classe (sem a palavra `function`): _extractFn não serve.
+    const m0 = src.indexOf('async transcribeAudio(');
+    const metodo = src.slice(m0, src.indexOf('// --------', m0));
+    let enviado;
+    const api = { callGeminiAPI: async (parts, cfg, retry) => { enviado = { parts, cfg, retry }; return { text: '  boa tarde  ' }; } };
+    const agente = new Function('apiService',
+      src.slice(ini, fim) + '\nreturn { logger: { info() {} }, ' + metodo + ' };')(api);
+    expect(await agente.transcribeAudio('QUJD', 'audio/webm')).toBe('boa tarde');
+    expect(enviado.parts[1].inlineData.data).toBe('QUJD');
+    expect(enviado.parts[1].inlineData.mimeType).toBe('audio/webm');
+    expect(enviado.parts[0].text).toContain('SOMENTE o que se ouve');
+    expect(enviado.retry.maxRetries).toBe(1);
+  });
+
+  const recuperar = (transcrever, blob = { size: 10, type: 'audio/webm;codecs=opus' }) => {
+    const fn = new Function('window', 'processingStatus', '_blobParaBase64Audio', 'AUDIO_RECUPERACAO_MAX_BYTES', 'console',
+      'async ' + _extractFn(audio, '_recuperarTextoDaGravacao') + '\nreturn _recuperarTextoDaGravacao;'
+    )({ GeminiService: { transcribeAudio: transcrever } }, {}, async () => 'QUJD', 100, { log() {}, warn() {} });
+    return fn(blob, 'um dois três');
+  };
+
+  await testAsync('[AUDIO-REC-3] transcrição maior que a ao vivo é usada; tipo vai sem o codec', async () => {
+    let mime;
+    expect(await recuperar(async (_b, m) => { mime = m; return 'um dois três quatro cinco'; })).toBe('um dois três quatro cinco');
+    expect(mime).toBe('audio/webm');
+  });
+
+  await testAsync('[AUDIO-REC-4] sem ganho, vazia, com erro ou grande demais: mantém a ao vivo', async () => {
+    expect(await recuperar(async () => 'um dois três')).toBe(null);
+    expect(await recuperar(async () => '')).toBe(null);
+    expect(await recuperar(async () => { throw new Error('rede'); })).toBe(null);
+    let chamou = false;
+    expect(await recuperar(async () => { chamou = true; return 'a b c d e'; }, { size: 101, type: 'audio/webm' })).toBe(null);
+    expect(chamou).toBe(false);
+  });
+
+  test('[AUDIO-REC-5] consulta cortada segura a injeção e não escreve o texto padrão', () => {
+    const marcar = new Function(_extractFn(audio, '_marcarConsultaCortada') + '\nreturn _marcarConsultaCortada;')();
+    const vazio = marcar({ segurar: false, motivo: null, workingData: { dados: { tratamento: ' ' } } }, false);
+    expect(vazio.segurar).toBe(true);
+    expect(vazio.workingData.suprimirTextoPadraoTratamento).toBe(true);
+    const cheio = marcar({ workingData: { dados: { tratamento: 'Compressa' } } }, true);
+    expect(cheio.motivo).toContain('RECUPERADO');
+    expect(cheio.workingData.suprimirTextoPadraoTratamento === undefined).toBe(true);
+  });
+
+  test('[AUDIO-REC-6] só a parada por silêncio sem despedida aciona a recuperação', () => {
+    expect(_extractFn(audio, '_checkSilence')).toContain('paradaPorSilencioSemDespedida = true;');
+    expect(_extractFn(audio, 'startRecording')).toContain('paradaPorSilencioSemDespedida = false;');
+    expect(audio).toContain('if (_consultaCortada) {');
+    expect(audio).toContain('if (_consultaCortada) _marcarConsultaCortada(_de, _recuperadoDaGravacao);');
+    expect(audio).toContain('audioBitsPerSecond: 32000');
+  });
+}
+
 (async () => {
   await _dilatacaoQueueTests();
   await _axisTiebreakTests();
@@ -9759,6 +9836,7 @@ async function _antecedentesFamiliaresE2eTests() {
   await _paginasPermissaoTests();
   await _geminiTests();
   await _antecedentesFamiliaresE2eTests();
+  await _recuperacaoAudioTests();
 
   console.log('\n');
   console.log('═══════════════════════════════════════════════════');

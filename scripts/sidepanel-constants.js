@@ -94,6 +94,11 @@ let speechEndSeen = false;
 // o reconhecedor é derrubado e recriado. Ver _reciclarSpeechRecognition.
 let ultimoRecicloSpeech = 0;
 let reciclosSpeechNaSessao = 0;
+// A gravação foi encerrada pela rede de segurança de silêncio SEM despedida no
+// texto: o fim da consulta (conduta, tratamento) pode não ter sido transcrito.
+// Caso real 2026-12-03 17:51: o reconhecedor parou de entregar texto por 3 min
+// e o prontuário saiu com "Sem prescrição de tratamento". Zerado em startRecording.
+let paradaPorSilencioSemDespedida = false;
 
 
 // Stream de áudio persistente

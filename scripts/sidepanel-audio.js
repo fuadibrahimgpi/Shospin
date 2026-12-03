@@ -163,7 +163,9 @@ async function startRecording() {
     _watchMicTrack(persistentStream);
     permissionChecked = true;
 
-    mediaRecorder = new MediaRecorder(persistentStream);
+    // 32 kbps basta para fala e mantém ~50 min dentro do limite de envio da
+    // recuperação (AUDIO_RECUPERACAO_MAX_BYTES); no padrão do Chrome seriam ~15.
+    mediaRecorder = new MediaRecorder(persistentStream, { audioBitsPerSecond: 32000 });
     audioChunks = [];
 
     // Resetar todo o estado de sessão via StateManager (flags, transcript, buffers, timers)
@@ -207,6 +209,7 @@ async function startRecording() {
     lastSpeechTime = Date.now();
     ultimoRecicloSpeech = Date.now();
     reciclosSpeechNaSessao = 0;
+    paradaPorSilencioSemDespedida = false;
     semFalaAvisoAtivo = false;
     if (silenceCheckInterval) clearInterval(silenceCheckInterval);
     silenceCheckInterval = setInterval(_checkSilence, 10_000);
@@ -543,6 +546,75 @@ function _segurarInjecaoAutomatica(workingData, transcribedText, motivo, avisos)
   statusText.style.fontWeight = 'bold';
 }
 
+/**
+ * Consulta encerrada pela rede de segurança de silêncio, sem despedida: o fim
+ * (conduta, tratamento) pode não estar no texto. Caso real 2026-12-03 17:51: o
+ * reconhecedor parou de entregar texto por 3 min, o modelo não viu tratamento
+ * nenhum e o painel escreveu "Sem prescrição de tratamento" — uma afirmação
+ * que a fala não sustenta. Subtrativo: não acrescenta nada, só
+ *   (1) segura a injeção automática (o médico confere e clica em Injetar);
+ *   (2) com tratamento vazio, NÃO escreve o texto padrão.
+ * Vale também quando o texto foi recuperado da gravação: a transcrição veio
+ * de outro caminho e precisa de conferência.
+ */
+function _marcarConsultaCortada(de, recuperado) {
+  if (!de) return de;
+  de.segurar = true;
+  de.motivo = recuperado
+    ? 'a gravação parou por silêncio sem despedida e o reconhecimento de voz tinha falhado — o texto foi RECUPERADO da gravação de áudio; confira principalmente conduta e tratamento'
+    : 'a gravação parou por silêncio sem despedida — o fim da consulta (conduta e tratamento) pode não ter sido transcrito';
+  const wd = de.workingData;
+  if (wd && wd.dados && !String(wd.dados.tratamento == null ? '' : wd.dados.tratamento).trim()) {
+    wd.suprimirTextoPadraoTratamento = true;
+  }
+  return de;
+}
+
+// Teto do áudio enviado para recuperação: o Gemini aceita até ~20 MB por
+// requisição com dado embutido, e o base64 incha o arquivo em ~1/3.
+const AUDIO_RECUPERACAO_MAX_BYTES = 14 * 1024 * 1024;
+
+function _blobParaBase64Audio(blob) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(',')[1] || '');
+    fr.onerror = reject;
+    fr.readAsDataURL(blob);
+  });
+}
+
+/**
+ * Transcreve a GRAVAÇÃO de áudio da sessão pelo Gemini. Usada só quando a
+ * consulta foi cortada por silêncio sem despedida — o MediaRecorder grava o
+ * tempo todo, mesmo quando o reconhecedor do Chrome para de entregar texto.
+ * Devolve o texto recuperado, ou null (falha, áudio grande demais, ou nada
+ * além do que o reconhecedor já tinha). Nunca lança.
+ */
+async function _recuperarTextoDaGravacao(audioBlob, textoAtual) {
+  try {
+    if (!audioBlob || !audioBlob.size) return null;
+    if (audioBlob.size > AUDIO_RECUPERACAO_MAX_BYTES) {
+      console.warn(`[Audio] Gravação grande demais para recuperação (${Math.round(audioBlob.size / 1048576)} MB).`);
+      return null;
+    }
+    if (!window.GeminiService || typeof window.GeminiService.transcribeAudio !== 'function') return null;
+    processingStatus.textContent = 'Fim da consulta não transcrito — recuperando da gravação...';
+    const b64 = await _blobParaBase64Audio(audioBlob);
+    const mime = String(audioBlob.type || 'audio/webm').split(';')[0];
+    const texto = await window.GeminiService.transcribeAudio(b64, mime);
+    const palavras = (s) => (String(s || '').trim().match(/\S+/g) || []).length;
+    if (palavras(texto) <= palavras(textoAtual)) {
+      console.warn(`[Audio] Recuperação pela gravação não trouxe mais fala (${palavras(texto)} vs ${palavras(textoAtual)} palavras) — mantida a transcrição ao vivo.`);
+      return null;
+    }
+    console.log(`[Audio] Texto RECUPERADO da gravação (${palavras(textoAtual)} → ${palavras(texto)} palavras):`, String(texto).slice(-200));
+    return String(texto).trim();
+  } catch (e) {
+    console.warn('[Audio] Recuperação pela gravação falhou:', (e && e.message) || e);
+    return null;
+  }
+}
+
 async function processAudioInBackground(audioBlob, capturedText) {
   processingIndicator.classList.remove('hidden');
   _analiseEmAndamento = true;
@@ -595,6 +667,19 @@ async function processAudioInBackground(audioBlob, capturedText) {
       statusText.style.color = '#eab308';
       processingStatus.textContent = '';
       return;
+    }
+
+    // Consulta CORTADA (parada por silêncio sem despedida): o reconhecedor de voz
+    // pode ter parado de entregar texto enquanto o MediaRecorder seguia gravando.
+    // A gravação inteira existe — tenta transcrevê-la antes de analisar.
+    const _consultaCortada = paradaPorSilencioSemDespedida;
+    let _recuperadoDaGravacao = false;
+    if (_consultaCortada) {
+      const _rec = await _recuperarTextoDaGravacao(audioBlob, textToProcess);
+      if (_rec) {
+        textToProcess = _rec;
+        _recuperadoDaGravacao = true;
+      }
     }
 
     // ── Contexto de dilatação (fase 2) ──
@@ -706,6 +791,7 @@ async function processAudioInBackground(audioBlob, capturedText) {
         examesNormaisInjetados: SessionFlags.examesNormaisInjetados,
         dilatacaoDetectada:     SessionFlags.dilatacaoDetectada,
       });
+      if (_consultaCortada) _marcarConsultaCortada(_de, _recuperadoDaGravacao);
       const workingData = _de.workingData;
       if (_de.decision) {
         const decision = _de.decision;
@@ -1206,6 +1292,7 @@ function _checkSilence() {
         SessionFlags.consultaEncerradaDetectada = true;
         console.log('[Silence] Auto-stop por silêncio — despedida presente no texto, tratando como encerramento');
       } else {
+        paradaPorSilencioSemDespedida = true;
         console.warn(`[Silence] Auto-stop por silêncio SEM despedida no texto — a consulta pode ter sido cortada (reciclos do reconhecedor nesta sessão: ${reciclosSpeechNaSessao}). Sem bypass do guard de exame e sem fallback de exames normais.`);
       }
       stopRecording();

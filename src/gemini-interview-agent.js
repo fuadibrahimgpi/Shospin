@@ -13,6 +13,16 @@
 
 const CONSULTATION_CONFIG = { maxOutputTokens: 32768, responseMimeType: 'application/json' };
 
+// Transcrição da gravação (só quando a consulta é cortada por silêncio).
+// thinkingBudget 0: é ditado, não raciocínio — e o endpoint passa a ser o v1beta.
+const TRANSCRICAO_CONFIG = { temperature: 0, maxOutputTokens: 32768, thinkingBudget: 0 };
+const TRANSCRICAO_PROMPT = `Transcreva em português do Brasil a gravação de uma consulta oftalmológica.
+- Escreva SOMENTE o que se ouve, na ordem, palavra por palavra. Não resuma, não corrija, não complete frases.
+- Não acrescente nomes de remédios, doses, diagnósticos ou condutas que não foram ditos.
+- Trecho que não dá para entender: pule.
+- Sem rótulos de quem fala, sem marcação de tempo, sem comentários.
+- Se não houver fala inteligível, responda com texto vazio.`;
+
 // --------------------------------------------------------------------------
 // Padrões de gatilho de voz — consumidos de config/clinical-triggers.js
 // (fonte autoritativa; não duplicar aqui)
@@ -77,6 +87,21 @@ class GeminiInterviewAgent {
     // Fallback defensivo: sem ClinicalTriggers disponível, não pré-classificar
     this.logger.warn('ClinicalTriggers não disponível — detectExamTriggers retorna false');
     return { hasNormalExams: false, hasBlefarite: false };
+  }
+
+  // --------------------------------------------------------------------------
+  // Transcrição da gravação de áudio (recuperação de consulta cortada)
+  // --------------------------------------------------------------------------
+
+  async transcribeAudio(base64Audio, mimeType) {
+    this.logger.info('Transcrevendo a gravação de áudio (consulta cortada)');
+    // Uma retentativa só: o médico está esperando com o paciente seguinte.
+    const { text } = await apiService.callGeminiAPI(
+      [{ text: TRANSCRICAO_PROMPT }, { inlineData: { mimeType: mimeType || 'audio/webm', data: base64Audio } }],
+      TRANSCRICAO_CONFIG,
+      { maxRetries: 1 }
+    );
+    return String(text || '').trim();
   }
 
   // --------------------------------------------------------------------------

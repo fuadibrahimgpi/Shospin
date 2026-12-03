@@ -16,6 +16,7 @@ window.GeminiService = {
   // ── Agente de Entrevista ──
   analyzeConsultation: (text, options) => geminiInterviewAgent.analyzeConsultation(text, options),
   detectExamTriggers:  (text) => geminiInterviewAgent.detectExamTriggers(text),
+  transcribeAudio:     (b64, mime) => geminiInterviewAgent.transcribeAudio(b64, mime),
 
   // ── API / Config ──
   getAPIKey: () => apiService.getApiKey(),

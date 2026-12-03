@@ -234,6 +234,10 @@ o oposto da fala: o campo **fica vazio** e o médico recebe um aviso para preenc
 - Compressa, higiene ou ômega 3 sozinhos já preenchem o campo: nada é acrescentado.
 - Na dilatação (fase 1) o campo continua nulo.
 
+**Segunda exceção — consulta cortada:** a gravação parou por silêncio sem despedida e o `tratamento`
+veio vazio. O fim da consulta pode ter se perdido: o texto padrão **não** é escrito e a injeção
+automática é segurada para o médico conferir (`_marcarConsultaCortada`, no painel).
+
 ## 9. Remédio mantido e remédio suspenso
 
 - **Mantido é tratamento.** "Mantido o timolol 2x/dia", "continua com o colírio da pressão" → linha

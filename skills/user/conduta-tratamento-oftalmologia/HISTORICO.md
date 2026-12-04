@@ -278,3 +278,15 @@ Movido de `SKILL.md` em 2026-11-15, sem mudança de conteúdo além das duas not
 - **Causa encontrada**: o guard `_guardTratamentoVazioComMedicacao` lia a fala inteira, inclusive a anamnese, e contava o pretérito como prescrição ("a senhora começou a usar colírio"). Disparado, ele deixa o campo vazio e só avisa. Agora "começou", "comecei", "iniciou", "continuou" e afins não contam; "começar", "comece", "inicia" continuam contando. Manutenção dita ("continua usando a lágrima") segue suprimindo, como confirmado em 2026-11-12.
 - **Não confirmado**: sem log da consulta, não dá para afirmar que este foi o caso do médico; a conferência é ao vivo no SHOSP.
 - **Testes**: `[TRAT-1..10]`.
+
+### 2026-12-04 — Guard 2e fabricou tratamento a partir de "mantido óculos" e relato esporádico em medicacoes_em_uso
+
+- **Erro observado (log 2026-12-04 12:01)**: consulta de retorno para óculos. Paciente relatou *"às vezes eu uso aqueles [colírio] ... quando tá mais irritado"*, e o modelo gravou `medicacoes_em_uso: "Nega uso regular de medicações oculares, relata uso esporádico de lubrificante ocular quando irritado"`, com `tratamento: null`. O médico ditou apenas `"mantido óculos anterior, orientações quanto ao quadro, retorno anual"`. O painel injetou `"relata uso esporádico de lubrificante ocular quando irritado"` no campo `tratamento` da aba Conduta.
+- **Causa raiz (tripla)**:
+  1. `_VERBO_MANTER_RE` casava `"mantido óculos"` como se fosse manutenção genérica.
+  2. A Regra 3 do `Guard 2e` copiava automaticamente qualquer linha de `medicacoes_em_uso` com remédio crônico quando o tipo era retorno e havia algum verbo de manutenção na fala, mesmo sem o médico ter falado do colírio.
+  3. O divisor de linhas em `,` partiu a frase de negação e deixou `"relata uso esporádico..."` passar sem filtro; além disso, o extrator de nomes tratava palavras comuns como `"irritado"`/`"quando"` como nomes de remédio.
+- **Correção aplicada**:
+  - `src/DecisionEngine.js`: `_VERBO_MANTER_RE` exclui manutenção de óculos/grau/armação/lente de contato; `em_uso` é dividido apenas em `[\n;]+` e linhas narrativas/esporádicas (`relata/refere uso`, `uso esporádico`, `quando irritado`, etc.) são rejeitadas; Regra 3 removida (sem lastro explícito na fala sobre o colírio ou conduta medicamentosa, nada é copiado); extração de nomes usa `_lexico().encontrarMedicamentos()` e `_NAO_E_REMEDIO_RE` ampliado; `_guardTratamentoVazioComMedicacao` também ignora `"mantido óculos"` e `_guardOculosNaConduta` aceita `"Manutenção dos óculos"`.
+  - `src/gemini-interview-agent.js`: reforço no bloco `medicacoes_em_uso` para não inferir `"lubrificante ocular"` quando o paciente relata uso esporádico vago sem nomear lubrificante/lágrima/hidratar.
+- **Testes**: `[DE-3g]` atualizado; novos `[DE-3j]`, `[DE-3k]`, `[DE-3l]` em `utils/integration-test.js`.

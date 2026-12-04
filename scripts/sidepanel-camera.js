@@ -637,14 +637,18 @@ function displayCameraResults(data) {
 
 function formatEsf(value) {
   if (value == null) return '';
-  const num = typeof value === 'string' ? parseFloat(value) : value;
+  const num = typeof value === 'string'
+    ? parseFloat(value.trim().replace(/−/g, '-').replace(/^([+-])\s+/, '$1'))
+    : value;
   if (isNaN(num)) return value;
   return num >= 0 ? `+${num.toFixed(2)}` : num.toFixed(2);
 }
 
 function formatCil(value) {
   if (value == null) return '';
-  const num = typeof value === 'string' ? parseFloat(value) : value;
+  const num = typeof value === 'string'
+    ? parseFloat(value.trim().replace(/−/g, '-').replace(/^([+-])\s+/, '$1'))
+    : value;
   if (isNaN(num)) return value;
   if (num === 0) return '';
   return num.toFixed(2);

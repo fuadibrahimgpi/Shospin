@@ -1129,17 +1129,7 @@
   }
 
   /**
-   * Guard 2e (log 2026-10-22): colírio MANTIDO some do tratamento.
-   *
-   * "o paciente está em uso de timolol duas vezes ao dia, mantido timolol": o modelo
-   * deixou tratamento null por já constar em medicacoes_em_uso, e a injeção escreveu
-   * "Sem prescrição de tratamento" — o oposto da fala. Quando tratamento está vazio e a
-   * fala liga "mantido/mantém/continua" a um remédio de medicacoes_em_uso, a linha
-   * desse remédio (com a posologia já extraída) vira o tratamento. Só preenche
-   * tratamento vazio; nunca altera o que o modelo escreveu.
-   */
-  /**
-   * Guard 2e (log 2026-10-22, rev 2026-10-26): colírio MANTIDO some do tratamento.
+   * Guard 2e (log 2026-10-22, rev 2026-12-04): colírio MANTIDO some do tratamento.
    *
    * "o paciente está em uso de timolol duas vezes ao dia, mantido timolol": o modelo
    * deixou tratamento null por já constar em medicacoes_em_uso, e a injeção escreveu
@@ -1147,16 +1137,39 @@
    * fala liga "mantido/mantém/continua" a um remédio de medicacoes_em_uso, a linha
    * desse remédio (com a posologia já extraída) vira o tratamento.
    *
-   * Extensão 2026-10-26: cobre também manutenções de conduta em retorno/controle
-   * (ex: "mantido óculos retorno para controle" com timolol em uso). Se a fala tem
-   * verbo de manutenção e não há ordem de suspender, as medicações ativas em uso
-   * são preservadas no tratamento para impedir o placeholder "Sem prescrição de tratamento".
-   * Se já há tratamento (ex.: colírio novo prescrito), os mantidos são mesclados.
+   * Revisão 2026-12-04 (alucinação em retorno de óculos):
+   *   1) Manter ÓCULOS/GRAU/ARMAÇÃO ("mantido óculos anterior") nunca é manter colírio.
+   *   2) Linhas narrativas da anamnese ou uso esporádico/ocasional/raro ("relata uso
+   *      esporádico de lubrificante ocular quando irritado") nunca são copiadas para
+   *      `tratamento` — só entram linhas de uso regular/ativo com lastro na fala.
+   *   3) Removida a antiga Regra 3 (em retorno, qualquer "mantido" trazia todo uso
+   *      ativo sem o médico ter falado do remédio ou da conduta medicamentosa).
    */
-  const _VERBO_MANTER_RE = /\b(?:mantid[oa]s?|mantem|mantenho|manter|mantendo|continu(?:a|ar|e|o|ando)(?!\s+(?:a\s+|em\s+)?(?:acompanh\w*|vindo|vir|retorn\w*|monitor\w*|controle|consult\w*|avali\w*))|segue\s+com|seguir\s+com)\b/i;
+  const _OBJ_NAO_REMEDIO_RE = '(?:a\\s+|em\\s+|com\\s+)?(?:o\\s+|os\\s+|a\\s+|as\\s+|seu\\s+|seus\\s+|mesm[oa]s?\\s+)?(?:oculos|grau|armacao|armacoes|lentes?\\s+de\\s+contato|acompanh\\w*|vindo|vir|retorn\\w*|monitor\\w*|controle|consult\\w*|avali\\w*)';
+  const _VERBO_MANTER_RE = new RegExp(`\\b(?:mantid[oa]s?|mantem|mantenho|manter|mantendo|continu(?:a|ar|e|o|ando)|segue\\s+com|seguir\\s+com)(?!\\s+${_OBJ_NAO_REMEDIO_RE})\\b`, 'i');
   const _VERBO_SUSPENDER_RE = /\b(?:suspend(?:er|o|e|a|eu|ido|am|em)?|interromp(?:er|a|o|eu|ido|am|em)?|par(?:ar|o|a|ou|em)?|descontinu(?:ar|e|o|ou|em)?|retir(?:ar|o|a|ou|em)?|cort(?:ar|o|a|ou|em)?|tir(?:ar|o|a|e|amos|ou)|troc(?:ar|o|a|e|amos|ou))\b/i;
   const _MANTER_GERAL_RE = /\b(?:mantid[oa]s?\s+(?:as?\s+)?(?:conduta|medicac(?:ao|oes)|remedios?|colirios?|tratamento|o\s+que|o\s+uso|prescric(?:ao|oes))|manter\s+(?:as?\s+)?(?:conduta|medicac(?:ao|oes)|remedios?|colirios?|tratamento|o\s+que|o\s+uso|prescric(?:ao|oes))|continua\s+(?:com\s+)?(?:tudo|o\s+mesmo|as?\s+mesmas?)|mesm[oa]\s+(?:conduta|tratamento))\b/i;
-  const _NAO_E_REMEDIO_RE = /^(?:nega|refere|uso|usa|usando|colirio|medicacao|medicacoes|ocular|oculares|nao|identificado|consulta|paciente|vezes|dia|olho|olhos|direito|esquerdo|ambos|gotas?|noite|manha|tarde|ao)$/i;
+  const _USO_NAO_PRESCRITIVO_RE = /\b(?:nega\s+uso\s+regular|sem\s+uso\s+regular|uso\s+esporadic|esporadic[oa]|eventual(?:mente)?|ocasional(?:mente)?|rar[oa]|raramente|as\s+vezes|quando\s+(?:irritad|ard|vermelh|sec|incomod)|nao\s+identificad|uso\s+previo|ja\s+usou|parou\s+de\s+usar)\b/i;
+  const _NARRATIVA_ANAMNESE_RE = /^(?:relata|refere)\s+uso\b/i;
+  const _NAO_E_REMEDIO_RE = /^(?:nega|relata|refere|uso|usa|usando|colirio|medicacao|medicacoes|ocular|oculares|nao|identificado|consulta|paciente|vezes|dia|olho|olhos|direito|esquerdo|ambos|gotas?|noite|manha|tarde|ao|esporadico|esporadica|eventual|eventualmente|ocasional|ocasionalmente|raro|rara|raramente|quando|irritado|irritada|regular|apenas|somente|seco|vermelho|ardendo|necessario|conforme|sintoma|sintomas|previo|previa|anterior|atual|ativo|continuo|diario|diariamente|horas|semana|semanas|meses|anos|cada|dois|duas|tres|quatro|pela|pelo|para|como|mais|menos|muito|pouco|antes|depois|durante|sobre|entre|alem|tambem|ainda|agora|hoje|sempre|nunca|pingar|pinga|aplicar|passar|tomar|comprimido|comprimidos|capsula|capsulas|frasco|vidro|tratamento|conduta|quadro|pressao|glaucoma|alergia|blefarite|catarata|visao|vista|remedio|remedios|oculos|grau)$/i;
+
+  function _extrairNomesRemedioLinha(linha, normLinha) {
+    const ids = new Set();
+    const Lex = _lexico();
+    const achados = Lex.encontrarMedicamentos(linha);
+    for (const a of achados) {
+      for (const src of [a.principio, a.termo]) {
+        const words = (_normalizeForGuard(src).match(/[a-z]{4,}/g) || []).filter(w => !_NAO_E_REMEDIO_RE.test(w));
+        for (const w of words) ids.add(w);
+      }
+      if (a.classe === 'lubrificante') ids.add('lubrific');
+    }
+    if (ids.size === 0) {
+      const words = (normLinha.match(/[a-z]{4,}/g) || []).filter(w => !_NAO_E_REMEDIO_RE.test(w));
+      for (const w of words) ids.add(w);
+    }
+    return [...ids];
+  }
 
   function _guardColirioMantidoSemTratamento(cloned, ctx, log) {
     const d = cloned.dados;
@@ -1166,47 +1179,43 @@
     const fala = _normalizeForGuard(ctx.transcribedText);
     if (!_VERBO_MANTER_RE.test(fala)) return;
 
-    const linhas = String(em_uso).split(/[\n;,]+/).map(l => l.trim()).filter(Boolean);
-    const ehRetorno = ctx.tipoConsulta === 'retorno' || cloned.tipo_consulta === 'retorno' || /\b(?:retorno|controle|acompanhamento)\b/.test(fala);
+    const linhas = String(em_uso).split(/[\n;]+/).map(l => l.trim()).filter(Boolean);
     const temManutencaoGeral = _MANTER_GERAL_RE.test(fala);
 
     const mantidas = linhas.filter(linha => {
       const normLinha = _normalizeForGuard(linha);
-      if (/^nega\b|^refere uso de colirio \(nao identificado/i.test(normLinha)) return false;
-      const nomes = (normLinha.match(/[a-z]{4,}/g) || []).filter(w => !_NAO_E_REMEDIO_RE.test(w));
+      if (/^nega\b/i.test(normLinha)) return false;
+      if (_NARRATIVA_ANAMNESE_RE.test(normLinha) || _USO_NAO_PRESCRITIVO_RE.test(normLinha)) return false;
+      const nomes = _extrairNomesRemedioLinha(linha, normLinha);
       if (!nomes.length) return false;
 
       // Se houver ordem expressa de suspender este remédio específico na fala, não mantém
       const suspenso = nomes.some(nome => {
+        const padraoNome = nome === 'lubrific' ? 'lubrific\\w*' : nome;
         // DEPOIS do nome, "para" é preposição ("timolol para a pressão"), não o verbo
         // parar: lido como suspensão, o colírio mantido sumia do tratamento e o painel
         // gravava "Sem prescrição de tratamento" (revisão 2026-11-10). Só as formas que
         // são inequivocamente do verbo contam aqui.
-        const reSusp = new RegExp(`(?:${_VERBO_SUSPENDER_RE.source})\\s+(?:com\\s+)?(?:o|a|os|as)?\\s*${nome}|${nome}\\s+(?:suspend|interromp|par(?:ar|ou|e|em|ad[oa])\\b|para\\s+de\\b|descontinu|retir|cort)|nao\\s+precisa\\s+mais\\s+(?:de\\s+|do\\s+|da\\s+)?(?:o\\s+|a\\s+)?${nome}|nao\\s+(?:ping|us|tom|coloc)\\w*\\s+(?:mais\\s+)?(?:o\\s+|a\\s+|os\\s+|as\\s+)?${nome}|${nome}\\s+(?:\\w+\\s+){0,2}nao\\s+precisa\\s+mais`, 'i');
+        const reSusp = new RegExp(`(?:${_VERBO_SUSPENDER_RE.source})\\s+(?:com\\s+)?(?:o|a|os|as)?\\s*${padraoNome}|${padraoNome}\\s+(?:suspend|interromp|par(?:ar|ou|e|em|ad[oa])\\b|para\\s+de\\b|descontinu|retir|cort)|nao\\s+precisa\\s+mais\\s+(?:de\\s+|do\\s+|da\\s+)?(?:o\\s+|a\\s+)?${padraoNome}|nao\\s+(?:ping|us|tom|coloc)\\w*\\s+(?:mais\\s+)?(?:o\\s+|a\\s+|os\\s+|as\\s+)?${padraoNome}|${padraoNome}\\s+(?:\\w+\\s+){0,2}nao\\s+precisa\\s+mais`, 'i');
         return reSusp.test(fala);
       });
       if (suspenso) return false;
 
-      // 1. Verbo de manutenção colado ao remédio (regra estrita existente)
+      // 1. Verbo de manutenção colado ao remédio (regra estrita)
       const pertoDoRemedio = nomes.some(nome => {
-        const re = new RegExp(`\\b${nome}\\b`, 'g');
+        const padraoNome = nome === 'lubrific' ? 'lubrific\\w*' : nome;
+        const re = new RegExp(`\\b${padraoNome}\\b`, 'g');
         let m;
         while ((m = re.exec(fala))) {
-          const janela = fala.slice(Math.max(0, m.index - 40), m.index + nome.length + 40);
+          const janela = fala.slice(Math.max(0, m.index - 40), m.index + m[0].length + 40);
           if (_VERBO_MANTER_RE.test(janela)) return true;
         }
         return false;
       });
       if (pertoDoRemedio) return true;
 
-      // 2. Manutenção geral de conduta/medicação
+      // 2. Manutenção geral de conduta/medicação (só para linhas regulares que passaram no filtro acima)
       if (temManutencaoGeral) return true;
-
-      // 3. Em retorno/controle, se houve verbo de manutenção ("mantido óculos", "manter", etc.)
-      // e a linha tem posologia ou remédio oftálmico crônico ativo (hipotensor/lubrificante):
-      if (ehRetorno && (/\d+x|vezes|dia|noite|manha|gota|continu/i.test(normLinha) || _listasDoLexico().remedioCronico.test(normLinha))) {
-        return true;
-      }
 
       return false;
     });
@@ -1220,7 +1229,8 @@
       // Se já tem tratamento, certificar que os remédios mantidos não foram esquecidos
       const tratNorm = _normalizeForGuard(d.tratamento);
       const faltantes = mantidas.filter(m => {
-        const nomesM = (_normalizeForGuard(m).match(/[a-z]{4,}/g) || []).filter(w => !_NAO_E_REMEDIO_RE.test(w));
+        const normM = _normalizeForGuard(m);
+        const nomesM = _extrairNomesRemedioLinha(m, normM);
         return !nomesM.some(nome => tratNorm.includes(nome));
       });
       if (faltantes.length > 0) {
@@ -1990,7 +2000,7 @@
     if (cloned.noiseDetected || cloned.revisao_manual) return;
     const conduta = cloned.dados && cloned.dados.conduta;
     if (!conduta) return;
-    if (/prescri[çc][ãa]o de [oó]culos|manuten[çc][ãa]o do [oó]culos/i.test(conduta)) return;
+    if (/prescri[çc][ãa]o de [oó]culos|manuten[çc][ãa]o d[eo]s? [oó]culos/i.test(conduta)) return;
     // Se há tratamento farmacológico, a consulta é de patologia — óculos irrelevante.
     // Evita confusão: "Não houve prescrição de óculos" sendo lido como negação de medicamento.
     if (cloned.dados.tratamento) return;
@@ -2729,11 +2739,19 @@
     }
     if (!mencoes.length) return;
 
+    const _MANTER_OCULOS_RE = /^(?:o|os|a|as|seu|seus|mesm[oa]s?)$/;
     const ehVerboDePrescricao = (i) => {
       const tk = tokens[i];
       const ehVerbo = _VERBO_PRESCRICAO_TOKEN_RE.test(tk) ||
         (_VERBO_USAR_TOKEN_RE.test(tk) && tokens.slice(Math.max(0, i - 2), i).some(x => _MODAL_ANTES_DE_USAR_RE.test(x)));
       if (!ehVerbo) return false;
+      if (/^(?:mantid[oa]s?|manter|mantem|mantenho|mantendo)$/.test(tk)) {
+        for (let k = i + 1; k < Math.min(tokens.length, i + 4); k++) {
+          if (_MANTER_OCULOS_RE.test(tokens[k])) continue;
+          if (/^(?:oculos|grau|armacao|armacoes)$/.test(tokens[k])) return false;
+          break;
+        }
+      }
       return !tokens.slice(Math.max(0, i - 4), i).some(x => _NEGACAO_TOKEN_RE.test(x));
     };
 

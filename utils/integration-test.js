@@ -682,25 +682,40 @@ test('[DE-3f] Guard 2e: sem verbo de manutenção ligado ao remédio, tratamento
   expect(decision.clonedAIResponse.dados.tratamento).toBe(null);
 });
 
-test('[DE-3g] Guard 2e: em retorno com verbo de manutenção na fala, colírio ativo em uso é preservado no tratamento (caso Consulta 4)', () => {
-  const raw = {
+test('[DE-3g] Guard 2e: "mantido oculos" em retorno NÃO copia colírio em uso para tratamento; "mantida a conduta" preserva colírio regular', () => {
+  const rawOculos = {
     tipo_consulta: 'retorno',
     dados: {
       retorno: 'Retorno para controle',
-      medicacoes_em_uso: 'trometolol em olho direito três vezes ao dia e lubrificante',
+      medicacoes_em_uso: 'Timolol 2x/dia',
       tratamento: null,
     },
   };
-  const decision = DecisionEngine.buildDecision(raw, {
-    transcribedText: 'vem para controle de tal maneira direito sem queixas no momento usando o trometolol em olho direito três vezes ao dia e biomicroscopia hiperemia conjuntival acuidade visual normal orientacoes mantido oculos retorno para controle',
+  const decOculos = DecisionEngine.buildDecision(rawOculos, {
+    transcribedText: 'vem para controle usando timolol duas vezes ao dia orientacoes mantido oculos retorno para controle',
     hookFlags: {},
     tipoConsulta: 'retorno',
   });
-  const trat = decision.clonedAIResponse.dados.tratamento;
+  expect(decOculos.clonedAIResponse.dados.tratamento).toBe(null);
+
+  const rawConduta = {
+    tipo_consulta: 'retorno',
+    dados: {
+      retorno: 'Retorno para controle',
+      medicacoes_em_uso: 'Timolol 2x/dia\nLubrificante ocular 4x/dia',
+      tratamento: null,
+    },
+  };
+  const decConduta = DecisionEngine.buildDecision(rawConduta, {
+    transcribedText: 'vem para controle usando timolol duas vezes ao dia orientacoes mantida a conduta retorno para controle',
+    hookFlags: {},
+    tipoConsulta: 'retorno',
+  });
+  const trat = decConduta.clonedAIResponse.dados.tratamento;
   expect(trat).toBeTruthy();
-  expect(trat).toContain('trometolol em olho direito três vezes ao dia');
-  expect(trat).toContain('lubrificante');
-  expect(decision.guardsApplied.some(g => g.includes('Guard 2e'))).toBe(true);
+  expect(trat).toContain('Timolol 2x/dia');
+  expect(trat).toContain('Lubrificante ocular 4x/dia');
+  expect(decConduta.guardsApplied.some(g => g.includes('Guard 2e'))).toBe(true);
 });
 
 test('[DE-3h] Guard 2e: se houver ordem expressa de suspender medicação, ela NÃO é mantida no tratamento', () => {
@@ -763,6 +778,58 @@ test('[DE-3i] Guard 2e: colírio mantido é mesclado ao tratamento quando outro 
   const trat = decision.clonedAIResponse.dados.tratamento;
   expect(trat).toContain('Brimonidina 2x/dia');
   expect(trat).toContain('timolol 2x/dia');
+});
+
+test('[DE-3j] Guard 2e (caso real 2026-12-04): "mantido oculos" com relato esporádico não fabrica tratamento', () => {
+  const raw = {
+    tipo_consulta: 'retorno',
+    dados: {
+      retorno: 'Retorno anual',
+      medicacoes_em_uso: 'Nega uso regular de medicações oculares, relata uso esporádico de lubrificante ocular quando irritado',
+      conduta: 'Manutenção do óculos atual\nRetorno anual',
+      tratamento: null,
+    },
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'nao tem usado algum remedio no olho mas as vezes eu uso aqueles e muito raro quando ta mais irritado mantido oculos anterior orientacoes quanto ao quadro retorno anual',
+    hookFlags: {},
+    tipoConsulta: 'retorno',
+  });
+  expect(decision.clonedAIResponse.dados.tratamento).toBe(null);
+  expect(decision.guardsApplied.some(g => g.includes('Guard 2e'))).toBe(false);
+  expect(!!decision.clonedAIResponse.suprimirTextoPadraoTratamento).toBe(false);
+});
+
+test('[DE-3k] Guard 2e: mesmo com "mantida a conduta", linha narrativa ou de uso esporádico não entra em tratamento', () => {
+  const raw = {
+    tipo_consulta: 'retorno',
+    dados: {
+      medicacoes_em_uso: 'Nega uso regular de medicações oculares, relata uso esporádico de lubrificante ocular quando irritado',
+      tratamento: null,
+    },
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'mantida a conduta retorno em seis meses',
+    hookFlags: {},
+    tipoConsulta: 'retorno',
+  });
+  expect(decision.clonedAIResponse.dados.tratamento).toBe(null);
+});
+
+test('[DE-3l] Guard 2e: palavra comum ("irritado", "quando") perto de "continua" não dispara Regra 1', () => {
+  const raw = {
+    tipo_consulta: 'retorno',
+    dados: {
+      medicacoes_em_uso: 'Lubrificante quando irritado',
+      tratamento: null,
+    },
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'o olho quando irritado continua incomodando um pouco mantido oculos anterior',
+    hookFlags: {},
+    tipoConsulta: 'retorno',
+  });
+  expect(decision.clonedAIResponse.dados.tratamento).toBe(null);
 });
 
 test('[DE-3b] Guard preserva "Associação ATB+corticoide" quando a classe É mencionada (fora da blefarite)', () => {
@@ -5956,6 +6023,74 @@ test('[CILSE-3] cilindro não lido e S.E. == esfera segue coerente (sem aviso, s
   });
   expect(out._refracaoBloqueada === true).toBe(false);
   expect(out._avisos.some(a => a.includes('implica C'))).toBe(false);
+});
+
+test('[OCR-SPACE-1] espaço após o sinal ("+ 0.50", "- 0.00") é interpretado na verificação, math-check e resgate de S.E.', () => {
+  expect(_examAgent._compareEye(
+    'od',
+    { esf: '-0.00', cil: -0.25, eixo: 60, se: '-0.25' },
+    { s: '- 0.00', c: -0.25, a: 60, se: '- 0.25' }
+  )).toBe(null);
+  expect(_examAgent._compareEye(
+    'oe',
+    { esf: '+0.50', cil: -3.25, eixo: 97, se: '-1.25' },
+    { s: '+ 0.50', c: -3.25, a: 97, se: '- 1.25' }
+  )).toBe(null);
+  expect(_examAgent._isEyeMathConsistent({ esf: '+ 0.50', cil: -3.25, se: '- 1.25' })).toBe(true);
+
+  const proc = _examAgent._postProcessRefraction({
+    refracao: {
+      od: { medicoes: [], media: { s: '+ 0.75', c: -2.00, a: 170 }, se: '+ 0.25' },
+      oe: null,
+    },
+    tonometria: null,
+    paquimetria: null,
+  });
+  const resgatou = _examAgent._rescueEyesFailedBySE(proc, {
+    od: { s: '+ 0.75', c: -2.00, a: 170, se: '- 0.25' },
+    oe: null,
+  });
+  expect(resgatou).toBe(true);
+  expect(proc.refracao.od.esf).toBe('+ 0.75');
+});
+
+test('[OCR-ONE-MEAS-1] 1 medição real + 2 placeholders null preserva o cilindro; 2 medições reais sem cilindro ainda descartam', () => {
+  const umaMed = _examAgent._postProcessRefraction({
+    refracao: {
+      od: {
+        medicoes: [
+          { s: '+1.75', c: -5.25, a: 85 },
+          { s: null, c: null, a: null },
+          { s: null, c: null, a: null },
+        ],
+        media: { s: '+1.75', c: -5.25, a: 85 },
+        se: '-1.00',
+      },
+      oe: null,
+    },
+    tonometria: null,
+    paquimetria: null,
+  });
+  expect(umaMed.refracao.od.cil).toBe(-5.25);
+  expect(umaMed.refracao.od.eixo).toBe(85);
+
+  const alucinada = _examAgent._postProcessRefraction({
+    refracao: {
+      od: {
+        medicoes: [
+          { s: '+1.50', c: null, a: null },
+          { s: '+1.50', c: null, a: null },
+          { s: '+1.50', c: null, a: null },
+        ],
+        media: { s: '+1.50', c: -0.50, a: 90 },
+        se: '+1.50',
+      },
+      oe: null,
+    },
+    tonometria: null,
+    paquimetria: null,
+  });
+  expect(alucinada.refracao.od.cil).toBe(null);
 });
 
 // ──────────────────────────────────────────────────────────────────────────────

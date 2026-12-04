@@ -244,6 +244,10 @@ automática é segurada para o médico conferir (`_marcarConsultaCortada`, no pa
   em `tratamento` (`Timolol 2x/dia`), além de constar em `medicacoes_em_uso`. Devolver `null` aqui
   faria o painel escrever o texto da seção 8, contra a fala. Rede de código:
   `_guardColirioMantidoSemTratamento`.
+- **Manter óculos ≠ manter colírio.** "Mantido óculos anterior" ou "manter os óculos" é conduta
+  refrativa e **nunca** copia medicação em uso para `tratamento`. Uso esporádico/ocasional/raro
+  ou frase narrativa da anamnese ("relata uso esporádico...") também nunca são copiados para
+  `tratamento`.
 - **Suspenso é conduta.** "Suspende o Xalatan e começa Timoptol de manhã e à noite" → conduta
   `Suspender Xalatan`; tratamento `Timolol (Timoptol) de manhã e à noite`.
 

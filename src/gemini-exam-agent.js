@@ -1464,12 +1464,10 @@ Retorne JSON PURO (sem markdown, sem comentários):
    */
   _sphereSignVerdict(eye, sign) {
     if (!eye || eye.esf == null) return 'na';
-    const esfStr = String(eye.esf).toLowerCase();
-    if (esfStr === 'plano') return 'na';           // esfera 0.00 não tem sinal
-    const esf = parseFloat(esfStr);
+    const esf = this._parseDioptria(eye.esf);
     if (isNaN(esf) || esf === 0) return 'na';
     if (!sign || (sign.sinal !== '+' && sign.sinal !== '-')) return 'ilegivel';
-    const mag = parseFloat(sign.magnitude);
+    const mag = this._parseDioptria(sign.magnitude);
     if (isNaN(mag) || Math.abs(mag - Math.abs(esf)) > OCR_TOL.LINHA_VALIDADA) return 'ilegivel';
     return sign.sinal === (esf >= 0 ? '+' : '-') ? 'confirma' : 'contradiz';
   }
@@ -1492,15 +1490,15 @@ Retorne JSON PURO (sem markdown, sem comentários):
    */
   _rowWitnesses(lado, eye, candidates) {
     if (!eye || eye.esf == null || !Array.isArray(candidates)) return [];
-    const esfStr = String(eye.esf).toLowerCase();
-    const esfAbs = esfStr === 'plano' ? 0 : Math.abs(parseFloat(esfStr));
+    const esfVal = this._parseDioptria(eye.esf);
+    const esfAbs = isNaN(esfVal) ? NaN : Math.abs(esfVal);
     if (isNaN(esfAbs)) return [];
 
     const out = [];
     for (const cand of candidates) {
       const s = cand?.[lado];
       if (!s || typeof s !== 'object') continue;
-      const mag = parseFloat(s.magnitude);
+      const mag = this._parseDioptria(s.magnitude);
       if (isNaN(mag) || Math.abs(mag - esfAbs) > OCR_TOL.LINHA_VALIDADA) continue;  // outra linha/célula (v5.4.5: 0.25 era um passo dióptrico inteiro)
       // Resposta de preenchimento, não leitura: no log 2026-08-05 uma das
       // chamadas devolveu {magnitude:"0.25", c:"0.25", a:"0.25"} — a mesma
@@ -1549,9 +1547,9 @@ Retorne JSON PURO (sem markdown, sem comentários):
   _describeSignMisread(eye, sign) {
     if (!sign || typeof sign !== 'object') return 'a 3ª leitura não devolveu este olho';
     if (sign.sinal !== '+' && sign.sinal !== '-') return `sinal ausente/ambíguo (magnitude lida: ${sign.magnitude ?? 'null'})`;
-    const mag = parseFloat(sign.magnitude);
+    const mag = this._parseDioptria(sign.magnitude);
     if (isNaN(mag)) return 'magnitude não numérica';
-    const esf = parseFloat(String(eye?.esf));
+    const esf = this._parseDioptria(eye?.esf);
     const eixo = Number(eye?.eixo);
     const cil = Number(eye?.cil);
     if (!isNaN(eixo) && Math.abs(mag * 100 - eixo) < 1) return `magnitude "${sign.magnitude}" é o EIXO (${eixo}) — leu a 3ª coluna`;
@@ -1685,10 +1683,9 @@ Retorne JSON PURO (sem markdown, sem comentários):
   _signFlipIsCidNeutral(refracao, lado) {
     const eye = refracao?.[lado];
     if (!eye) return false;
-    const esfStr = String(eye.esf ?? '').toLowerCase();
-    const esf = esfStr === 'plano' ? 0 : parseFloat(esfStr);
+    const esf = this._parseDioptria(eye.esf);
     if (isNaN(esf) || esf === 0) return false;
-    const cil = eye.cil != null ? parseFloat(eye.cil) : 0;
+    const cil = eye.cil != null ? this._parseDioptria(eye.cil) : 0;
     const flipped = {
       ...refracao,
       [lado]: {
@@ -1760,7 +1757,7 @@ Responda APENAS JSON puro (sem markdown):
       // A normalização é feita aqui em vez de por _parseCil porque este ponto
       // precisa preservar o ZERO: nesta disputa os dois lados têm cilindro, então
       // um "0.00" lido é um terceiro valor (inconclusivo), não "sem cilindro".
-      const bruto = t === "null" ? null : parseFloat(t);
+      const bruto = t === "null" ? null : this._parseDioptria(t);
       if (bruto !== null && isNaN(bruto)) return null;
       const vCil = bruto === null ? null : (bruto > 0 ? -bruto : bruto);
       // Ilegível, não "terceiro valor": a disputa só chega aqui com pCil e vCil
@@ -1876,10 +1873,10 @@ Responda APENAS JSON puro (sem markdown). Exemplo de formato:
   _isEyeMathConsistent(eye) {
     if (!eye) return false;
     if (eye.se == null || eye.esf == null) return false;
-    const esf = String(eye.esf).toLowerCase() === 'plano' ? 0 : parseFloat(eye.esf);
-    const cil = eye.cil != null ? parseFloat(eye.cil) : 0;
-    const se = parseFloat(eye.se);
-    if (isNaN(esf) || isNaN(se)) return false;
+    const esf = this._parseDioptria(eye.esf);
+    const cil = eye.cil != null ? this._parseDioptria(eye.cil) : 0;
+    const se = this._parseDioptria(eye.se);
+    if (isNaN(esf) || isNaN(se) || isNaN(cil)) return false;
     const seCalc = esf + cil / 2;
     return Math.abs(seCalc - se) <= OCR_TOL.MATH_CONSISTENT;
   }
@@ -1953,19 +1950,17 @@ Responda APENAS JSON puro (sem markdown). Exemplo de formato:
       if (!falho || !falho.eye || !v || typeof v !== 'object' || v.s == null) continue;
 
       const eye = falho.eye;
-      const pEsf = String(eye.esf).toLowerCase() === 'plano' ? 0 : parseFloat(eye.esf);
-      const vEsfStr = String(v.s).toLowerCase().trim();
-      const vEsf = /^(plano|pl)$/.test(vEsfStr) ? 0 : parseFloat(vEsfStr);
+      const pEsf = this._parseDioptria(eye.esf);
+      const vEsf = this._parseDioptria(v.s);
       if (isNaN(pEsf) || isNaN(vEsf) || Math.abs(pEsf - vEsf) > 0.01) continue;
       if (pEsf !== 0 && (pEsf > 0) !== (vEsf > 0)) continue;
 
-      const pCil = eye.cil != null ? parseFloat(eye.cil) : null;
+      const pCil = eye.cil != null ? this._parseDioptria(eye.cil) : null;
       const vCil = this._parseCil(v.c);
       if ((pCil === null) !== (vCil === null)) continue;
       if (pCil !== null && Math.abs(pCil - vCil) > 0.01) continue;
 
-      const vSeStr = v.se != null ? String(v.se).toLowerCase().trim() : null;
-      const vSe = vSeStr != null ? (/^(plano|pl)$/.test(vSeStr) ? 0 : parseFloat(vSeStr)) : NaN;
+      const vSe = this._parseDioptria(v.se);
       const seCalc = falho.seCalculado;
       const verifySeOk = !isNaN(vSe) && Math.abs(vSe - seCalc) <= OCR_TOL.MATH_CONSISTENT;
 
@@ -2046,14 +2041,14 @@ Responda APENAS JSON puro (sem markdown). Exemplo de formato:
       // 'soft' e o caller a degrada para aviso.
       const pEsfStr = p.esf != null ? String(p.esf).toLowerCase() : p.esf;
       const vEsfStr = v?.s != null ? String(v.s).toLowerCase() : v?.s;
-      const pEsf = pEsfStr === 'plano' ? 0 : parseFloat(pEsfStr);
-      const vEsf = vEsfStr === 'plano' ? 0 : parseFloat(vEsfStr);
+      const pEsf = this._parseDioptria(p.esf);
+      const vEsf = this._parseDioptria(v?.s);
       if (!isNaN(pEsf) && !isNaN(vEsf) && !skipDims.includes('esfera')) {
         if (Math.abs(pEsf - vEsf) > OCR_TOL.ESFERA_DIFF) {
           const pSeStr = p.se != null ? String(p.se).toLowerCase() : p.se;
           const vSeStr = v?.se != null ? String(v.se).toLowerCase() : v?.se;
-          const pSe = pSeStr === 'plano' ? 0 : (pSeStr != null ? parseFloat(pSeStr) : NaN);
-          const vSe = vSeStr === 'plano' ? 0 : (vSeStr != null ? parseFloat(vSeStr) : NaN);
+          const pSe = this._parseDioptria(p.se);
+          const vSe = this._parseDioptria(v?.se);
 
           // (a) esfera e SE da 1ª são distinguíveis (cilindro significativo)
           const esfSeDistinguivel = !isNaN(pSe) && Math.abs(pEsf - pSe) > 0.20;
@@ -2099,7 +2094,7 @@ Responda APENAS JSON puro (sem markdown). Exemplo de formato:
           // ao cilindro: em 18:27 a 1ª era coerente E errada (c=-0.5 vs -2.5 real),
           // prova de que coerência interna não é prova de acerto.
           if (!signFlip && mathOk) {
-            const vCilNum = v?.c != null ? parseFloat(v.c) : NaN;
+            const vCilNum = v?.c != null ? this._parseDioptria(v.c) : NaN;
             if (!isNaN(vSe) && !isNaN(vCilNum)) {
               const vSeCalc = vEsf + vCilNum / 2;
               const vDiff = Math.abs(vSe - vSeCalc);
@@ -2123,8 +2118,8 @@ Responda APENAS JSON puro (sem markdown). Exemplo de formato:
       if (p._cilDescartadoPorEixo) return null;
 
       // ── Cilindro ──
-      const pCil = p?.cil != null ? parseFloat(p.cil) : null;
-      const vCil = v?.c != null ? parseFloat(v.c) : null;
+      const pCil = p?.cil != null ? this._parseDioptria(p.cil) : null;
+      const vCil = v?.c != null ? this._parseDioptria(v.c) : null;
       const pulaCil = skipDims.includes('cilindro');
       // null vs valor significativo (>0.30D) → soft: deixa math-consistency decidir.
       // Quando 1ª leu sem cilindro e S≈SE (math-consistent), a verificação
@@ -2568,9 +2563,9 @@ Responda APENAS com o JSON. Sem texto antes, sem texto depois, sem markdown.
         if (!eye) continue;
         const seReportado = eye.se;
         if (seReportado == null) continue;
-        const seNum = parseFloat(seReportado);
+        const seNum = this._parseDioptria(seReportado);
         if (isNaN(seNum)) continue;
-        const esfNum = String(eye.esf).toLowerCase() === 'plano' ? 0 : parseFloat(eye.esf);
+        const esfNum = this._parseDioptria(eye.esf);
         if (isNaN(esfNum)) continue;
 
         // ── Cilindro não lido: o S.E. impresso é o DISCRIMINADOR, não o réu ──
@@ -2597,7 +2592,7 @@ Responda APENAS com o JSON. Sem texto antes, sem texto depois, sem markdown.
           continue;
         }
 
-        const cilNum = parseFloat(eye.cil);
+        const cilNum = this._parseDioptria(eye.cil);
         const seCalculado = esfNum + cilNum / 2;
         const diff = Math.abs(seNum - seCalculado);
         if (diff > OCR_TOL.SE_CROSSCHECK) {
@@ -2824,9 +2819,14 @@ Responda APENAS com o JSON. Sem texto antes, sem texto depois, sem markdown.
       return null;
     }
 
-    // CIL: aplica lógica defensiva contra alucinação
+    // CIL: aplica lógica defensiva contra alucinação.
+    // Só contam medições REALMENTE presentes: quando o ticket imprimiu menos de
+    // 3 medições e o modelo preencheu os slots faltantes com {s:null, c:null, a:null},
+    // esses placeholders não podem virar "medições estavam vazias" (caso real
+    // 2026-12-04 11:47:08: 1 medição +1.75 -5.25 85 + 2 linhas null descartou -5.25).
     const cilMedia = this._parseCil(media?.c);
-    const cilMedicoes = medicoes.map(m => this._parseCil(m?.c));
+    const medicoesReais = medicoes.filter(m => m && (m.s != null || m.c != null || m.a != null));
+    const cilMedicoes = medicoesReais.map(m => this._parseCil(m?.c));
     const cilNullCount = cilMedicoes.filter(v => v === null).length;
     const cilNumCount  = cilMedicoes.filter(v => v !== null).length;
 
@@ -2927,13 +2927,26 @@ Responda APENAS com o JSON. Sem texto antes, sem texto depois, sem markdown.
   }
 
   /**
+   * Converte string/número de dioptria para float, tolerando espaço após o sinal
+   * ("+ 0.50", "- 0.00" — caso real 2026-12-04 11:56:28), hífen unicode e "plano"/"pl".
+   */
+  _parseDioptria(v) {
+    if (v === null || v === undefined) return NaN;
+    if (typeof v === 'number') return v;
+    const s = String(v).trim().toLowerCase();
+    if (!s) return NaN;
+    if (/^(plano|pl)$/.test(s)) return 0;
+    return parseFloat(s.replace(/−/g, '-').replace(/^([+-])\s+/, '$1'));
+  }
+
+  /**
    * Normaliza valor de cilindro. TOPCON usa convenção negativa.
    * Retorna número ≤ 0 ou null. Valor 0 vira null (sem astigmatismo).
    */
   _parseCil(v) {
     if (v === null || v === undefined) return null;
     if (typeof v === 'string' && v.trim() === '') return null;
-    const num = parseFloat(v);
+    const num = this._parseDioptria(v);
     if (isNaN(num)) return null;
     if (num === 0) return null;
     return num > 0 ? -num : num;
@@ -2973,7 +2986,7 @@ Responda APENAS com o JSON. Sem texto antes, sem texto depois, sem markdown.
   _isValidDiopterStep(value) {
     if (value === null || value === undefined) return true;
     if (value != null && String(value).toLowerCase() === 'plano') return true;
-    const num = parseFloat(value);
+    const num = this._parseDioptria(value);
     if (isNaN(num)) return true; // outras validações lidam com NaN
     return Math.round(Math.abs(num) * 100) % 25 === 0;
   }
@@ -2997,25 +3010,24 @@ Responda APENAS com o JSON. Sem texto antes, sem texto depois, sem markdown.
       H523: 'H523 - Anisometropia',
     };
 
-    function parseEsf(esf) {
+    const parseEsf = (esf) => {
       if (esf == null) return null;
-      if (typeof esf === 'string' && /^(plano|pl)$/i.test(esf.trim())) return 0.0;
-      const n = parseFloat(esf);
+      const n = this._parseDioptria(esf);
       return isNaN(n) ? null : n;
-    }
+    };
 
     // SE: usa valor do ticket; se ausente, deriva de esf+cil/2 (só para anisometropia)
-    function getSE(eye) {
+    const getSE = (eye) => {
       if (!eye) return null;
       if (eye.se != null) {
-        const seN = parseFloat(eye.se);
+        const seN = this._parseDioptria(eye.se);
         if (!isNaN(seN)) return seN;
       }
       const esfN = parseEsf(eye.esf);
       if (esfN == null) return null;
-      const cilN = (eye.cil != null) ? parseFloat(eye.cil) : 0;
-      return esfN + cilN / 2;
-    }
+      const cilN = (eye.cil != null) ? this._parseDioptria(eye.cil) : 0;
+      return esfN + (isNaN(cilN) ? 0 : cilN) / 2;
+    };
 
     const codes = new Set();
 

@@ -925,6 +925,9 @@ CAMPOS:
        • Nomeou ou deu a finalidade → descreva o que ele disse, no nível que a fala permitir
          ("colírio lubrificante", "colírio para pressão", "Xalatan").
        • Afirmou sem nomear nem dar finalidade → "Refere uso de colírio (não identificado na consulta)".
+       • Se o paciente relata uso esporádico/raro de algo vago ("às vezes uso aqueles quando irrita")
+         SEM dizer "lubrificante", "lágrima" ou "hidratar" → NÃO infira "lubrificante ocular";
+         registre "Refere uso esporádico de colírio (não identificado na consulta)".
      ⚠️ Este é o ÚNICO caso em que medicacoes_em_uso não é nem a frase negativa nem o nome do
         remédio — a regra de "nunca deixar o campo em branco" continua valendo: NÃO use null aqui.
 

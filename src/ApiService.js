@@ -199,18 +199,19 @@ class ApiService {
   }
 
   _isRetryableError(error, statusCode) {
-    if (error.name === 'TypeError' || error.message.includes('fetch')) return true;
+    const msg = String(error?.message || '');
+    if (error.name === 'TypeError' || msg.includes('fetch')) return true;
     if (statusCode) {
       if (statusCode === 429) {
         // Se for 429 devido a falta de créditos/pré-pagamento, não é recuperável por retentativa
-        if (error.message.includes('depleted') || error.message.includes('credits') || error.message.includes('billing') || error.message.includes('esgotados')) {
+        if (/depleted|credits|billing|esgotados/i.test(msg)) {
           return false;
         }
         return true;
       }
       return statusCode >= 500;
     }
-    if (error.name === 'AbortError' || error.message.includes('timeout')) return true;
+    if (error.name === 'AbortError' || /timeout/i.test(msg)) return true;
     return false;
   }
 
@@ -333,7 +334,7 @@ class ApiService {
       if (!response.ok) {
         const errorText = await response.text();
         let errorMsg = `Erro ${response.status}: ${errorText.substring(0, 200)}`;
-        if (response.status === 429 && (errorText.includes('depleted') || errorText.includes('credits') || errorText.includes('billing'))) {
+        if (response.status === 429 && /depleted|credits|billing/i.test(errorText)) {
           errorMsg = 'Créditos esgotados no Google AI Studio. Verifique sua conta e recarregue seus créditos pré-pagos.';
         }
         const error = new Error(errorMsg);

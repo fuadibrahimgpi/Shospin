@@ -810,17 +810,24 @@
 
   function _medicamentosCitadosNaFala(fala) {
     const Lexico = typeof globalThis !== 'undefined' ? globalThis.MedicamentosLexico : null;
-    if (!Lexico || !fala) return { validos: [], excluidos: 0 };
+    if (!Lexico || !fala) return { validos: [], excluidos: 0, ocorrencias: [] };
     const t = Lexico.normalizarLexico(fala);
     const validos = [];
+    const ocorrencias = [];
     let excluidos = 0;
     for (const a of Lexico.encontrarMedicamentos(fala)) {
       const antes = t.slice(Math.max(0, a.indice - 50), a.indice).split(' ').slice(-4).join(' ');
       const depois = t.slice(a.indice + a.termo.length, a.indice + a.termo.length + 40);
       if (_MED_NEGADO_ANTES_RE.test(antes) || _MED_SUSPENSO_DEPOIS_RE.test(depois)) { excluidos++; continue; }
-      if (!validos.some(v => v.id === a.id)) validos.push(a);
+      ocorrencias.push(a);
+      const prevIdx = validos.findIndex(v => v.id === a.id);
+      if (prevIdx === -1) {
+        validos.push(a);
+      } else if (!_citacaoSustentaPrescricao(validos[prevIdx], t) && _citacaoSustentaPrescricao(a, t)) {
+        validos[prevIdx] = a;
+      }
     }
-    return { validos, excluidos };
+    return { validos, excluidos, ocorrencias };
   }
 
   function _juntarNomesMedicamento(achados, Lexico) {
@@ -2659,11 +2666,11 @@
     const t = Lexico.normalizarLexico(ctx.transcribedText || '');
     if (!t) return;
 
-    const tokens = t.split(' ');
+    const tokens = t.split(' ').map(tk => tk.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, ''));
     const mencoes = [];
     const mencoesLexico = new Set();
     tokens.forEach((tk, i) => { if (_MED_GENERICO_TOKEN_RE.test(tk)) mencoes.push(i); });
-    for (const a of _medicamentosCitadosNaFala(ctx.transcribedText).validos) {
+    for (const a of _medicamentosCitadosNaFala(ctx.transcribedText).ocorrencias) {
       if (a.classe === 'ciclopegico') continue; // tropicamida/atropina: colírio de exame
       const idx = t.slice(0, a.indice).split(' ').length - 1; // índice do token
       mencoes.push(idx);
@@ -2710,8 +2717,12 @@
       const antesLongo = tokens.slice(Math.max(0, iniPar - 12), fimPar + 1).join(' ');
       if (_TRIAGEM_ANAMNESE_RE.test(antesLongo)) return true;
       const trechoLocal = tokens.slice(Math.max(0, iniPar - 6), Math.min(tokens.length, fimPar + 4)).join(' ');
-      if (/\b(?:voce|senhor|senhora)\s+(?:precisa|tem\s+que)\b/.test(antesLongo) &&
-          /\balgum(?:a|as|ns)?\s+(?:remedios?|medicac(?:ao|oes)|medicamentos?|colirios?|pomadas?|comprimidos?)\b/.test(trechoLocal)) {
+      const temMedGenericoAlgum = /\balgum(?:a|as|ns)?\s+(?:remedios?|medicac(?:ao|oes)|medicamentos?|colirios?|pomadas?|comprimidos?)\b/.test(trechoLocal);
+      if (/\b(?:voce|senhor|senhora)\s+(?:precisa|tem\s+que)\b/.test(antesLongo) && temMedGenericoAlgum) {
+        return true;
+      }
+      if (!mencoesLexico.has(m) && temMedGenericoAlgum &&
+          (/\b(?:precisa|tem\s+que)\b/.test(antesCurto) || /\bse\s+(?:eu\s+|voce\s+|o\s+senhor\s+|a\s+senhora\s+)?precisar\b/.test(antesCurto))) {
         return true;
       }
       return false;
@@ -2765,7 +2776,7 @@
       const lexicoTxt = achados.map(a => `${a.principio} ("${a.termo}")`);
 
       // Palavras genéricas com ±4 palavras de contexto (janelas sobrepostas viram uma).
-      const tokens = falaN.split(' ');
+      const tokens = falaN.split(' ').map(tk => tk.replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, ''));
       const janelas = [];
       let fimUltima = -1;
       tokens.forEach((tk, i) => {

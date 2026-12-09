@@ -1013,7 +1013,16 @@ const _comboWordRegexCache = new Map();
 function _comboWordRegex(word) {
   let re = _comboWordRegexCache.get(word);
   if (!re) {
-    re = new RegExp('\\b' + word);
+    if (word === 'lata') {
+      // Fronteira total: evita casar "latanoprosta" (colírio) ou "relata".
+      re = /\blata\b/;
+    } else if (word === 'dilata') {
+      // Aceita formas verbais/substantivos ("dilata", "dilatar", "dilatando",
+      // "dilatacao", "dilatador"), mas NÃO "dilatada"/"dilatado" (achado de exame).
+      re = /\bdilata(?:r|ndo|cao|coes|dor(?:es)?)?\b/;
+    } else {
+      re = new RegExp('\\b' + word);
+    }
     _comboWordRegexCache.set(word, re);
   }
   return re;

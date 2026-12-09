@@ -752,6 +752,18 @@ test('[DIL-STT-2] "lata" + "aparelho" sem contexto cirúrgico NÃO dispara se em
   expect(ctx._BRIDGE.dilatacaoDetectada).toBe(false);
 });
 
+test('[DIL-LATA-1] "latanoprosta" + "aparelho" NÃO dispara dilatação (fronteira final em lata)', () => {
+  speak('paciente usa latanoprosta a noite e agora vamos medir no aparelho');
+  expect(ctx._BRIDGE.dilatacaoDetectada).toBe(false);
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+});
+
+test('[DIL-DILATADA-1] "pinga ... pupila dilatada" NÃO dispara dilatação', () => {
+  speak('pinga uma gota na revisao, ja esta com a pupila dilatada');
+  expect(ctx._BRIDGE.dilatacaoDetectada).toBe(false);
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+});
+
 // ──────────────────────────────────────────────────────────────────────────────
 // TESTES FASE 2 DE DILATAÇÃO + FALSOS POSITIVOS RETROSPECTIVOS (2026-07-09)
 // ──────────────────────────────────────────────────────────────────────────────

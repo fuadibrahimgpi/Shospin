@@ -245,7 +245,9 @@ function startCameraCaptureEstatica() {
   if (typeof currentMode !== 'undefined') currentMode = 'camera';
   audioModeBtn?.classList.remove('active');
   cameraModeBtn?.classList.add('active');
+  document.getElementById('octModeBtn')?.classList.remove('active');
   audioSection?.classList.add('hidden');
+  document.getElementById('octSection')?.classList.add('hidden');
   cameraSection?.classList.remove('hidden');
 
   if (!cameraStream) startCameraCapture();
@@ -544,7 +546,26 @@ async function captureAndProcess() {
     cameraStatusText.textContent = 'Processamento concluído!';
 
     if (cameraData) {
-      try { await injectAll(); } catch (e) { console.error('[Camera] Erro na auto-injeção:', e); }
+      try {
+        await injectAll();
+      } catch (e) {
+        if (e?.message === 'injectAll já em execução' && injectAll._runningPromise) {
+          await injectAll._runningPromise;
+          if (!cameraDataInjected && cameraData) {
+            try {
+              await injectAll();
+              return;
+            } catch (e2) {
+              console.error('[Camera] Erro na auto-injeção após espera:', e2);
+            }
+          }
+        } else {
+          console.error('[Camera] Erro na auto-injeção:', e);
+        }
+        if (!cameraDataInjected && cameraData && cameraStatusText) {
+          cameraStatusText.textContent = 'Processamento concluído — clique em Injetar para enviar ao SHOSP.';
+        }
+      }
     }
 
   } catch (error) {

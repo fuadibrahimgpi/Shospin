@@ -529,10 +529,18 @@ function setInputValue(input, value) {
   return true;
 }
 
+function _plainTextToFroalaHtml(value) {
+  return String(value == null ? '' : value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/\r?\n/g, '<br>');
+}
+
 function _sanitizeFroalaText(value) {
   // Permite apenas <br> — remove qualquer outra tag HTML para evitar XSS
   // de respostas inesperadas da IA ou dados externos.
-  return value.replace(/<(?!br\s*\/?>)[^>]+>/gi, '');
+  return String(value == null ? '' : value).replace(/<(?!br\s*\/?>)[^>]+>/gi, '');
 }
 
 // Localiza o <textarea> fonte que o SHOSP submete para um dado editor Froala.
@@ -812,6 +820,15 @@ class ShospInjector {
 
 
 
+  _toFroalaHtml(value) {
+    if (typeof _plainTextToFroalaHtml === 'function') return _plainTextToFroalaHtml(value);
+    return String(value == null ? '' : value)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/\r?\n/g, '<br>');
+  }
+
   async injectSingleField(fieldName, value, tipoConsulta) {
     const index = FIELD_INDICES[tipoConsulta]?.[fieldName];
     if (index === undefined) return false;
@@ -877,7 +894,7 @@ class ShospInjector {
       return false;
     }
 
-    await setFroalaValueSynced(editor, value);
+    await setFroalaValueSynced(editor, this._toFroalaHtml(value));
     highlightElement(editor);
     return true;
   }
@@ -995,11 +1012,13 @@ class ShospInjector {
       }
 
       // EIXO
-      const cilValue = eyeData.cil !== null ? parseFloat(String(eyeData.cil)) : null;
-      if (cilValue !== null && cilValue !== 0 && eyeData.eixo !== null && eyeData.eixo !== undefined) {
-        const fieldId = this.detector.getFieldId(`${fieldType}.${eye}.eixo`);
-        if (fieldId) {
-          const input = await waitForElement(() => document.getElementById(fieldId), 2000);
+      const cilValue = (eyeData.cil !== null && eyeData.cil !== undefined)
+        ? parseFloat(String(eyeData.cil).replace(',', '.'))
+        : null;
+      const eixoFieldId = this.detector.getFieldId(`${fieldType}.${eye}.eixo`);
+      if (cilValue !== null && !isNaN(cilValue) && cilValue !== 0 && eyeData.eixo !== null && eyeData.eixo !== undefined) {
+        if (eixoFieldId) {
+          const input = await waitForElement(() => document.getElementById(eixoFieldId), 2000);
           if (input) {
             const eixoValue = parseRefEixo(eyeData.eixo);
             setInputValue(input, eixoValue !== null ? String(eixoValue) : String(eyeData.eixo));
@@ -1007,6 +1026,9 @@ class ShospInjector {
             filled = true;
           }
         }
+      } else if (eixoFieldId) {
+        const input = await waitForElement(() => document.getElementById(eixoFieldId), 200);
+        if (input) setInputValue(input, '');
       }
     }
 
@@ -1032,7 +1054,7 @@ class ShospInjector {
       }
 
       if (frElements.length > 0) {
-        const bioText = data.biomicroscopia.replace(/\n/g, '<br>');
+        const bioText = this._toFroalaHtml(data.biomicroscopia);
         await setFroalaValueSynced(frElements[0], bioText);
         highlightElement(frElements[0]);
         success = true;
@@ -1054,7 +1076,7 @@ class ShospInjector {
           await new Promise(r => setTimeout(r, 150));
         }
         if (frElements.length > 0) {
-          const fundoText = data.fundoscopia.replace(/\n/g, '<br>');
+          const fundoText = this._toFroalaHtml(data.fundoscopia);
           await setFroalaValueSynced(frElements[0], fundoText);
           highlightElement(frElements[0]);
           success = true;
@@ -1282,7 +1304,7 @@ class ShospInjector {
 
     // Primeiro editor: Conduta
     if (data.conduta && frElements.length > 0) {
-      const condutaText = data.conduta.replace(/\n/g, '<br>');
+      const condutaText = this._toFroalaHtml(data.conduta);
       await setFroalaValueSynced(frElements[0], condutaText);
       highlightElement(frElements[0]);
       successCount++;
@@ -1303,7 +1325,7 @@ class ShospInjector {
         }
       }
       if (frElements.length > 1) {
-        const tratamentoText = data.tratamento.replace(/\n/g, '<br>');
+        const tratamentoText = this._toFroalaHtml(data.tratamento);
         await setFroalaValueSynced(frElements[1], tratamentoText);
         highlightElement(frElements[1]);
         successCount++;

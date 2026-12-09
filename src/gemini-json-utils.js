@@ -72,7 +72,8 @@ function _parseGeminiJSON(rawText, context) {
   const startIdx = jsonText.indexOf('{');
   const endIdx   = jsonText.lastIndexOf('}');
   if (startIdx !== -1 && endIdx > startIdx) {
-    try { return JSON.parse(jsonText.slice(startIdx, endIdx + 1)); } catch {}
+    jsonText = jsonText.slice(startIdx, endIdx + 1);
+    try { return JSON.parse(jsonText); } catch {}
   }
 
   // Passo 4: limpeza estrutural (trailing commas + chars de controle)

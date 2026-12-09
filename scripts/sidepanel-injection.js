@@ -376,6 +376,16 @@ handleSearchCid._requeued = new Set(); // CIDs já reagendados nesta cadeia (1 t
 
 function _setRunningState(running) {
   injectAll._running = running;
+  if (running) {
+    if (!injectAll._runningPromise) {
+      injectAll._runningPromise = new Promise(resolve => { injectAll._resolveRunning = resolve; });
+    }
+  } else if (injectAll._resolveRunning) {
+    const resolve = injectAll._resolveRunning;
+    injectAll._resolveRunning = null;
+    injectAll._runningPromise = null;
+    resolve();
+  }
   const elements = [recordBtn, injectAllBtn, clearBtn];
   elements.forEach(el => {
     if (el) {

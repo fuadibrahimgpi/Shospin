@@ -525,6 +525,11 @@ function _aplicarDecisionEngine(data, analysisText, hookFlags) {
 function _segurarInjecaoAutomatica(workingData, transcribedText, motivo, avisos) {
   console.warn('[DecisionEngine] Injeção automática SUSPENSA — ' + motivo);
 
+  // Marca revisão manual para impedir que auto-injeção posterior (ex.: câmera)
+  // leve este áudio ao SHOSP antes da conferência do médico. Injeção manual
+  // (injectAll(true)) continua funcionando normalmente.
+  if (workingData && typeof workingData === 'object') workingData.revisao_manual = true;
+
   displayAudioResults(workingData);
 
   const transcriptionEl = document.getElementById('transcription-text');
@@ -544,6 +549,53 @@ function _segurarInjecaoAutomatica(workingData, transcribedText, motivo, avisos)
   statusText.textContent = 'Injeção suspensa — conferir antes de injetar';
   statusText.style.color = '#ef4444';
   statusText.style.fontWeight = 'bold';
+}
+
+/**
+ * Executa auto-injeção pós-análise e, em caso de colisão com outra chamada de
+ * `injectAll` (ex.: câmera finalizou segundos antes), aguarda a execução em
+ * curso e só declara sucesso conjunto se `audioDataInjected` tiver sido marcado.
+ */
+async function _executarAutoInjecaoAudio(msgSucesso, emDilatacao) {
+  const tratarErro = (injectError) => {
+    if (emDilatacao && injectError.message === 'dilatacao_sem_camera') {
+      processingStatus.textContent = 'Áudio preservado — injete manualmente ao retorno.';
+      statusText.textContent = 'Aguardando retorno da dilatação...';
+      statusText.style.color = '#eab308';
+    } else if (injectError.message === 'Dados já injetados') {
+      processingStatus.textContent = 'Dados injetados (junto com exames)!';
+    } else {
+      console.error('[AutoInject] Erro:', injectError);
+      processingStatus.textContent = 'Erro na injeção automática';
+    }
+  };
+
+  try {
+    await injectAll();
+    processingStatus.textContent = msgSucesso;
+  } catch (injectError) {
+    if (injectError.message === 'injectAll já em execução') {
+      if (injectAll._runningPromise) await injectAll._runningPromise;
+      if (audioDataInjected) {
+        processingStatus.textContent = 'Dados injetados (junto com exames)!';
+        return;
+      }
+      if (audioData && !audioData.revisao_manual) {
+        try {
+          await injectAll();
+          processingStatus.textContent = msgSucesso;
+        } catch (e2) {
+          tratarErro(e2);
+        }
+        return;
+      }
+      processingStatus.textContent = audioData?.revisao_manual
+        ? 'Não injetado — confira os campos e clique em Injetar'
+        : 'Erro na injeção automática';
+      return;
+    }
+    tratarErro(injectError);
+  }
 }
 
 /**
@@ -871,24 +923,7 @@ async function processAudioInBackground(audioBlob, capturedText) {
         if (audioDataInjected) {
           processingStatus.textContent = 'Dados injetados (junto com exames)!';
         } else {
-          try {
-            await injectAll();
-            processingStatus.textContent = 'Dados injetados — paciente em dilatação.';
-          } catch (injectError) {
-            if (injectError.message === 'dilatacao_sem_camera') {
-              // Áudio preservado — sem câmera disponível para injetar junto.
-              // O médico injeta manualmente ao fim da consulta.
-              processingStatus.textContent = 'Áudio preservado — injete manualmente ao retorno.';
-              statusText.textContent = 'Aguardando retorno da dilatação...';
-              statusText.style.color = '#eab308';
-            } else if (injectError.message === 'Dados já injetados' ||
-                injectError.message === 'injectAll já em execução') {
-              processingStatus.textContent = 'Dados injetados (junto com exames)!';
-            } else {
-              console.error('[AutoInject] Erro:', injectError);
-              processingStatus.textContent = 'Erro na injeção automática';
-            }
-          }
+          await _executarAutoInjecaoAudio('Dados injetados — paciente em dilatação.', true);
         }
         return;
       }
@@ -910,19 +945,7 @@ async function processAudioInBackground(audioBlob, capturedText) {
       if (audioDataInjected) {
         processingStatus.textContent = 'Dados injetados (junto com exames)!';
       } else {
-        try {
-          await injectAll();
-          processingStatus.textContent = 'Dados injetados automaticamente!';
-        } catch (injectError) {
-          // 'Dados já injetados' = OCR e áudio foram injetados juntos — não é erro real
-          if (injectError.message === 'Dados já injetados' ||
-              injectError.message === 'injectAll já em execução') {
-            processingStatus.textContent = 'Dados injetados (junto com exames)!';
-          } else {
-            console.error('[AutoInject] Erro:', injectError);
-            processingStatus.textContent = 'Erro na injeção automática';
-          }
-        }
+        await _executarAutoInjecaoAudio('Dados injetados automaticamente!', false);
       }
     } else {
       throw new Error('Resposta inválida da API');
@@ -1127,6 +1150,12 @@ async function cancelarDilatacao() {
       _showClinicalWarnings(_de.decision.avisos);
     }
     workingData.dilatacaoDetectada = false; // garante placeholder correto em displayAudioResults
+
+    // Mesma guarda do fluxo principal: ruído / revisão manual não reinjeta sozinho.
+    if (workingData && (workingData.tipo_consulta === 'invalida' || workingData.noiseDetected || workingData.revisao_manual)) {
+      _handleManualReview(workingData, analysisText);
+      return;
+    }
 
     // Verificação incompleta: mostra para conferência e NÃO reinjeta. A pausa fica
     // na sala de espera — a transcrição só sai da fila depois de uma injeção feita.

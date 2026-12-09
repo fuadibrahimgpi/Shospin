@@ -10126,6 +10126,218 @@ async function _recuperacaoAudioTests() {
   });
 }
 
+async function _fase1AuditoriaTests() {
+  const vmMod = require('vm');
+  const audioSrc = readSrcNormalized('scripts', 'sidepanel-audio.js');
+  const injSrc = readSrcNormalized('scripts', 'sidepanel-injection.js');
+  const initSrc = readSrcNormalized('scripts', 'sidepanel-init.js');
+  const contentSrc = readSrcNormalized('src', 'content.js');
+  const apiSrc = readSrcNormalized('src', 'ApiService.js');
+  const jsonSrc = readSrcNormalized('src', 'gemini-json-utils.js');
+  const geminiSrc = readSrcNormalized('config', 'gemini.js');
+
+  test('[AUD-F1-1] _segurarInjecaoAutomatica marca revisao_manual=true para bloquear auto-injeção da câmera', () => {
+    const fn = new Function(
+      'displayAudioResults', 'document', '_showClinicalWarnings', 'processingStatus', 'statusText',
+      _extractFn(audioSrc, '_segurarInjecaoAutomatica') + '\nreturn _segurarInjecaoAutomatica;'
+    )(() => {}, { getElementById: () => null }, () => {}, { textContent: '' }, { textContent: '', style: {} });
+    const wd = { dados: { hda: 'dor' } };
+    fn(wd, 'texto', 'motivo teste', []);
+    expect(wd.revisao_manual).toBe(true);
+  });
+
+  test('[AUD-F1-2] cancelarDilatacao aplica guarda de noiseDetected/revisao_manual antes de injectAll(true)', () => {
+    const corpo = _extractFn(audioSrc, 'cancelarDilatacao');
+    const idxGuard = corpo.indexOf('workingData.revisao_manual');
+    const idxInj = corpo.indexOf('injectAll(true)');
+    expect(idxGuard > 0 && idxInj > idxGuard).toBe(true);
+  });
+
+  await testAsync('[AUD-F1-3] _setRunningState expõe _runningPromise e _executarAutoInjecaoAudio re-tenta quando áudio não foi injetado junto', async () => {
+    let resolveInFlight;
+    let chamadasInject = 0;
+    const sb = {
+      recordBtn: null, injectAllBtn: null, clearBtn: null,
+      audioData: { dados: { hda: 'ok' } },
+      audioDataInjected: false,
+      processingStatus: { textContent: '' },
+      statusText: { textContent: '', style: {} },
+      console: { log() {}, warn() {}, error() {} },
+      Promise,
+      injectAll: async () => {
+        chamadasInject++;
+        if (chamadasInject === 1) throw new Error('injectAll já em execução');
+        sb.audioDataInjected = true;
+      },
+    };
+    vmMod.createContext(sb);
+    vmMod.runInContext(
+      _extractFn(injSrc, '_setRunningState') + '\n' +
+      'async ' + _extractFn(audioSrc, '_executarAutoInjecaoAudio'),
+      sb
+    );
+    sb._setRunningState(true);
+    expect(sb.injectAll._runningPromise instanceof Promise).toBe(true);
+    const execPromise = sb._executarAutoInjecaoAudio('Dados injetados automaticamente!', false);
+    setTimeout(() => { sb._setRunningState(false); }, 10);
+    await execPromise;
+    expect(chamadasInject).toBe(2);
+    expect(sb.audioDataInjected).toBe(true);
+    expect(sb.processingStatus.textContent).toBe('Dados injetados automaticamente!');
+  });
+
+  test('[AUD-F1-4] tratamento pontuado (Gemini 3.5 Transcribe), anamnese sem sujeito, condicional e dupla menção', () => {
+    const pontuado = DecisionEngine.buildDecision(
+      { tipo_consulta: 'retorno', dados: { tratamento: null, conduta: 'Retorno em 30 dias' } },
+      { transcribedText: 'Vou passar um colírio, pingar 2x/dia.' }
+    );
+    expect(pontuado.clonedAIResponse.suprimirTextoPadraoTratamento).toBe(true);
+
+    const semSujeito = DecisionEngine.buildDecision(
+      { tipo_consulta: 'primeira_consulta', dados: { hda: 'Check-up anual', tratamento: null } },
+      { transcribedText: 'Precisa tomar algum remédio todo dia? Não.' }
+    );
+    expect(semSujeito.clonedAIResponse.suprimirTextoPadraoTratamento).toBe(undefined);
+
+    const condicional = DecisionEngine.buildDecision(
+      { tipo_consulta: 'primeira_consulta', dados: { hda: 'Ardência leve', tratamento: null } },
+      { transcribedText: 'Se precisar tomar algum remédio na viagem, me avise.' }
+    );
+    expect(condicional.clonedAIResponse.suprimirTextoPadraoTratamento).toBe(undefined);
+
+    const duplaMencao = DecisionEngine.buildDecision(
+      { tipo_consulta: 'retorno', dados: { medicacoes_em_uso: 'Nega uso de medicações oculares', tratamento: 'Medicação ocular prescrita' } },
+      { transcribedText: 'Minha mãe usa Xalatan. Para o senhor vou passar Xalatan à noite.' }
+    );
+    expect(duplaMencao.clonedAIResponse.dados.tratamento).toBe('Latanoprosta (Xalatan)');
+  });
+
+  await testAsync('[AUD-F1-5] Froala preserva "<" e ">" sem cortar texto e refração aceita vírgula no cilindro e limpa eixo', async () => {
+    const editores = [{ innerHTML: '' }, { innerHTML: '' }];
+    const inputs = { 'ref.od.esf': { value: '' }, 'ref.od.cil': { value: '' }, 'ref.od.eixo': { value: '90' } };
+    const ini = contentSrc.indexOf('class ShospInjector {');
+    const fim = contentSrc.indexOf('const fieldDetector = new ShospFieldDetector();');
+    const sb = {
+      document: {
+        getElementById: (id) => inputs[id] || null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      },
+      window: { HTMLInputElement: { prototype: {} }, HTMLTextAreaElement: { prototype: {} } },
+      Event: function (t) { this.type = t; },
+      KeyboardEvent: function (t) { this.type = t; },
+      console: { log() {}, warn() {}, error() {} },
+      contentLogger: { info() {}, warn() {}, error() {}, success() {}, debug() {} },
+      extractTabNumber: (id) => String(id).replace(/\D+/g, ''),
+      TAB_LOAD_DELAY: 0,
+      setTimeout: (fn) => { fn(); return 0; },
+      Promise,
+    };
+    vmMod.createContext(sb);
+    vmMod.runInContext(
+      _extractFn(contentSrc, '_plainTextToFroalaHtml') + '\n' +
+      _extractFn(contentSrc, '_sanitizeFroalaText') + '\n' +
+      'async function setFroalaValueSynced(el, v){ el.innerHTML = _sanitizeFroalaText(v); return { ok: true }; }\n' +
+      'function setInputValue(el, v){ el.value = v; }\n' +
+      'function formatEsf(v){ return String(v); }\n' +
+      'function formatCil(v){ return String(v); }\n' +
+      'function parseRefEixo(v){ return parseInt(v, 10); }\n' +
+      'async function waitForElement(fn){ return fn(); }\n' +
+      'function highlightElement(){}\n' +
+      contentSrc.slice(ini, fim),
+      sb
+    );
+    const Injector = vmMod.runInContext('ShospInjector', sb);
+    const inj = new Injector({
+      getTabId: (sec) => (sec === 'conduta' ? 'tdCadastro-89707' : null),
+      getFieldId: (k) => k,
+    });
+    inj.clickTab = async () => true;
+    inj.findFrElementsInTab = () => editores;
+
+    await inj.injectConduta({ conduta: 'AV < 20/40 e PIO > 21', tratamento: 'Colírio A\nColírio B' });
+    expect(editores[0].innerHTML).toBe('AV &lt; 20/40 e PIO &gt; 21');
+    expect(editores[1].innerHTML).toBe('Colírio A<br>Colírio B');
+
+    await inj.fillRefractionFields('refracao', 'ref', { od: { esf: '+1.00', cil: '-0,50', eixo: 180 }, oe: null });
+    expect(inputs['ref.od.eixo'].value).toBe('180');
+
+    await inj.fillRefractionFields('refracao', 'ref', { od: { esf: '+1.00', cil: '0.00', eixo: null }, oe: null });
+    expect(inputs['ref.od.eixo'].value).toBe('');
+  });
+
+  test('[AUD-F1-6] Ctrl+Shift+C (captureExam) preserva _captureMode="estatica" sem chamar switchMode', () => {
+    let listener = null;
+    let switchChamado = 0;
+    let estaticaChamada = 0;
+    const mkBtn = () => ({ addEventListener() {}, classList: { toggle() {}, add() {}, remove() {} } });
+    const sb = {
+      _captureMode: 'estatica',
+      cameraStream: null,
+      _cameraStarting: false,
+      audioModeBtn: mkBtn(), cameraModeBtn: mkBtn(), recordBtn: mkBtn(),
+      startCameraBtn: mkBtn(), stopCameraBtn: mkBtn(), manualCaptureBtn: mkBtn(),
+      injectAllBtn: mkBtn(), clearBtn: mkBtn(), cancelDilatacaoBtn: null,
+      audioSection: mkBtn(), cameraSection: mkBtn(),
+      statusText: { textContent: '', style: {} },
+      cameraStatusText: { textContent: '', style: {} },
+      checkMicrophonePermission: () => {},
+      checkCameraPermission: () => {},
+      renderDilatacaoPausas: () => {},
+      toggleRecording: () => {},
+      startCameraCapture: () => {},
+      stopCameraCapture: () => {},
+      captureAndProcess: () => {},
+      injectAll: async () => {},
+      clearAll: () => {},
+      cancelarDilatacao: () => {},
+      DilatacaoPausas: { STORAGE_KEY: 'k', LEGACY_KEY: 'l' },
+      chrome: {
+        storage: { onChanged: { addListener() {} } },
+        runtime: {
+          onMessage: { addListener: (fn) => { listener = fn; } },
+          sendMessage: () => Promise.resolve(),
+        },
+      },
+      startCameraCaptureEstatica: () => { estaticaChamada++; },
+      setTimeout,
+      console: { log() {}, warn() {}, error() {} },
+    };
+    vmMod.createContext(sb);
+    vmMod.runInContext(initSrc, sb);
+    const origSwitch = sb.switchMode;
+    sb.switchMode = (m) => { switchChamado++; return origSwitch(m); };
+    listener({ action: 'captureExam' }, {}, () => {});
+    expect(switchChamado).toBe(0);
+    expect(estaticaChamada).toBe(1);
+    expect(sb._captureMode).toBe('estatica');
+  });
+
+  test('[AUD-F1-7] ApiService._isRetryableError retenta erro de Timeout (case-insensitive)', () => {
+    const sb = {
+      window: {},
+      Logger: function () { this.info = () => {}; this.warn = () => {}; this.error = () => {}; this.success = () => {}; },
+      console: { log() {}, warn() {}, error() {} },
+    };
+    vmMod.createContext(sb);
+    vmMod.runInContext(geminiSrc + '\n' + apiSrc, sb);
+    const svc = new sb.window.ApiService();
+    expect(svc._isRetryableError(new Error('Timeout: API Gemini não respondeu em 90s'))).toBe(true);
+    expect(svc._isRetryableError(Object.assign(new Error('Credits DEPLETED'), { statusCode: 429 }), 429)).toBe(false);
+  });
+
+  test('[AUD-F1-8] _parseGeminiJSON recorta texto externo no Passo 3 antes da limpeza do Passo 4', () => {
+    const sb = {
+      Logger: function () { this.error = () => {}; },
+      console: { log() {}, warn() {}, error() {} },
+    };
+    vmMod.createContext(sb);
+    vmMod.runInContext(jsonSrc, sb);
+    const parsed = sb._parseGeminiJSON('Aqui está o resultado:\n{"a": 1,}\nFim.', 'teste');
+    expect(parsed).toEqual({ a: 1 });
+  });
+}
+
 (async () => {
   await _dilatacaoQueueTests();
   await _axisTiebreakTests();
@@ -10138,6 +10350,7 @@ async function _recuperacaoAudioTests() {
   await _geminiTests();
   await _antecedentesFamiliaresE2eTests();
   await _recuperacaoAudioTests();
+  await _fase1AuditoriaTests();
 
   console.log('\n');
   console.log('═══════════════════════════════════════════════════');

@@ -112,11 +112,16 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       break;
 
     case 'captureExam':
-      switchMode('camera');
-      setTimeout(() => {
+      if (typeof _captureMode !== 'undefined' && _captureMode === 'estatica') {
         if (cameraStream) captureAndProcess();
-        else startCameraCapture();
-      }, 200);
+        else if (typeof startCameraCaptureEstatica === 'function') startCameraCaptureEstatica();
+      } else {
+        switchMode('camera');
+        setTimeout(() => {
+          if (cameraStream) captureAndProcess();
+          else if (typeof _cameraStarting === 'undefined' || !_cameraStarting) startCameraCapture();
+        }, 200);
+      }
       sendResponse({ success: true });
       break;
 

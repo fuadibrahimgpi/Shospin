@@ -5499,7 +5499,7 @@ async function _v550Tests() {
     // fotos reais: errou 2 das 5 conferidas à vista. Pior, seu único modo de
     // erro perigoso — girar uma foto que estava boa — só apareceria quando a
     // moldura começasse a funcionar. Foi descartado; quem endireita é o modelo.
-    expect(examJsSource).toContain('const PRE_ROTACAO_MOLDURA = 270;');
+    expect(examJsSource).toContain('const PRE_ROTACAO_MOLDURA = 90;');
     expect(examJsSource.includes('_detectTicketDeitado')).toBe(false);
     expect(examJsSource).toContain('processedImages, nativeImages, PRE_ROTACAO_MOLDURA, apiService');
   });
@@ -5511,12 +5511,13 @@ async function _v550Tests() {
     expect(/data \/ REF\.DATA deste lado/.test(html)).toBe(true);
     // O CSS decide o LADO; o prompt decide o número que corresponde a esse lado.
     const css = fs.readFileSync(require('path').join(__dirname, '..', 'styles', 'sidepanel.css'), 'utf8');
-    const faixa = css.slice(css.indexOf('.framing-guide-head'), css.indexOf('.framing-guide-head') + 420);
-    expect(faixa).toContain('right: 0;');
-    expect(faixa.includes('left: 0;')).toBe(false);
-    // "topo do ticket à DIREITA da foto" é 270 pela definição do próprio prompt.
-    expect(_examAgent._getExamPrompt()).toContain('270 — topo do ticket à DIREITA da foto');
-    expect(examJsSource).toContain('const PRE_ROTACAO_MOLDURA = 270;');
+    const faixa = css.slice(css.indexOf('.framing-guide-head'), css.indexOf('.framing-guide-head') + 450);
+    expect(faixa).toContain('left: 0;');
+    expect(faixa.includes('right: 0;')).toBe(false);
+    // "topo do ticket à ESQUERDA da foto" é 90 pela definição do próprio prompt.
+    expect(_examAgent._getExamPrompt()).toContain('90  — topo do ticket à ESQUERDA da foto');
+    expect(examJsSource).toContain('const PRE_ROTACAO_MOLDURA = 90;');
+    expect(cameraJsSource).toContain('cabeçalho à esquerda');
   });
 
   test('[ORIENT-3] a moldura é horizontal (de pé, os dígitos perderiam resolução)', () => {
@@ -5722,6 +5723,73 @@ async function _v550Tests() {
   test('[UI-3] a moldura de enquadramento aparece com a câmera e some ao parar', () => {
     expect(cameraJsSource).toContain("cameraFramingGuide.classList.remove('hidden')");
     expect(cameraJsSource).toContain("cameraFramingGuide.classList.add('hidden')");
+  });
+
+  // ── Conferência e giro de TONO/PACH em múltiplos tickets ───────────────────
+  const capturarMulti = async (respostas) => {
+    const { agente, api, chamadas } = _fakeRotAgent(respostas);
+    agente._preprocessImage = async (b64) => b64;
+    const antes = globalThis.apiService;
+    globalThis.apiService = api;
+    try { return { res: await agente.extractExams(['proc']), chamadas }; }
+    finally { globalThis.apiService = antes; }
+  };
+
+  await testAsync('[TONO-MULTI-1] divergência >= 2 mmHg na tonometria bloqueia só o olho divergente', async () => {
+    const { res, chamadas } = await capturarMulti([
+      { _ticketsMultiplos: true, refracao: null, tonometria: { od: 20, oe: 18 }, paquimetria: { od: 563, oe: 561 } },
+      { _tonoInvertido: false, tonometria: { od: 18, oe: 18 }, paquimetria: { od: 563, oe: 561 } }
+    ]);
+    expect(chamadas.length).toBe(2);
+    expect(res.tonometria.od).toBe(null);
+    expect(res.tonometria.oe).toBe(18);
+    expect(res.paquimetria.od).toBe(563);
+    expect(res._avisos.some(a => a.includes('Tonometria OD divergente'))).toBe(true);
+  });
+
+  await testAsync('[TONO-MULTI-2] diferença de 1 mmHg na tonometria preserva o valor e avisa', async () => {
+    const { res } = await capturarMulti([
+      { _ticketsMultiplos: true, refracao: null, tonometria: { od: 18, oe: 18 }, paquimetria: null },
+      { _tonoInvertido: false, tonometria: { od: 19, oe: 18 }, paquimetria: null }
+    ]);
+    expect(res.tonometria.od).toBe(18);
+    expect(res.tonometria.oe).toBe(18);
+    expect(res._avisos.some(a => a.includes('diferiram em 1 mmHg'))).toBe(true);
+  });
+
+  await testAsync('[PAQUI-MULTI-1] divergência > 3 µm na paquimetria bloqueia só o olho divergente', async () => {
+    const { res } = await capturarMulti([
+      { _ticketsMultiplos: true, refracao: null, tonometria: { od: 18, oe: 18 }, paquimetria: { od: 563, oe: 561 } },
+      { _tonoInvertido: false, tonometria: { od: 18, oe: 18 }, paquimetria: { od: 559, oe: 561 } }
+    ]);
+    expect(res.paquimetria.od).toBe(null);
+    expect(res.paquimetria.oe).toBe(561);
+    expect(res._avisos.some(a => a.includes('Paquimetria OD divergente'))).toBe(true);
+  });
+
+  await testAsync('[TONO-INV-1] TONO/PACH de cabeça para baixo gira 180° a partir do original e substitui a leitura', async () => {
+    const { res, chamadas } = await capturarMulti([
+      { _ticketsMultiplos: true, refracao: null, tonometria: { od: 22, oe: 19 }, paquimetria: { od: 510, oe: 520 } },
+      { _tonoInvertido: true },
+      { _tonoInvertido: false, tonometria: { od: 16, oe: 15 }, paquimetria: { od: 540, oe: 542 } }
+    ]);
+    expect(chamadas.length).toBe(3);
+    // 90 (PRE_ROTACAO_MOLDURA) + 180 = 270
+    expect(chamadas[2][0]).toBe('proc@270');
+    expect(res.tonometria.od).toBe(16);
+    expect(res.tonometria.oe).toBe(15);
+    expect(res.paquimetria.od).toBe(540);
+    expect(res.paquimetria.oe).toBe(542);
+    expect(res._avisos.some(a => a.includes('cabeça para baixo'))).toBe(true);
+  });
+
+  await testAsync('[TONO-MULTI-SINGLE] ticket único não dispara verificação extra de tono/paqui', async () => {
+    const { res, chamadas } = await capturarMulti([
+      { _ticketsMultiplos: false, refracao: null, tonometria: { od: 15, oe: 16 }, paquimetria: { od: 550, oe: 552 } }
+    ]);
+    expect(chamadas.length).toBe(1);
+    expect(res.tonometria.od).toBe(15);
+    expect(res.paquimetria.oe).toBe(552);
   });
 }
 
@@ -6052,6 +6120,24 @@ test('[OCR-SPACE-1] espaço após o sinal ("+ 0.50", "- 0.00") é interpretado n
   });
   expect(resgatou).toBe(true);
   expect(proc.refracao.od.esf).toBe('+ 0.75');
+});
+
+test('[CONTENT-FMT-1] formatEsf e formatCil do content.js aceitam espaço após sinal, hífen unicode e "plano"', () => {
+  const _formatEsf = new Function(_extractFn(contentJsSource, 'formatEsf') + '\nreturn formatEsf;')();
+  const _formatCil = new Function(_extractFn(contentJsSource, 'formatCil') + '\nreturn formatCil;')();
+
+  expect(_formatEsf('+ 0.50')).toBe('+0,50');
+  expect(_formatEsf('+ 0.25')).toBe('+0,25');
+  expect(_formatEsf('- 1.25')).toBe('-1,25');
+  expect(_formatEsf('− 0.75')).toBe('-0,75');
+  expect(_formatEsf('plano')).toBe('Plano');
+  expect(_formatEsf('pl')).toBe('Plano');
+  expect(_formatEsf('- 0.00')).toBe('Plano');
+  expect(_formatEsf(0.5)).toBe('+0,50');
+
+  expect(_formatCil('- 1.25')).toBe('-1,25');
+  expect(_formatCil('− 0.50')).toBe('-0,50');
+  expect(_formatCil('- 0.00')).toBe('');
 });
 
 test('[OCR-ONE-MEAS-1] 1 medição real + 2 placeholders null preserva o cilindro; 2 medições reais sem cilindro ainda descartam', () => {

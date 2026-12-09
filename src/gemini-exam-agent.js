@@ -325,7 +325,11 @@ const OCR_TOL = {
   // passava por esfera.
   LINHA_VALIDADA: 0.13,
   // Eixo, em graus, com comparação circular (1° ≡ 180°).
-  EIXO_GRAUS: 8
+  EIXO_GRAUS: 8,
+  // Tonometria e paquimetria em múltiplos tickets: diferença pequena (1 mmHg
+  // ou até 3 µm) avisa sem bloquear; diferença maior bloqueia aquele olho.
+  TONO_VERIFY_WARN: 1,
+  PAQUI_VERIFY_WARN: 3
 };
 
 // ============================================================================
@@ -337,22 +341,23 @@ const OCR_TOL = {
 // (um detector local foi medido e descartado: errou 2 de 5), a moldura do
 // sidepanel PADRONIZA a apresentação, e a orientação vira uma constante.
 //
-// O lado marcado NÃO é arbitrário: girando as fotos reais, 270° é o que deixa
-// a REF.DATA legível — ou seja, o médico já apoia o ticket com o cabeçalho à
-// DIREITA. A moldura confirma o hábito em vez de pedir que ele o inverta, o que
-// torna a conformidade gratuita e acerta a orientação na 1ª chamada.
-// "Topo do ticket à direita" é 270° pela definição do próprio _getExamPrompt.
+// O lado marcado NÃO é arbitrário: no log de 2026-12-09 todas as 3 capturas
+// precisaram de 90° (topo do ticket à ESQUERDA na imagem da câmera) — girar
+// 270° deixava a tira de cabeça para baixo e desperdiçava 1 chamada (~8-10s) por
+// captura. Alinhar a moldura à esquerda mantém a conformidade com o posicionamento
+// real da câmera/mesa e acerta a orientação já na 1ª chamada.
+// "Topo do ticket à esquerda" é 90° pela definição do próprio _getExamPrompt.
 //
 // ⚠ ACOPLAMENTO: este valor e o lado marcado na moldura em sidepanel.html
 // (#cameraFramingGuide) precisam concordar. Trocar o lado na moldura sem trocar
 // este número faz TODA captura chegar de cabeça para baixo. O teste ORIENT-2
 // guarda os dois juntos.
 //
-// Errar não quebra nada, só custa uma chamada: com o cabeçalho à esquerda o
-// modelo vê a imagem invertida e pede 180 (270+180=90, a outra apresentação);
-// com o ticket em pé pede 90 e o alvo volta a 0. Os dois caminhos já são os da
+// Errar não quebra nada, só custa uma chamada: com o cabeçalho à direita o
+// modelo vê a imagem invertida e pede 180 (90+180=270, a outra apresentação);
+// com o ticket em pé pede 270 e o alvo volta a 0. Os dois caminhos já são os da
 // v5.4.8 — ver _proximoAlvoRotacao e os testes ROT-11/12.
-const PRE_ROTACAO_MOLDURA = 270;
+const PRE_ROTACAO_MOLDURA = 90;
 
 // Adendos do prompt para o conflito de rotação (2026-12-03). O ticket de
 // TONO/PACH costuma vir grampeado A 180° do de refração (memória
@@ -717,7 +722,7 @@ class GeminiExamAgent {
     if (raw && rotAcumulada !== 0) raw._ticketFoiRotacionado = true;
     if (raw && conflito) raw._ticketsOpostos = true;
 
-    return { raw, imageParts: atual.imageParts, cropSources: atual.cropSources };
+    return { raw, imageParts: atual.imageParts, cropSources: atual.cropSources, rotAcumulada };
   }
 
   // --------------------------------------------------------------------------
@@ -900,10 +905,19 @@ class GeminiExamAgent {
     // Pós-processamento determinístico
     const processed = this._postProcessRefraction(raw);
     if (raw?._ticketsOpostos) {
-      // Tono/paqui não têm 2ª leitura, e aqui um dos papéis foi lido invertido.
+      // Tono/paqui costumam vir em outro papel; aqui um dos papéis foi lido invertido.
       processed._avisos = processed._avisos || [];
       processed._avisos.push('Tickets em sentidos opostos na foto — confira tonometria e paquimetria no papel.');
     }
+
+    // Conferência independente de TONO/PACH quando há mais de um ticket na foto
+    // (ou tickets em sentidos opostos): dispara em paralelo com a refração.
+    // Em ticket único, não gasta chamada extra.
+    const precisaConferirTonoPaqui = !processed._captureFailed &&
+      (raw?._ticketsMultiplos === true || raw?._ticketsOpostos === true);
+    const tonoVerifyPromise = precisaConferirTonoPaqui
+      ? this._verifyTonoPaqui(imageParts, processedImages, endireitado.rotAcumulada, apiService)
+      : null;
 
     // Recorte ampliado da REF.DATA — memoizado como PROMESSA (não como valor),
     // para que a leitura de sinal possa ser DISPARADA cedo e correr em paralelo
@@ -1282,6 +1296,12 @@ class GeminiExamAgent {
       processed.cid_refracao = (!processed._captureFailed && processed.refracao)
         ? this._inferCidRefracao(processed.refracao)
         : [];
+    }
+
+    if (tonoVerifyPromise) {
+      const tonoVerifyRaw = await tonoVerifyPromise;
+      this._reconcileTonoPaqui(processed, tonoVerifyRaw);
+      this._resolveBlocking(processed);
     }
 
     // ── AUTO-RETRY: swap S↔C na 1ª leitura ──────────────────────────────
@@ -2610,78 +2630,9 @@ Responda APENAS com o JSON. Sem texto antes, sem texto depois, sem markdown.
       }
     }
 
-    // ===== Tonometria: sanity + conferência + alerta clínico (v5.5.0) =====
-    //
-    // Até aqui a PIO só passava por uma faixa de plausibilidade: toda a
-    // artilharia de conferência (2ª chamada, leitura ampliada, desempates)
-    // protegia apenas a refração, e um "13" lido como "18" entrava no prontuário
-    // sem que nada olhasse duas vezes. O ticket imprime as medições individuais
-    // ao lado do AVG — é uma conferência que já está no papel e custa zero
-    // chamada, exatamente como o cross-check médias-vs-média da refração.
-    if (result.tonometria) {
-      for (const lado of ['od', 'oe']) {
-        const v = result.tonometria[lado];
-        if (v == null) continue;
-        const num = parseFloat(v);
-        if (isNaN(num) || num < 5 || num > 40) {
-          result._avisos.push(`Tonometria ${lado.toUpperCase()} (${v}) fora da faixa 5-40 mmHg — descartada`);
-          result.tonometria[lado] = null;
-          continue;
-        }
-        result.tonometria[lado] = num;
-
-        // Distância ao valor IMPRESSO mais próximo — não à faixa [min,max].
-        //
-        // O AVG do TOPCON não é a média do que está visível: leituras entre
-        // parênteses são excluídas da conta. Prova nas fotos reais:
-        //   2026-08-06  R  13 (14) (14)  AVG 13   ← média de 13,14,14 seria 14
-        //   2026-05-21  L  ERR (16) (18) AVG 19   ← nem a média, nem um dos dois
-        // Uma regra de faixa reprovaria a segunda linha por 1 mmHg. Este arquivo
-        // inteiro é a história de avisos espúrios ensinando o médico a ignorar
-        // avisos — a checagem só vale se pegar erro de DÍGITO (13 lido como 18),
-        // que é o que a folga de 3 mmHg separa de qualquer efeito de parênteses.
-        const medicoes = this._tonoMedicoes(raw, lado);
-        if (medicoes.length >= 1) {
-          const distancia = Math.min(...medicoes.map(m => Math.abs(num - m)));
-          if (distancia > 3) {
-            result._avisos.push(
-              `Tonometria ${lado.toUpperCase()}: o AVG lido (${num}) não bate com nenhuma medição do próprio ` +
-              `ticket (${medicoes.join(', ')}) — confira a PIO no papel.`
-            );
-          }
-        }
-
-        // Pendência do log 2026-07-31: PIO 24 mmHg foi injetada sem nenhum
-        // sinalizador. O valor está dentro da faixa de plausibilidade do
-        // aparelho, então nada o marcava — mas é hipertensão ocular e o motivo
-        // clínico de a tonometria estar sendo feita.
-        if (num > 21) {
-          result._avisos.push(
-            `PIO ${lado.toUpperCase()} = ${num} mmHg — acima de 21. Considere avaliação de hipertensão ocular/glaucoma.`
-          );
-        }
-      }
-    }
-
-    // ===== Sanity sobre paquimetria (incluindo auto-conversão mm → µm) =====
-    if (result.paquimetria) {
-      for (const lado of ['od', 'oe']) {
-        const v = result.paquimetria[lado];
-        if (v == null) continue;
-        let num = parseFloat(v);
-        if (isNaN(num)) {
-          result.paquimetria[lado] = null;
-          continue;
-        }
-        if (num < 2.0) num = Math.round(num * 1000); // mm → µm
-        if (num < 350 || num > 700) {
-          result._avisos.push(`Paquimetria ${lado.toUpperCase()} (${num}µm) fora da faixa 350-700 — descartada`);
-          result.paquimetria[lado] = null;
-        } else {
-          result.paquimetria[lado] = num;
-        }
-      }
-    }
+    const tp = this._validateTonoPaqui(raw, result._avisos);
+    result.tonometria = tp.tonometria;
+    result.paquimetria = tp.paquimetria;
 
     // ===== Metadados de propagação =====
     //
@@ -2958,6 +2909,221 @@ Responda APENAS com o JSON. Sem texto antes, sem texto depois, sem markdown.
     const num = parseInt(v, 10);
     if (isNaN(num)) return null;
     return num;
+  }
+
+  /**
+   * Validação determinística compartilhada de tonometria e paquimetria:
+   * faixa de plausibilidade, conferência do AVG contra _tonoMedicoes, alerta
+   * clínico de PIO > 21 mmHg e conversão mm → µm da paquimetria.
+   */
+  _validateTonoPaqui(rawLike, avisos) {
+    const outAvisos = Array.isArray(avisos) ? avisos : [];
+    const tonometria = rawLike?.tonometria ? { ...rawLike.tonometria } : null;
+    const paquimetria = rawLike?.paquimetria ? { ...rawLike.paquimetria } : null;
+
+    // ===== Tonometria: sanity + conferência + alerta clínico (v5.5.0) =====
+    if (tonometria) {
+      for (const lado of ['od', 'oe']) {
+        const v = tonometria[lado];
+        if (v == null) continue;
+        const num = parseFloat(v);
+        if (isNaN(num) || num < 5 || num > 40) {
+          outAvisos.push(`Tonometria ${lado.toUpperCase()} (${v}) fora da faixa 5-40 mmHg — descartada`);
+          tonometria[lado] = null;
+          continue;
+        }
+        tonometria[lado] = num;
+
+        // Distância ao valor IMPRESSO mais próximo — não à faixa [min,max]
+        // (leituras entre parênteses são excluídas do AVG pelo TOPCON).
+        const medicoes = this._tonoMedicoes(rawLike, lado);
+        if (medicoes.length >= 1) {
+          const distancia = Math.min(...medicoes.map(m => Math.abs(num - m)));
+          if (distancia > 3) {
+            outAvisos.push(
+              `Tonometria ${lado.toUpperCase()}: o AVG lido (${num}) não bate com nenhuma medição do próprio ` +
+              `ticket (${medicoes.join(', ')}) — confira a PIO no papel.`
+            );
+          }
+        }
+
+        if (num > 21) {
+          outAvisos.push(
+            `PIO ${lado.toUpperCase()} = ${num} mmHg — acima de 21. Considere avaliação de hipertensão ocular/glaucoma.`
+          );
+        }
+      }
+    }
+
+    // ===== Sanity sobre paquimetria (incluindo auto-conversão mm → µm) =====
+    if (paquimetria) {
+      for (const lado of ['od', 'oe']) {
+        const v = paquimetria[lado];
+        if (v == null) continue;
+        let num = parseFloat(v);
+        if (isNaN(num)) {
+          paquimetria[lado] = null;
+          continue;
+        }
+        if (num < 2.0) num = Math.round(num * 1000); // mm → µm
+        if (num < 350 || num > 700) {
+          outAvisos.push(`Paquimetria ${lado.toUpperCase()} (${num}µm) fora da faixa 350-700 — descartada`);
+          paquimetria[lado] = null;
+        } else {
+          paquimetria[lado] = num;
+        }
+      }
+    }
+
+    return { tonometria, paquimetria };
+  }
+
+  _getTonoPaquiVerifyPrompt(semRotacao = false) {
+    const orientacao = semRotacao
+      ? `Esta foto já foi girada 180° para deixar TONO.DATA e PACH.DATA na horizontal.
+NÃO peça rotação: responda SEMPRE "_tonoInvertido": false e transcreva o que estiver legível (ou null se ilegível).`
+      : `Antes de transcrever, verifique se os rótulos "TONO.DATA" e "PACH.DATA" estão de cabeça para baixo (180°).
+Se estiverem de cabeça para baixo (por exemplo, o ticket de TONO/PACH está grampeado ao contrário do ticket de refração), PARE imediatamente e responda APENAS:
+{"_tonoInvertido": true}
+NÃO tente transcrever de cabeça para baixo.`;
+
+    return `VERIFICAÇÃO INDEPENDENTE DE TONOMETRIA E PAQUIMETRIA.
+
+Você está vendo uma foto com tickets TOPCON. Sua tarefa é ler EXCLUSIVAMENTE as seções TONO.DATA e PACH.DATA — IGNORE completamente REF.DATA e KRT.DATA.
+
+${orientacao}
+
+LATERALIDADE ESTRITA:
+  • Linha "R" ou "<R>" = OD (olho direito)
+  • Linha "L" ou "<L>" = OE (olho esquerdo)
+  • Nunca inverta R/L. Se o marcador estiver ilegível, retorne null naquele olho.
+
+TONOMETRIA (TONO.DATA):
+  • Leia literalmente o valor da coluna AVG (ou o último número da linha, se não houver AVG).
+  • Transcreva em "_tonoMedicoes" os números individuais ANTES do AVG (inclusive entre parênteses, sem os parênteses; ignore "ERR").
+  • Se a seção não aparecer ou estiver ilegível, retorne tonometria: null.
+
+PAQUIMETRIA (PACH.DATA):
+  • Leia o valor da coluna AVG (em µm, ex: 563; se impresso em mm como 0.563, multiplique por 1000 → 563).
+  • Se a seção não aparecer ou estiver ilegível, retorne paquimetria: null.
+
+Responda APENAS JSON puro (sem markdown):
+{"_tonoInvertido": false, "tonometria": {"od": 15, "oe": 14}, "_tonoMedicoes": {"od": [15, 15, 16], "oe": [14, 14]}, "paquimetria": {"od": 504, "oe": 526}}
+`;
+  }
+
+  /**
+   * Conferência independente de tonometria e paquimetria para fotos com múltiplos
+   * tickets (ou tickets em sentidos opostos). Se o ticket de TONO/PACH estiver
+   * de cabeça para baixo em relação à REF.DATA, gira 180° a partir das imagens
+   * originais e relê na orientação correta.
+   */
+  async _verifyTonoPaqui(imageParts, processedImages, rotAcumulada, apiService) {
+    try {
+      const { text } = await this._callApi(
+        apiService,
+        [{ text: this._getTonoPaquiVerifyPrompt(false) }, ...imageParts],
+        FOCUS_CONFIG,
+        'verificação de tono/paqui'
+      );
+      const res = _parseGeminiJSON(text, 'verify_tono_paqui');
+      if (res && res._tonoInvertido === true) {
+        this.logger.warn('[OCR] TONO/PACH de cabeça para baixo em relação à REF.DATA — girando 180° e relendo.');
+        const alvo = (((rotAcumulada || 0) + 180) % 360 + 360) % 360;
+        const flipped = alvo === 0
+          ? processedImages
+          : await Promise.all(processedImages.map(b => this._rotateImage(b, alvo)));
+        const flippedParts = flipped.map(b64 => ({ inlineData: { mimeType: 'image/jpeg', data: b64 } }));
+        const { text: text2 } = await this._callApi(
+          apiService,
+          [{ text: this._getTonoPaquiVerifyPrompt(true) }, ...flippedParts],
+          FOCUS_CONFIG,
+          'releitura de tono/paqui (180°)'
+        );
+        const res2 = _parseGeminiJSON(text2, 'verify_tono_paqui_180');
+        return (res2 && typeof res2 === 'object') ? { ...res2, _tonoFoiInvertido: true } : null;
+      }
+      return (res && typeof res === 'object') ? { ...res, _tonoFoiInvertido: false } : null;
+    } catch (err) {
+      this.logger.warn('[OCR] Verificação de tono/paqui falhou:', err.message);
+      return null;
+    }
+  }
+
+  /**
+   * Reconcilia a leitura de tonometria/paquimetria da 1ª chamada com a
+   * conferência independente (_verifyTonoPaqui).
+   */
+  _reconcileTonoPaqui(processed, verifyRaw) {
+    if (!processed || typeof processed !== 'object') return;
+    processed._avisos = processed._avisos || [];
+    const pushAviso = (msg) => {
+      if (msg && !processed._avisos.includes(msg)) processed._avisos.push(msg);
+    };
+
+    if (!verifyRaw || typeof verifyRaw !== 'object') {
+      pushAviso('Conferência independente de tonometria/paquimetria não pôde ser concluída — confira no papel.');
+      processed._validationWarnings = processed._avisos.slice();
+      return;
+    }
+
+    if (verifyRaw._tonoFoiInvertido === true) {
+      const avisosReleitura = [];
+      const tp = this._validateTonoPaqui(verifyRaw, avisosReleitura);
+      const temTono = !!(tp.tonometria && (tp.tonometria.od != null || tp.tonometria.oe != null));
+      const temPaqui = !!(tp.paquimetria && (tp.paquimetria.od != null || tp.paquimetria.oe != null));
+      if (temTono || temPaqui) {
+        processed.tonometria = temTono ? tp.tonometria : null;
+        processed.paquimetria = temPaqui ? tp.paquimetria : null;
+        avisosReleitura.forEach(pushAviso);
+        pushAviso('TONO/PACH estava de cabeça para baixo em relação à refração — relido após girar 180°. Confira tonometria e paquimetria no papel.');
+      } else {
+        processed.tonometria = null;
+        processed.paquimetria = null;
+        pushAviso('TONO/PACH estava invertido e não pôde ser lido após girar 180° — preencha pelo papel.');
+      }
+      processed._validationWarnings = processed._avisos.slice();
+      return;
+    }
+
+    const tpVerify = this._validateTonoPaqui(verifyRaw, []);
+    const configs = [
+      { key: 'tonometria', label: 'Tonometria', unit: 'mmHg', warnTol: OCR_TOL.TONO_VERIFY_WARN, vData: tpVerify.tonometria, warnHint: 'confira a PIO no papel' },
+      { key: 'paquimetria', label: 'Paquimetria', unit: 'µm', warnTol: OCR_TOL.PAQUI_VERIFY_WARN, vData: tpVerify.paquimetria, warnHint: 'confira no papel' }
+    ];
+
+    for (const cfg of configs) {
+      const pObj = processed[cfg.key];
+      const vObj = cfg.vData;
+      if (!pObj && !vObj) continue;
+
+      for (const lado of ['od', 'oe']) {
+        const L = lado.toUpperCase();
+        const p = pObj?.[lado] ?? null;
+        const v = vObj?.[lado] ?? null;
+
+        if (p != null && v != null) {
+          const diff = Math.abs(p - v);
+          if (diff === 0) continue;
+          if (diff <= cfg.warnTol) {
+            pushAviso(`${cfg.label} ${L}: 1ª leitura (${p}) e 2ª leitura (${v} ${cfg.unit}) diferiram em ${diff} ${cfg.unit} — ${cfg.warnHint}.`);
+          } else {
+            pObj[lado] = null;
+            pushAviso(`${cfg.label} ${L} divergente entre leituras (1ª=${p} vs 2ª=${v} ${cfg.unit}) — não injetada; confira no papel.`);
+          }
+        } else if (p != null && v == null) {
+          pushAviso(`${cfg.label} ${L} (${p} ${cfg.unit}) não foi confirmada na 2ª leitura — confira no papel.`);
+        } else if (p == null && v != null) {
+          pushAviso(`${cfg.label} ${L} lida apenas na 2ª tentativa (${v} ${cfg.unit}) — confira no papel.`);
+        }
+      }
+
+      if (processed[cfg.key] && processed[cfg.key].od == null && processed[cfg.key].oe == null) {
+        processed[cfg.key] = null;
+      }
+    }
+
+    processed._validationWarnings = processed._avisos.slice();
   }
 
   /**

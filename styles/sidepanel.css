@@ -286,24 +286,25 @@ body {
   box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.28);
 }
 
-/* Faixa do cabeçalho, encostada na borda DIREITA da moldura — é onde o médico
-   já apoia o cabeçalho (confirmado girando as fotos reais: 270° é o que deixa a
-   REF.DATA legível). O texto fica girado porque é assim que ele aparece no
-   ticket deitado: o médico compara com o papel sem traduzir nada mentalmente.
+/* Faixa do cabeçalho, encostada na borda ESQUERDA da moldura — calibrada para
+   90° (topo do ticket à esquerda na imagem da câmera, log 2026-12-09). O texto
+   fica girado porque é assim que ele aparece no ticket deitado: o médico compara
+   com o papel sem traduzir nada mentalmente.
    ⚠ Trocar de lado aqui exige trocar PRE_ROTACAO_MOLDURA no agente de OCR. */
 .framing-guide-head {
   position: absolute;
   top: 0;
   bottom: 0;
-  right: 0;
+  left: 0;
   width: 20%;
-  border-left: 2px dashed rgba(255, 255, 255, 0.55);
+  border-right: 2px dashed rgba(255, 255, 255, 0.55);
   background: rgba(37, 99, 235, 0.28);
-  border-radius: 0 4px 4px 0;
+  border-radius: 4px 0 0 4px;
   display: flex;
   align-items: center;
   justify-content: center;
   writing-mode: vertical-rl;
+  transform: rotate(180deg);
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.02em;

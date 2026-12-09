@@ -695,7 +695,16 @@ function highlightElement(element) {
 
 function formatEsf(value) {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'string' ? parseFloat(value) : value;
+  if (typeof value === 'string') {
+    const clean = value.trim().replace(/−/g, '-').replace(/^([+-])\s+/, '$1').replace(',', '.');
+    if (/^(plano|pl)$/i.test(clean)) return 'Plano';
+    const num = parseFloat(clean);
+    if (isNaN(num)) return String(value);
+    if (num === 0) return 'Plano';
+    const formatted = num.toFixed(2).replace('.', ',');
+    return num > 0 ? `+${formatted}` : formatted;
+  }
+  const num = value;
   if (isNaN(num)) return String(value);
   if (num === 0) return 'Plano';
   const formatted = num.toFixed(2).replace('.', ',');
@@ -704,7 +713,9 @@ function formatEsf(value) {
 
 function formatCil(value) {
   if (value === null || value === undefined) return '';
-  const num = typeof value === 'string' ? parseFloat(value) : value;
+  const num = typeof value === 'string'
+    ? parseFloat(value.trim().replace(/−/g, '-').replace(/^([+-])\s+/, '$1').replace(',', '.'))
+    : value;
   if (isNaN(num)) return String(value);
   if (num === 0) return '';
   return num.toFixed(2).replace('.', ',');

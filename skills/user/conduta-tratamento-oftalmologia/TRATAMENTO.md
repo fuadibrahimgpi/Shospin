@@ -230,9 +230,12 @@ o oposto da fala: o campo **fica vazio** e o médico recebe um aviso para preenc
 (`_guardTratamentoVazioComMedicacao`).
 
 - Não contam como prescrição: histórico ("o senhor usa o Xalatan"), negação ("não vou passar
-  colírio"), remédio suspenso, colírio de exame (dilatar, anestesiar, corar) e perguntas de
-  triagem/anamnese sistêmica ou de hábito (ex.: *"alguma doença que precisa ir no médico, tomar
-  remédio sempre?"*, *"tem costume de tomar remédio?"*).
+  colírio"), remédio suspenso ou cessação ("parou de tomar medicação", "deixou de usar"),
+  colírio de exame (dilatar, anestesiar, corar), perguntas de triagem/anamnese sistêmica ou de
+  hábito (ex.: *"alguma doença que precisa ir no médico, tomar remédio sempre?"*, *"tem costume
+  de tomar remédio?"*), fala do paciente em 1ª pessoa / automedicação para queixa sistêmica
+  (ex.: *"se eu tomar remédio para dor de cabeça"*), e infinitivos soltos sem auxiliar ou
+  introdutor de prescrição.
 - Compressa, higiene ou ômega 3 sozinhos já preenchem o campo: nada é acrescentado.
 - Na dilatação (fase 1) o campo continua nulo.
 

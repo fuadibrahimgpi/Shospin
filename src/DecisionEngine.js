@@ -2618,14 +2618,26 @@
   // pingando" são histórico contado na anamnese — contavam como prescrição, suprimiam o texto padrão e o
   // campo tratamento ia vazio ao prontuário. Só as formas de agora/ordem ("começar", "comece", "inicia")
   // contam.
-  const _VERBO_PRESCRICAO_TOKEN_RE = /^(?:passar|passo|prescrev\w*|receit\w*|indic(?!ou$|ei$|aram$|ava$|avam$)\w*|manter|mantem|mantenho|mantido|mantida|mantidos|mantidas|mantendo|continu(?!ou$|aram$|ava$|avam$)\w*|inici(?!ou$|ei$|aram$|ava$|avam$)\w*|comec(?!ou$|ei$|aram$|ava$|avam$)\w*|aplicar|aplique|aplica|pingar|pinga|pingue|pinguem|tomar|tome|colocar|coloque|coloca|passa|passe|trocar|troco|troque)$/;
-  const _VERBO_USAR_TOKEN_RE = /^(?:usar|use)$/;
-  const _MODAL_ANTES_DE_USAR_RE = /^(?:pode|podem|vai|va|deve|devem|precisa|precisar|vamos|vou|quero|tem|tenha|recomendo|convem)$/;
-  const _NEGACAO_TOKEN_RE = /^(?:nao|sem|nunca|nenhum|nenhuma|dispenso|dispensa|dispensar|desnecessario)$/;
+  const _VERBO_PRESCRICAO_TOKEN_RE = /^(?:passar|passo|prescrev\w*|receit\w*|indic(?!ou$|ei$|aram$|ava$|avam$)\w*|manter|mantem|mantenho|mantido|mantida|mantidos|mantidas|mantendo|continu(?!ou$|aram$|ava$|avam$)\w*|inici(?!ou$|ei$|aram$|ava$|avam$)\w*|comec(?!ou$|ei$|aram$|ava$|avam$)\w*|aplique|aplica|pinga|pingue|pinguem|tome|coloque|coloca|passa|passe|trocar|troco|troque|use)$/;
+  // Infinitivos de ação do paciente ("usar", "tomar", "pingar", "aplicar", "colocar") só contam
+  // como prescrição quando precedidos de auxiliar modal ("pode/vai/precisa tomar") ou verbo
+  // introdutório do médico ("eu deixei para você tomar"). Infinitivos soltos ("se eu tomar",
+  // "parou de tomar", "no médico tomar remédio") não são prescrição.
+  const _VERBO_PACIENTE_INF_RE = /^(?:usar|tomar|pingar|aplicar|colocar)$/;
+  const _MODAL_PRESCRICAO_RE = /^(?:pode|podem|vai|va|deve|devem|precisa|precisar|vamos|vou|quero|tem|tenha|recomendo|convem)$/;
+  const _INTRO_PRESCRICAO_RE = /^(?:deixei|deixo|deixar|passei|prescrevi|receitei|mandei|orientei|indiquei)$/;
+  const _NEGACAO_TOKEN_RE = /^(?:nao|sem|nunca|nenhum|nenhuma|dispenso|dispensa|dispensar|desnecessario|parou|parei|parar|pare|parando|suspendeu|suspender|suspende|interrompeu|interromper|largou|tirou|tirei)$/;
+  const _DEIXAR_DE_RE = /\bdeix(?:ou|ei|ar)\s+de\b/;
+  const _VERBO_CONSUMO_PACIENTE_RE = /^(?:usar|tomar|pingar|aplicar|colocar|pinga|aplica|coloca)$/;
+  const _PASSAR_LOCAL_PROX_RE = /^(?:no|na|nos|nas|pelo|pela|aqui|la|ali|com|por)$/;
+  const _PASSA_ALIVIO_ANTES_RE = /^(?:dor|cabeca|enxaqueca|ardencia|coceira|irritacao|sintoma|sintomas|crise|crises)$/;
   // Colírio de EXAME não é prescrição: o que se pinga para dilatar, anestesiar ou corar para medir a
   // pressão ("vou pingar um colírio pra dilatar") não pode suprimir o texto padrão — dilatação é comum
   // e o texto da fase 1 volta junto na fase 2.
   const _CONTEXTO_DE_EXAME_TOKEN_RE = /^(?:dilat\w*|midri\w*|pupilas?|anestesic\w*|fluoresce\w*|corante|medir|exame|tonometria|aplanacao)$/;
+  const _MED_GENERICO_SISTEMICO_RE = /^(?:remedios?|medicacao|medicacoes|medicamentos?|comprimidos?|capsulas?|suplementos?|vitaminas?)$/;
+  const _CONTEXTO_SISTEMICO_RE = /\b(?:dor\s+de\s+cabeca|cefaleia|enxaqueca|pressao\s+alta|hipertensao|diabetes|diabetico|diabetica|tireoide|hipertireoidismo|hipotireoidismo|colesterol|coracao|cardiac\w*|estomago|gastrite|ansiedade|depressao|febre|gripe|(?:no|ao)\s+medico|cardiologista|endocrinologista|neurologista|psiquiatra)\b/;
+  const _VERBO_MEDICO_EXPLICITO_RE = /^(?:prescrev\w*|receit\w*|passo|tome)$/;
   const _JANELA_PRESCRICAO_TOKENS = 6;
   // Perguntas de triagem da anamnese ("alguma doença que você precisa ir sempre no médico, tomar
   // remédio sempre?", "tem costume de tomar remédio?", "precisa tomar algum remédio?") NÃO são
@@ -2649,19 +2661,27 @@
 
     const tokens = t.split(' ');
     const mencoes = [];
+    const mencoesLexico = new Set();
     tokens.forEach((tk, i) => { if (_MED_GENERICO_TOKEN_RE.test(tk)) mencoes.push(i); });
     for (const a of _medicamentosCitadosNaFala(ctx.transcribedText).validos) {
       if (a.classe === 'ciclopegico') continue; // tropicamida/atropina: colírio de exame
-      mencoes.push(t.slice(0, a.indice).split(' ').length - 1); // índice do token
+      const idx = t.slice(0, a.indice).split(' ').length - 1; // índice do token
+      mencoes.push(idx);
+      mencoesLexico.add(idx);
     }
     if (!mencoes.length) return;
 
     const _MANTER_OCULOS_RE = /^(?:o|os|a|as|seu|seus|mesm[oa]s?)$/;
     const ehVerboDePrescricao = (i) => {
       const tk = tokens[i];
-      const ehVerbo = _VERBO_PRESCRICAO_TOKEN_RE.test(tk) ||
-        (_VERBO_USAR_TOKEN_RE.test(tk) && tokens.slice(Math.max(0, i - 2), i).some(x => _MODAL_ANTES_DE_USAR_RE.test(x)));
+      const ehInfComModalOuIntro = _VERBO_PACIENTE_INF_RE.test(tk) && (
+        tokens.slice(Math.max(0, i - 2), i).some(x => _MODAL_PRESCRICAO_RE.test(x)) ||
+        tokens.slice(Math.max(0, i - 4), i).some(x => _INTRO_PRESCRICAO_RE.test(x))
+      );
+      const ehVerbo = _VERBO_PRESCRICAO_TOKEN_RE.test(tk) || ehInfComModalOuIntro;
       if (!ehVerbo) return false;
+      if (/^(?:passar|passa|passe)$/.test(tk) && _PASSAR_LOCAL_PROX_RE.test(tokens[i + 1] || '')) return false;
+      if (tk === 'passa' && tokens.slice(Math.max(0, i - 4), i).some(x => _PASSA_ALIVIO_ANTES_RE.test(x))) return false;
       if (/^(?:mantid[oa]s?|manter|mantem|mantenho|mantendo)$/.test(tk)) {
         for (let k = i + 1; k < Math.min(tokens.length, i + 4); k++) {
           if (_MANTER_OCULOS_RE.test(tokens[k])) continue;
@@ -2669,7 +2689,15 @@
           break;
         }
       }
-      return !tokens.slice(Math.max(0, i - 4), i).some(x => _NEGACAO_TOKEN_RE.test(x));
+      if (_VERBO_CONSUMO_PACIENTE_RE.test(tk)) {
+        const janEu = tokens.slice(Math.max(0, i - 3), i);
+        const idxEu = janEu.lastIndexOf('eu');
+        if (idxEu !== -1 && !janEu.slice(idxEu + 1).some(x => _INTRO_PRESCRICAO_RE.test(x))) return false;
+      }
+      const janNeg = tokens.slice(Math.max(0, i - 4), i);
+      if (janNeg.some(x => _NEGACAO_TOKEN_RE.test(x))) return false;
+      if (_DEIXAR_DE_RE.test(janNeg.join(' '))) return false;
+      return true;
     };
 
     const ehPerguntaAnamnese = (m, v) => {
@@ -2696,6 +2724,17 @@
       for (let v = ini; v <= fim; v++) {
         if (v === m || !ehVerboDePrescricao(v)) continue;
         if (ehPerguntaAnamnese(m, v)) continue;
+        if (!mencoesLexico.has(m) && _MED_GENERICO_SISTEMICO_RE.test(tokens[m])) {
+          const ehMedicoExplicito = _VERBO_MEDICO_EXPLICITO_RE.test(tokens[v]) ||
+            (tokens[v] === 'passar' && tokens.slice(Math.max(0, v - 2), v).some(x => /^(?:vou|vamos)$/.test(x)));
+          if (!ehMedicoExplicito) {
+            const janSist = tokens.slice(
+              Math.max(0, Math.min(m, v) - 10),
+              Math.min(tokens.length, Math.max(m, v) + 11)
+            ).join(' ');
+            if (_CONTEXTO_SISTEMICO_RE.test(janSist)) continue;
+          }
+        }
         const trecho = tokens.slice(Math.max(0, Math.min(m, v) - 2), Math.max(m, v) + 3).join(' ');
         cloned.suprimirTextoPadraoTratamento = true;
         _pushAviso(cloned,

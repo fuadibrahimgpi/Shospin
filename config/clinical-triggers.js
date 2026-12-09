@@ -903,7 +903,7 @@ const CONDUTA_REFRATIVA_MARKERS = [
   'oculos ta tranquilo', 'oculos esta tranquilo',
   // ajuste de grau/óculos — caso real 2026-07-03: médico ditou a conduta como
   // "ajustar o oculos"/"vou aumentar o grau" e o gate não reconheceu conduta
-  'ajustar o oculos', 'ajustar os oculos', 'ajuste do oculos', 'ajuste no oculos',
+  'ajustar o oculos', 'ajustar os oculos', 'ajustar oculos', 'ajuste de oculos', 'ajuste do oculos', 'ajuste no oculos',
   'ajustar o grau', 'ajuste do grau', 'ajuste de grau',
   'aumentar o grau', 'diminuir o grau', 'aumentar so um pouquinho',
   'grau de perto', 'grau para perto', 'grau de longe', 'grau para longe',
@@ -915,8 +915,9 @@ const CONDUTA_REFRATIVA_MARKERS = [
   'lente de prova',
   // corrupção STT real 2026-07-06: "bifocal/multifocal" transcrito como
   // "vai ter que ir para um tipo de fogao" — em consulta oftalmológica,
-  // "fogao" só aparece como essa corrupção da prescrição de lente
-  'tipo de fogao',
+  // "fogao" só aparece como essa corrupção da prescrição de lente.
+  // Log 2026-12-09 18:34: Chrome transcreveu "multifocal" como "monte focal" / "muito focal".
+  'tipo de fogao', 'muito focal', 'monte focal', 'multi focal',
 ];
 
 // Marcadores de CONDUTA DE PROCEDIMENTO em consultório — o procedimento

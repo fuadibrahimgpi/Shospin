@@ -297,3 +297,17 @@ Movido de `SKILL.md` em 2026-11-15, sem mudança de conteúdo além das duas not
 - **Causa raiz**: `_guardTratamentoVazioComMedicacao` encontrou `tomar` (`_VERBO_PRESCRICAO_TOKEN_RE`) dentro da janela de `remédio` (`_MED_GENERICO_TOKEN_RE`) e classificou a pergunta de triagem sistêmica como se fosse prescrição/manutenção de medicação.
 - **Correção aplicada**: adicionado o filtro `ehPerguntaAnamnese` em `_guardTratamentoVazioComMedicacao` (`src/DecisionEngine.js`) para ignorar verbos no infinitivo (`tomar`, `usar`, `pingar`, `aplicar`, `colocar`) sem auxiliar de prescrição imediata (`vou`, `vai`, `pode`, `deve`…) quando aparecem em contexto de triagem sistêmica/doença crônica, ida ao médico ou hábito de anamnese. Prescrições reais orais ou tópicas continuam suprimindo o texto padrão quando o tratamento vem vazio.
 - **Testes**: `[TRAT-11]` em `utils/integration-test.js`.
+
+### 2026-12-09 — Fala em 1ª pessoa/sistêmica ("se eu tomar remédio") suprimiu "Sem prescrição de tratamento" e ASR bloqueou stop refrativo
+
+- **Erros observados (log 2026-12-09 18:34 e 17:51)**:
+  1. Em consulta puramente refrativa (sem medicação prescrita), a paciente relatou na anamnese *"acorda com dor de cabeça, se eu tomar remédio aí sim"*. `_guardTratamentoVazioComMedicacao` classificou `"tomar remédio"` como prescrição omitida, suprimiu `"Sem prescrição de tratamento"` e deixou o campo `tratamento` em branco. (Na consulta das 17:51, `"parou de tomar medicação"` teria o mesmo risco sem o corte de dilatação.)
+  2. Na despedida (`"tchau"`), o `STOP_GATE` bloqueou com `"falta ditar TRATAMENTO"` porque o reconhecedor do Chrome transcreveu `"multifocal"` como `"monte focal"` / `"muito focal"` e `"ajustar óculos"` sem artigo.
+- **Causa raiz estrutural**:
+  1. `_VERBO_PRESCRICAO_TOKEN_RE` incluía infinitivos de ação do paciente (`tomar`, `pingar`, `aplicar`, `colocar`) sem exigir auxiliar modal/introdutor de prescrição, não verificava sujeito em 1ª pessoa (`eu`) nem cessação (`parou de`, `deixou de`), tratava `"passa(r)"` de alívio/local como prescrição e não distinguia medicação genérica em contexto sistêmico (cefaleia, enxaqueca, tireoide, etc.).
+  2. `CONDUTA_REFRATIVA_MARKERS` não incluía `"ajustar oculos"` sem artigo nem as variantes ASR `"muito focal"` / `"monte focal"` / `"multi focal"`.
+- **Correção aplicada**:
+  - `src/DecisionEngine.js`: infinitivos de consumo do paciente só contam com auxiliar modal ou introdutor de prescrição (`deixei`, `passei`, etc.); exclusão de 1ª pessoa (`eu` sem introdutor), cessação (`parou`/`parei`/`deixou de`), `"passar"` de local ou alívio (`a dor passa`), e menções genéricas em contexto sistêmico sem verbo explícito do médico.
+  - `config/clinical-triggers.js`: adicionados `'ajustar oculos'`, `'ajuste de oculos'`, `'muito focal'`, `'monte focal'`, `'multi focal'` em `CONDUTA_REFRATIVA_MARKERS`.
+  - `skills/user/conduta-tratamento-oftalmologia/TRATAMENTO.md`: seção 8 atualizada.
+- **Testes**: `[TRAT-12]` em `utils/integration-test.js` e `[GATE-29]` em `utils/hooks-test.js`.

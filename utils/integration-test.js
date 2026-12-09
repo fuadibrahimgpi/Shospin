@@ -4320,6 +4320,38 @@ test('[TRAT-11] pergunta de triagem da anamnese ("tomar remedio sempre") nao sup
   }
 });
 
+test('[TRAT-12] fala de paciente em 1a pessoa, cessacao, contexto sistemico e passar-local nao suprimem texto padrao (2026-12-09)', () => {
+  for (const fala of [
+    // Log real 2026-12-09 18:34
+    'isso aconteceu entao um pouquinho dor de cabeca como eu estou usando oculos mas acorda com dor de cabeca se eu tomar remedio ai sim avisando ainda ta boa',
+    // Log real 2026-12-09 17:51
+    'voce tava tratando de hipertireoidismo ne acompanhamento parou de tomar medicacao ne inclusive agora vai voltar so seguimento',
+    // 1a pessoa do paciente com modal + sintoma sistemico
+    'eu preciso tomar remedio para dor de cabeca quando ataca a enxaqueca',
+    // Alivio de sintoma com "passa"
+    'quando eu tomo um remedio para dor de cabeca a dor passa logo',
+    // Cessacao com "deixou de"
+    'ele deixou de usar o colirio ha dois meses e hoje esta tudo normal volta em um ano',
+    // "passar" no sentido de ir ao medico / balcao
+    'nao usa remedio nenhum e bom passar no medico uma vez por ano e passar no balcao',
+  ]) {
+    const d = _semPrescDecision(fala, null);
+    expect([fala, d.clonedAIResponse.suprimirTextoPadraoTratamento]).toEqual([fala, undefined]);
+    expect(_tratamentoPadrao(d.clonedAIResponse)).toBe('Sem prescrição de tratamento');
+  }
+
+  for (const fala of [
+    'eu deixei para voce tambem tomar omega 3 no almoco',
+    'vou passar um colirio para a senhora usar tres vezes ao dia',
+    'precisa tomar um remedio para desinflamar por cinco dias',
+    'tome esse remedio duas vezes ao dia',
+  ]) {
+    const d = _semPrescDecision(fala, null);
+    expect([fala, d.clonedAIResponse.suprimirTextoPadraoTratamento]).toEqual([fala, true]);
+    expect(_tratamentoPadrao(d.clonedAIResponse)).toBe(null);
+  }
+});
+
 // ──────────────────────────────────────────────────────────────────────────────
 // v6 — Dynamic Selectors & Textarea Safety (DSC)
 // ──────────────────────────────────────────────────────────────────────────────

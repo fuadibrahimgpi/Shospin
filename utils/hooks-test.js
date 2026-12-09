@@ -1974,6 +1974,23 @@ test('[GATE-28] conduta NÃO-refrativa sem tratamento continua bloqueada (gate p
   expect(ctx._BRIDGE.isRecording).toBe(true);
 });
 
+test('[GATE-29] REGRESSÃO log 2026-12-09 18:34: "ajustar oculos" / "monte focal" / "muito focal" satisfaz gate refrativo', () => {
+  const r = ctx.ClinicalTriggers.checkCondutaTratamentoCaptados(
+    'deixa eu ajustar oculos da senhora para fazer um monte focal seria muito focal ja ta acostumado'
+  );
+  expect(r.conduta).toBe(true);
+  expect(r.tratamento).toBe(true);
+  expect(r.ok).toBe(true);
+
+  speakSemCaptura(
+    'deixa eu ajustar oculos da senhora para fazer um monte focal seria muito focal ' +
+    'pelo menos uma vez por ano passar pelo medico tchau'
+  );
+  expect(ctx._BRIDGE.stopCommandTimeout).not.toBe(null);
+  flushTimeouts();
+  expect(ctx._BRIDGE.isRecording).toBe(false);
+});
+
 // ──────────────────────────────────────────────────────────────────────────────
 // 2026-08-05 — ESCOPO DA DECLARAÇÃO DE EXAMES NORMAIS
 // A palavra "fundo" não é o que decide se a fundoscopia entra: o que decide é o

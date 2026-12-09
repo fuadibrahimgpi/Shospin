@@ -14,7 +14,7 @@ const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
 const TARGET_DIRS = ['src', 'scripts', 'config', 'utils', 'scripts-dev'];
-const SKIP_DIRS = new Set(['_archive', 'node_modules', '.git']);
+const SKIP_DIRS = new Set(['_archive', 'archive', 'scratch', 'node_modules', '.git']);
 
 function* walk(dir) {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {

@@ -75,7 +75,7 @@ A ordem de verificação é crítica para evitar conflitos:
 ```
 1. FLAGS DE CRISTALINO (catarata / LIO / opacidade de cápsula)
    → verificadas PRIMEIRO para que a lente dinâmica esteja correta
-   → setam examesNormaisInjetados = true (bloqueiam exames normais)
+   → ajustam a lente dinâmica e NÃO setam examesNormaisInjetados = true (quem seta são blefarite e exames normais)
 
 2. BLEFARITE
    → prioridade sobre exames normais
@@ -87,7 +87,7 @@ A ordem de verificação é crítica para evitar conflitos:
 4. OLHO IRRITADO
    → guard: receitaOlhoIrritadoInjetada
 
-4.5. DILATAÇÃO (com cooldown de 3s após outros gatilhos)
+4.5. DILATAÇÃO (sem cooldown próprio — cooldown: 0)
 
 5. STOP (sem cooldown — deve sempre funcionar)
 ```
@@ -189,7 +189,7 @@ sem alteração do padrão vascular, escavação simétrica e fisiológica
 **STOP_SAUDACAO_COMMANDS** (saudações-despedida — hook `stop_saudacao`):
 - `"bom dia"`, `"boa tarde"`, `"boa noite"` usadas como despedida ("tá ok, bom dia")
 - Dupla proteção: `endAnchored` (fim da fala + cancelamento) E `minSessionMs`
-  (ignoradas nos primeiros 2 min da gravação, quando são saudação de ABERTURA)
+  (ignoradas nos primeiros 30 segundos da gravação — `minSessionMs: 30000`, quando são saudação de ABERTURA)
 - Origem: caso real 2026-06-12 — consulta encerrada com "tá ok, bom dia" não
   disparou nenhum gatilho e precisou de parada manual
 
@@ -287,11 +287,10 @@ Quando `injectBlefarite = true`:
 
 ## LÓGICA DE INJEÇÃO — EXAMES NORMAIS
 
-Quando `injectExamesNormais = true`:
+Quando `injectExamesNormais = true` (ou gatilho global de exames normais):
 
 - Injeta `BIOMICROSCOPIA_NORMAL` (com lente dinâmica)
-- Injeta `FUNDOSCOPIA_NORMAL` **apenas se** o médico mencionou "fundo" ou "fundoscopia"
-  (detectado pela presença de `"fundo"` ou `"fundoscop"` no texto normalizado)
+- Injeta `FUNDOSCOPIA_NORMAL` **sempre** no caso global (não exige mais a palavra "fundo" na fala); só suprime a fundoscopia quando a menção é explicitamente restrita ao segmento anterior (`"biomicroscopia sem alterações"` sem citar fundo) ou quando já há achado de segmento posterior no diagnóstico/fala
 
 ---
 

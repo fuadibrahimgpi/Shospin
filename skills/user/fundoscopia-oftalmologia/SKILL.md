@@ -28,14 +28,15 @@ Esta skill é focada apenas em `fundoscopia`. Ela pode ser usada dentro da skill
 > Esta skill é o espelho legível dessas regras — editá-la NÃO muda o comportamento
 > da extensão. Ao mudar uma regra, altere o prompt e esta skill juntos, para não
 > divergirem. A injeção final é feita por `scripts/sidepanel-injection.js`; o
-> template normal `FUNDOSCOPIA_NORMAL` só entra quando o médico mencionou "fundo"
-> e nada foi descrito.
+> template normal `FUNDOSCOPIA_NORMAL` entra quando o médico declara os exames
+> normais (`injectExamesNormais=true`, sem precisar dizer a palavra "fundo")
+> e nada foi descrito no segmento posterior.
 
 ## Objetivo
 
 Produzir a descrição do segmento posterior que reflete **exclusivamente o que o médico observou no exame atual**, com lateralidade correta, sem inventar achado no olho são.
 
-Se o fundo é normal nos dois olhos → `dados.fundoscopia: null` (o sistema injeta `FUNDOSCOPIA_NORMAL` quando o médico mencionou "fundo").
+Se o fundo é normal nos dois olhos → `dados.fundoscopia: null` (o sistema injeta `FUNDOSCOPIA_NORMAL` quando os exames estão normais e não há achado posterior).
 
 ## Princípios críticos
 
@@ -50,7 +51,7 @@ Se o fundo é normal nos dois olhos → `dados.fundoscopia: null` (o sistema inj
 
 ### Fundo normal nos DOIS olhos
 - Não preencher `dados.fundoscopia` → deixar `null`.
-- O sistema injeta o template padrão via `injectExamesNormais=true` **se o médico mencionou "fundo"/"fundoscopia"**:
+- O sistema injeta o template padrão via `injectExamesNormais=true` (não exige a palavra "fundo"/"fundoscopia" na fala; só não injeta se a fala restringiu o normal à biomicroscopia ou se houver achado posterior):
   `FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto, sem alteração do padrão vascular, escavação simétrica e fisiológica`
 
 ### Achado em UM olho (o caso principal desta skill)

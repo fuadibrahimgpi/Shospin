@@ -19,15 +19,15 @@ const SOFT = process.argv.includes('--soft');
 
 if (!fs.existsSync(DEST)) {
   console.warn(`[sync-drive] Pasta do Google Drive indisponível (${DEST}) — backup adiado.`);
-  process.exit(0);
+  process.exit(SOFT ? 0 : 1);
 }
 
 const args = [
   SRC,
   DEST,
   '/MIR',
-  '/XD', '.git', 'node_modules',
-  '/XF', 'AGENTS.md', 'GEMINI.md',
+  '/XD', '.git', 'node_modules', 'scratch',
+  '/XF', 'AGENTS.md', 'GEMINI.md', '*.bak',
   '/NFL', '/NDL', '/NP', '/NJH', '/NJS',
 ];
 

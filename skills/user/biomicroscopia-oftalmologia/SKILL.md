@@ -44,7 +44,7 @@ Se não houver achado específico de segmento anterior → `dados.biomicroscopia
 4. **Nunca `AO` em achado unilateral por natureza** (trauma, corpo estranho, abrasão) — inventa lesão no olho são.
 5. **Lateralidade sai de TODA a consulta** (queixa/HDA + fala do exame), não só da fala durante o exame.
 6. **Pseudofácico** → nunca "catarata", nunca "cristalino transparente".
-7. Sempre terminar cada linha com `cristalino transparente` — o runtime substitui pela lente correta.
+7. Em olho **fácico sem catarata**, terminar cada linha com `cristalino transparente` (em olho pseudofácico, nunca usar `cristalino transparente` — o runtime ou o texto do exame usa a lente intraocular).
 
 ## Fonte permitida (regra crítica de fonte)
 

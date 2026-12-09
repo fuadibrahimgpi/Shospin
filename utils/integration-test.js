@@ -10336,6 +10336,21 @@ async function _fase1AuditoriaTests() {
     const parsed = sb._parseGeminiJSON('Aqui está o resultado:\n{"a": 1,}\nFim.', 'teste');
     expect(parsed).toEqual({ a: 1 });
   });
+
+  test('[AUD-F2-1] transcrição ASR "monte focal" preserva "Prescrição de óculos multifocais" e H524 - Presbiopia', () => {
+    const dec = DecisionEngine.buildDecision(
+      {
+        tipo_consulta: 'retorno',
+        dados: {
+          diagnostico: 'H522 - Astigmatismo',
+          conduta: 'Prescrição de óculos multifocais',
+        },
+      },
+      { transcribedText: 'vou fazer um óculos monte focal para a senhora' }
+    );
+    expect(dec.clonedAIResponse.dados.conduta).toBe('Prescrição de óculos multifocais');
+    expect(dec.clonedAIResponse.dados.diagnostico).toContain('H524 - Presbiopia');
+  });
 }
 
 (async () => {

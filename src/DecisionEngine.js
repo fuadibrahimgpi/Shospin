@@ -1448,7 +1448,7 @@
     if (!PALAVRA_TIPO_RE.test(cloned.dados.conduta)) return;
 
     const transcricaoNorm = _normalizeForGuard(ctx.transcribedText || '');
-    if (/multifoca(?:l|is)|bifoca(?:l|is)|progressiv/.test(transcricaoNorm)) return;
+    if (/multifoca(?:l|is)|bifoca(?:l|is)|progressiv|m(?:ui|on)t[eo]\s+foca(?:l|is)|multi\s+foca(?:l|is)/.test(transcricaoNorm)) return;
 
     // Segunda porta: longe + perto na MESMA armação, dita junto da prescrição.
     // A âncora é o ato de prescrever ("vou fazer a receita", "vou passar", "receita
@@ -2325,7 +2325,7 @@
     // longe e bem de perto" (queixa refrativa de qualquer idade) casava.
     // Mesmo helper do guard do tipo de lente (_hasParLongePertoAncorado): a âncora
     // é que difere — aqui basta falar de óculos/grau, ver o docblock de lá.
-    const ANCORA_OCULOS = /oculos|lente|grau|armacao|receita|multifoca|bifoca|progressiv/;
+    const ANCORA_OCULOS = /oculos|lente|grau|armacao|receita|multifoca|bifoca|progressiv|m(?:ui|on)t[eo]\s+focal|multi\s+focal/;
     const hasOculosLongeEPerto = _hasParLongePertoAncorado(cleanText, ANCORA_OCULOS);
 
     // (a) Plural obrigatório: a frase canônica do prompt é "Prescrição de óculos
@@ -2336,7 +2336,7 @@
     // A fala também conta: o médico pode discutir o multifocal na consulta e a
     // conduta sair com outro fraseado — e "já era multifocal" (óculos em uso)
     // é evidência de presbiopia tanto quanto a prescrição nova.
-    const PADRAO_MULTIFOCAL = /multifoca(?:l|is)|bifoca(?:l|is)|progressiv/;
+    const PADRAO_MULTIFOCAL = /multifoca(?:l|is)|bifoca(?:l|is)|progressiv|m(?:ui|on)t[eo]\s+foca(?:l|is)|multi\s+foca(?:l|is)/;
     const hasMultifocal = PADRAO_MULTIFOCAL.test(condutaNorm) || PADRAO_MULTIFOCAL.test(transcricaoNorm);
     const hasPresbiopiaNoTexto = /presbiop/.test(transcricaoNorm);
 

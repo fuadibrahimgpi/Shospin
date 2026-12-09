@@ -2627,6 +2627,14 @@
   // e o texto da fase 1 volta junto na fase 2.
   const _CONTEXTO_DE_EXAME_TOKEN_RE = /^(?:dilat\w*|midri\w*|pupilas?|anestesic\w*|fluoresce\w*|corante|medir|exame|tonometria|aplanacao)$/;
   const _JANELA_PRESCRICAO_TOKENS = 6;
+  // Perguntas de triagem da anamnese ("alguma doença que você precisa ir sempre no médico, tomar
+  // remédio sempre?", "tem costume de tomar remédio?", "precisa tomar algum remédio?") NÃO são
+  // prescrição (log 2026-12-09). Só isenta verbos no infinitivo sem auxiliar de prescrição imediata
+  // ("vai/vou/pode/deve tomar" continuam contando como prescrição).
+  const _VERBO_ANAMNESE_INF_RE = /^(?:tomar|usar|pingar|aplicar|colocar)$/;
+  const _AUX_PRESCRICAO_IMEDIATA_RE = /^(?:vou|vamos|vai|va|pode|podem|deve|devem|recomendo|convem)$/;
+  const _TRIAGEM_ANAMNESE_RE = /\b(?:alguma\s+doencas?|algum\s+problemas?\s+(?:de\s+saude|clinico|sistemico)?|doencas?\s+(?:cronicas?|que)|(?:no|ao)\s+medico)\b/;
+  const _HABITO_ANAMNESE_RE = /\b(?:costume\s+de|costuma|costumava|habito\s+de)\b/;
 
   function _guardTratamentoVazioComMedicacao(cloned, ctx, log) {
     const d = cloned && cloned.dados;
@@ -2664,12 +2672,30 @@
       return !tokens.slice(Math.max(0, i - 4), i).some(x => _NEGACAO_TOKEN_RE.test(x));
     };
 
+    const ehPerguntaAnamnese = (m, v) => {
+      if (!_VERBO_ANAMNESE_INF_RE.test(tokens[v])) return false;
+      if (tokens.slice(Math.max(0, v - 2), v).some(x => _AUX_PRESCRICAO_IMEDIATA_RE.test(x))) return false;
+      const iniPar = Math.min(m, v);
+      const fimPar = Math.max(m, v);
+      const antesCurto = tokens.slice(Math.max(0, v - 6), v).join(' ');
+      if (_HABITO_ANAMNESE_RE.test(antesCurto)) return true;
+      const antesLongo = tokens.slice(Math.max(0, iniPar - 12), fimPar + 1).join(' ');
+      if (_TRIAGEM_ANAMNESE_RE.test(antesLongo)) return true;
+      const trechoLocal = tokens.slice(Math.max(0, iniPar - 6), Math.min(tokens.length, fimPar + 4)).join(' ');
+      if (/\b(?:voce|senhor|senhora)\s+(?:precisa|tem\s+que)\b/.test(antesLongo) &&
+          /\balgum(?:a|as|ns)?\s+(?:remedios?|medicac(?:ao|oes)|medicamentos?|colirios?|pomadas?|comprimidos?)\b/.test(trechoLocal)) {
+        return true;
+      }
+      return false;
+    };
+
     for (const m of mencoes) {
       const ini = Math.max(0, m - _JANELA_PRESCRICAO_TOKENS);
       const fim = Math.min(tokens.length - 1, m + _JANELA_PRESCRICAO_TOKENS);
       if (tokens.slice(ini, fim + 1).some(x => _CONTEXTO_DE_EXAME_TOKEN_RE.test(x))) continue;
       for (let v = ini; v <= fim; v++) {
         if (v === m || !ehVerboDePrescricao(v)) continue;
+        if (ehPerguntaAnamnese(m, v)) continue;
         const trecho = tokens.slice(Math.max(0, Math.min(m, v) - 2), Math.max(m, v) + 3).join(' ');
         cloned.suprimirTextoPadraoTratamento = true;
         _pushAviso(cloned,

@@ -4294,6 +4294,32 @@ test('[TRAT-10] pretérito na anamnese não é prescrição: o texto padrão é 
   }
 });
 
+test('[TRAT-11] pergunta de triagem da anamnese ("tomar remedio sempre") nao suprime o texto padrao (2026-12-09)', () => {
+  for (const fala of [
+    'tem costume de usar algum remedio no olho alguma doenca que voce precisa sempre no medico tomar remedio sempre algum parente direto nao usa oculos grau de perto multifocal',
+    'alguma doenca que voce precisa ir sempre no medico tomar remedio todo dia tudo normal volta em um ano',
+    'tem alguma doenca cronica que precisa tomar remedio sempre tudo certo',
+    'voce tem costume de tomar remedio ou pingar colirio no olho nao',
+    'voce precisa tomar algum remedio todo dia nao',
+    'o senhor tem que usar algum colirio nao',
+  ]) {
+    const d = _semPrescDecision(fala, null);
+    expect([fala, d.clonedAIResponse.suprimirTextoPadraoTratamento]).toEqual([fala, undefined]);
+    expect(_tratamentoPadrao(d.clonedAIResponse)).toBe('Sem prescrição de tratamento');
+  }
+
+  for (const fala of [
+    'vai tomar um comprimido de omega tres no almoco',
+    'tome esse remedio duas vezes ao dia por cinco dias',
+    'precisa tomar um remedio para desinflamar por cinco dias',
+    'alguma doenca que voce precisa sempre no medico tomar remedio sempre nao certo olho irritado vou passar um colirio tres vezes ao dia',
+  ]) {
+    const d = _semPrescDecision(fala, null);
+    expect([fala, d.clonedAIResponse.suprimirTextoPadraoTratamento]).toEqual([fala, true]);
+    expect(_tratamentoPadrao(d.clonedAIResponse)).toBe(null);
+  }
+});
+
 // ──────────────────────────────────────────────────────────────────────────────
 // v6 — Dynamic Selectors & Textarea Safety (DSC)
 // ──────────────────────────────────────────────────────────────────────────────

@@ -26,6 +26,6 @@ Armadilha evitada no filtro de "resolvido": ele é **estreito de propósito** (s
 
 ---
 
-Related: [skills-exame-biomicro-fundo](skills-exame-biomicro-fundo.md) · [Biomicroscopia (skill)](../skills/biomicroscopia-oftalmologia.md) · [Content script (injeção no SHOSP)](../modulos/content-script.md) · [Conduta e tratamento (skill)](../skills/conduta-tratamento-oftalmologia.md) · [Agente de medicamentos](../agentes/medicamentos-agent.md) · [achado-episodico-nao-e-diagnostico](achado-episodico-nao-e-diagnostico.md) · [blefarite-texto-nao-e-rotina](blefarite-texto-nao-e-rotina.md) · [log-2026-07-29-blefarite-leiga](log-2026-07-29-blefarite-leiga.md)
+Related: [skills-exame-biomicro-fundo](skills-exame-biomicro-fundo.md) · [Biomicroscopia (skill)](../skills/biomicroscopia-oftalmologia.md) · [Content script (injeção no SHOSP)](../modulos/content-script.md) · [Conduta e tratamento (skill)](../skills/conduta-tratamento-oftalmologia.md) · [achado-episodico-nao-e-diagnostico](achado-episodico-nao-e-diagnostico.md) · [blefarite-texto-nao-e-rotina](blefarite-texto-nao-e-rotina.md) · [log-2026-07-29-blefarite-leiga](log-2026-07-29-blefarite-leiga.md)
 
 Up: [Memórias](INDEX.md)

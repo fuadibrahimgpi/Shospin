@@ -46,21 +46,9 @@ Lista conferida com o código em 2026-11-15 (o teste `[VAULT-3]` compara nome e 
 28. `_ordenaOlhosODPrimeiro`
 29. `_guardTratamentoVazioComMedicacao`
 30. `_sombraMedicamentos`
-31. `_sombraItensMedicamentos`
-32. `_reconcileInjectFlags`
-33. `_avisoBiomicroscopiaOrfa`
-34. `_avisoFundoscopiaInterpretativa`
-
-## Modo sombra dos itens de medicação (2026-11-11)
-
-O passo `_sombraItensMedicamentos` não corrige nada. O modelo devolve, ao lado do texto de `tratamento`, uma lista `medicacoes_itens` (um item por colírio, pomada ou lubrificante: nome, nível, novo/mantido/suspenso, posologia e o trecho da fala que o sustenta). O passo valida os itens com o [Agente de medicamentos](medicamentos-agent.md) e compara, **por nome**, com o `tratamento` que os guards produziram. O resultado sai só no console: `[sombra:itens]` e a linha `[Med]` (`itens(sombra): CONCORDA` ou `DIVERGE`, com item sem linha, linha sem item e nome diferente).
-
-- **A lista fica no nível de cima da resposta, fora de `dados`.** Lista dentro de `dados` seria "formato inesperado" e seguraria a injeção.
-- **O passo nunca lança erro nem segura a injeção.** `rodar()` conta exceção como guard que falhou; por isso o corpo tem o próprio `try/catch`. Agente ausente, campo ausente ou formato estranho só viram uma linha de log.
-- **A evidência vale contra a fala crua ou a restaurada.** O modelo lê o texto com os nomes de remédio já restaurados ("bimatoprosta"); o motor recebe a fala crua ("bimato à próstata").
-- **Compressa, higiene, shampoo e ômega 3 não são itens** nem entram na comparação; senão toda consulta de blefarite divergiria.
-
-Para que serve: medir, em consultas reais, quantas vezes o item estruturado discorda do texto. Só com essa medição se decide deixar o agente escrever o campo. Testes `[MED-SOMBRA-0]` a `[MED-SOMBRA-8]`.
+31. `_reconcileInjectFlags`
+32. `_avisoBiomicroscopiaOrfa`
+33. `_avisoFundoscopiaInterpretativa`
 
 ## Texto padrão do tratamento (2026-11-12)
 
@@ -117,7 +105,7 @@ Antes, os guards rodavam em fila sem isolamento: uma exceção em qualquer um de
 
 Testes `[DE-ABERTO-1]` a `[DE-ABERTO-9]`.
 
-O histórico de cada falha que gerou um guard está nas memórias relacionadas abaixo e na [linha do tempo](../historico/linha-do-tempo.md). O primeiro "modo sombra" de medicamentos (`_sombraMedicamentos`) usa só o [Léxico](../modulos/medicamentos-lexico.md); o segundo (`_sombraItensMedicamentos`) usa também o [Agente de medicamentos](medicamentos-agent.md), em sombra desde 2026-11-11.
+O histórico de cada falha que gerou um guard está nas memórias relacionadas abaixo e na [linha do tempo](../historico/linha-do-tempo.md). O "modo sombra" de medicamentos (`_sombraMedicamentos`) usa só o [Léxico](../modulos/medicamentos-lexico.md). Um segundo modo sombra, dos itens estruturados (`_sombraItensMedicamentos`), existiu de 2026-11-11 a 2026-12-09 e foi retirado: nunca mostrou ganho.
 
 ## Memórias relacionadas
 

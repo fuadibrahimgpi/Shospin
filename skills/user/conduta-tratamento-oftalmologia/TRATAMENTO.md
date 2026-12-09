@@ -251,12 +251,6 @@ automática é segurada para o médico conferir (`_marcarConsultaCortada`, no pa
 - **Suspenso é conduta.** "Suspende o Xalatan e começa Timoptol de manhã e à noite" → conduta
   `Suspender Xalatan`; tratamento `Timolol (Timoptol) de manhã e à noite`.
 
-## 10. Medição em andamento (não escreve no prontuário)
-
-O modelo também devolve `medicacoes_itens`, a mesma medicação em lista estruturada. O
-`DecisionEngine` só a compara com o `tratamento` e registra no console (modo sombra). A saída desta
-skill não muda.
-
 ## Exemplos
 
 Todos os resultados abaixo foram conferidos contra os guards em 2026-11-15.

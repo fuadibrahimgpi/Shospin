@@ -21,6 +21,6 @@ Relacionado: [log-2026-07-29-blefarite-leiga](log-2026-07-29-blefarite-leiga.md)
 
 ---
 
-Related: [speech-log-truncado-120](speech-log-truncado-120.md) · [log-2026-07-29-blefarite-leiga](log-2026-07-29-blefarite-leiga.md) · [blefarite-texto-nao-e-rotina](blefarite-texto-nao-e-rotina.md) · [Agente de medicamentos](../agentes/medicamentos-agent.md) · [Conduta e tratamento (skill)](../skills/conduta-tratamento-oftalmologia.md) · [Hooks de voz (VoiceHookAgent)](../agentes/voice-hooks.md) · [DecisionEngine (guards pós-LLM)](../agentes/decision-engine.md)
+Related: [speech-log-truncado-120](speech-log-truncado-120.md) · [log-2026-07-29-blefarite-leiga](log-2026-07-29-blefarite-leiga.md) · [blefarite-texto-nao-e-rotina](blefarite-texto-nao-e-rotina.md) · [Conduta e tratamento (skill)](../skills/conduta-tratamento-oftalmologia.md) · [Hooks de voz (VoiceHookAgent)](../agentes/voice-hooks.md) · [DecisionEngine (guards pós-LLM)](../agentes/decision-engine.md)
 
 Up: [Memórias](INDEX.md)

@@ -26,7 +26,7 @@ A linha principal conversa bem: voz → entrevista → guards → injeção → 
 | 6 | Páginas de permissão sem script | corrigido — ver [Páginas de permissão](modulos/paginas-permissao.md) |
 | 7 | Mensagens sem contrato, três grafias de resposta, handlers órfãos | corrigido — ver [Mensagens](modulos/mensagens.md) |
 | 8 | Sequência análise → guards → injeção escrita duas vezes | corrigido junto com o item 1 (porta única `_aplicarDecisionEngine`) |
-| 9 | Agente de medicamentos carregado e ocioso | estacionado em 2026-11-10; em modo sombra desde 2026-11-11 (mede, não escreve) — ver [Agente de medicamentos](agentes/medicamentos-agent.md) |
+| 9 | Agente de medicamentos carregado e ocioso | estacionado em 2026-11-10; em modo sombra de 2026-11-11 a 2026-12-09; **retirado** em 2026-12-09 (não trouxe ganho) |
 | 10 | README descrevia um projeto em TypeScript que nunca existiu | reescrito |
 | 11 | Sem `CLAUDE.md`: regras de trabalho só na memória privada do assistente | criado |
 | 12 | Vault era retrato de 2026-10-22 | atualizado nesta data |

@@ -10,7 +10,7 @@ aliases: ["medicamentos-lexico"]
 
 **Módulo** · arquivo-fonte: `config/medicamentos-lexico.js`
 
-Motor de casamento com precedência do primeiro match e suporte a variantes de ASR. Consumido pelo [Agente de medicamentos](../agentes/medicamentos-agent.md), pelos guards de medicação do [DecisionEngine](../agentes/decision-engine.md) e pelo [Agente de entrevista](../agentes/gemini-interview-agent.md), que restaura os nomes antes de mandar a fala ao modelo.
+Motor de casamento com precedência do primeiro match e suporte a variantes de ASR. Consumido pelos guards de medicação do [DecisionEngine](../agentes/decision-engine.md) e pelo [Agente de entrevista](../agentes/gemini-interview-agent.md), que restaura os nomes antes de mandar a fala ao modelo.
 
 ## Uma lista só (2026-11-11)
 

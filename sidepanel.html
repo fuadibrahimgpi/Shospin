@@ -346,20 +346,6 @@
       <button id="clearBtn" class="btn btn-secondary">Limpar Tudo</button>
     </div>
 
-    <!-- Auto-feedback de medicações: palavras de remédio que o léxico não reconheceu -->
-    <details id="medFeedbackBox" style="margin-top:8px;font-size:12px;">
-      <summary style="cursor:pointer;">Medicações a revisar <span id="medFeedbackCount"></span></summary>
-      <div id="medFeedbackLista" style="margin-top:4px;"></div>
-      <div style="border-top:1px solid #e5e7eb;padding-top:6px;margin-top:4px;display:flex;flex-wrap:wrap;gap:4px;align-items:center;">
-        <input id="medFeedbackOuvido" placeholder="nome ouvido errado" style="font-size:11px;width:120px;">
-        <button id="medFeedbackAdicionar" type="button" style="padding:2px 8px;font-size:11px;">Adicionar à fila</button>
-        <button id="medFeedbackExportar" type="button" style="padding:2px 8px;font-size:11px;" disabled>Copiar aprovações</button>
-        <button id="medFeedbackLimpar" type="button" style="padding:2px 8px;font-size:11px;" disabled>Limpar aprovadas</button>
-        <button id="medFeedbackLimparFila" type="button" style="padding:2px 8px;font-size:11px;" disabled>Descartar pendentes</button>
-      </div>
-      <div id="medFeedbackAviso" style="font-size:11px;color:#92400e;margin-top:4px;"></div>
-    </details>
-
     <!-- Mensagem de Sucesso -->
     <div id="successMessage" class="success-message hidden">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -379,12 +365,6 @@
   <script src="src/ApiService.js"></script>
   <script src="config/medicamentos-lexico.js"></script>
   <script src="src/agents/agent-contract.js"></script>
-  <!-- medicamentos-agent.js roda em MODO SOMBRA (2026-11-11): o DecisionEngine o usa só para
-       medir os itens de medicação do modelo contra o tratamento; não escreve no prontuário.
-       Fica dentro de uma função (só exporta MedicamentosAgent): em 2026-11-10 um nome de topo
-       repetido entre este arquivo e o recheck derrubou o recheck. Ver [ESCOPO-1]/[ESCOPO-3]. -->
-  <script src="src/agents/medicamentos-agent.js"></script>
-  <script src="src/agents/medicamentos-feedback.js"></script>
   <script src="src/agents/recheck-agent.js"></script>
   <script src="src/DecisionEngine.js"></script>
   <script src="src/gemini-json-utils.js"></script>
@@ -400,7 +380,6 @@
   <script src="scripts/sidepanel-hooks.js"></script>
   <script src="scripts/sidepanel-hook-runner.js"></script>
   <script src="scripts/sidepanel-audio.js"></script>
-  <script src="scripts/sidepanel-feedback-med.js"></script>
   <script src="scripts/sidepanel-camera.js"></script>
   <script src="scripts/sidepanel-injection.js"></script>
   <script src="scripts/sidepanel-init.js"></script>

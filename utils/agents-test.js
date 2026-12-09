@@ -1,16 +1,11 @@
 /**
  * Teste dos subagentes da conduta. Execute com: node utils/agents-test.js
- * Roda sem IA: valida o contrato, o léxico e o agente de medicamentos sobre o
- * corpus em utils/corpus/medicamentos.json.
+ * Roda sem IA: valida o contrato, o léxico, o recheck e o diagnóstico [Med].
  */
 'use strict';
 
-const fs = require('fs');
-const path = require('path');
 const Contrato = require('../src/agents/agent-contract.js');
 const Lexico = require('../config/medicamentos-lexico.js');
-const Med = require('../src/agents/medicamentos-agent.js');
-const corpus = JSON.parse(fs.readFileSync(path.join(__dirname, 'corpus', 'medicamentos.json'), 'utf8'));
 
 let ok = 0, falhas = 0;
 function t(nome, cond, extra) {
@@ -19,7 +14,6 @@ function t(nome, cond, extra) {
 }
 
 // Contrato
-t('CONTRATO-1', Contrato.conferirAgente(Med).length === 0, Contrato.conferirAgente(Med).join(','));
 t('CONTRATO-2', Contrato.conferirAgente({ nome: 'x', campo: 'foo' }).length >= 4);
 t('CONTRATO-3', Contrato.verificarEvidencia([{ evidencia: '' }], 'qualquer fala').descartados.length === 1);
 
@@ -38,25 +32,6 @@ t('LEXICO-8b', _nome('lagrima artificial') === 'Lubrificante ocular', '"lágrima
 t('LEXICO-9', _nome('trometolou') === 'Cetorolaco' && _nome('tobra-dexa') === 'Tobramicina + dexametasona', 'variante de ASR não vira marca');
 t('LEXICO-10', Lexico.MEDICAMENTOS_LEXICO.every(e => (e.marcas || []).every(m => e.nomes.some(n => Lexico.normalizarLexico(n).replace(/ /g, '') === Lexico.normalizarLexico(m).replace(/ /g, '')))), 'marca fora de nomes nunca casaria');
 
-// Detecção
-for (const [i, d] of corpus.deteccao.entries()) {
-  t(`DETECTAR-${i + 1}`, Med.detectar(d.fala) === d.detectar, d.fala);
-}
-
-// Casos do corpus
-for (const c of corpus.casos) {
-  const r = Med.validar(c.modelo, c.fala);
-  const f = Med.formatar(r.aceitos);
-  const e = c.esperado;
-  t(`MED-${c.id}`,
-    r.aceitos.length === e.aceitos && r.descartados.length === e.descartados &&
-    f.tratamento === e.tratamento &&
-    (e.avisos == null || r.avisos.length === e.avisos) &&
-    (e.suspensos == null || JSON.stringify(f.suspensos) === JSON.stringify(e.suspensos)),
-    JSON.stringify({ aceitos: r.aceitos.length, descartados: r.descartados.length, tratamento: f.tratamento, avisos: r.avisos, suspensos: f.suspensos }));
-}
-
-
 // Modo sombra no DecisionEngine: só registra, nunca altera o tratamento. O que o Guard 2g
 // já resolve (UM remédio nomeado + linha de classe/genérico) é promovido de verdade e a
 // sombra se cala; a sombra segue valendo para o que o guard não cobre (2+ remédios).
@@ -74,67 +49,6 @@ const s2 = sombra('Vou passar o Xalatan à noite.', 'Latanoprosta à noite');
 t('SOMBRA-2', s2.log.length === 0, JSON.stringify(s2));
 const s3 = sombra('Exame normal, volta em um ano.', null);
 t('SOMBRA-3', s3.log.length === 0);
-
-// Auto-feedback de medicações (captura + fila de revisão)
-const Fb = require('../src/agents/medicamentos-feedback.js');
-const sus = (f, t) => Fb.encontrarSuspeitas(f, t).map(x => x.termo).join();
-t('FEEDBACK-1', sus('Vou passar o colírio Zirgan duas vezes ao dia', 'Medicação ocular prescrita') === 'zirgan');
-t('FEEDBACK-2', sus('Vou passar um colírio de trometolou três vezes ao dia', null) === '', 'variante de ASR já conhecida não é suspeita');
-t('FEEDBACK-3', sus('Usa o Xalatan à noite', 'Latanoprosta (Xalatan)') === '', 'remédio do léxico não é suspeito');
-t('FEEDBACK-4', sus('Faz compressa morna e passa um colírio para pressão', null) === '', 'classe/finalidade não é nome de remédio');
-t('FEEDBACK-5', sus('Vou receitar o Eylid de manhã', null) === 'eylid');
-t('FEEDBACK-6', Fb.encontrarSuspeitas('Pode usar o Lacrimax quando precisar', 'Medicação ocular prescrita')[0].genericoNoTratamento === true);
-let fila = Fb.adicionarNaFila([], Fb.encontrarSuspeitas('passa o colírio Zirgan', null));
-fila = Fb.adicionarNaFila(fila, Fb.encontrarSuspeitas('de novo o colírio zirgan', null));
-t('FEEDBACK-7', fila.length === 1 && fila[0].ocorrencias === 2, JSON.stringify(fila));
-t('FEEDBACK-8', Fb.adicionarNaFila(Array.from({ length: 100 }, (_, i) => ({ id: 'x' + i, termo: 'termo' + i })), [{ termo: 'novo' }]).length === Fb.MAX_FILA);
-const rV = Fb.resolver(fila, fila[0].id, { acao: 'variante', alvoId: 'ciclosporina' });
-t('FEEDBACK-9', !rV.erro && rV.fila.length === 0 && rV.aprovado.alvoId === 'ciclosporina');
-t('FEEDBACK-10', !!Fb.resolver(fila, fila[0].id, { acao: 'variante', alvoId: 'inexistente' }).erro && !!Fb.resolver(fila, fila[0].id, { acao: 'novo', principio: '', classe: 'antiviral' }).erro && !!Fb.resolver(fila, fila[0].id, { acao: 'novo', principio: 'Ganciclovir', classe: 'xx' }).erro);
-const rN = Fb.resolver(fila, fila[0].id, { acao: 'novo', principio: 'Ganciclovir', classe: 'antiviral', marca: 'Zirgan' });
-const rR = Fb.resolver(fila, fila[0].id, { acao: 'ruido' });
-t('FEEDBACK-11', rR.aprovado === null && rR.fila.length === 0);
-const exp = Fb.montarExportacao([rV.aprovado, rN.aprovado]);
-t('FEEDBACK-12', exp.variantes.length === 1 && exp.novos.length === 1 && exp.novos[0].marca === 'Zirgan' && exp.versao === 1, JSON.stringify(exp));
-
-// 1ª revisão da fila (2026-11-13): 52 entradas, nenhuma era remédio. Fala comum que
-// caía nos gatilhos não pode mais virar suspeita.
-const RUIDO_FILA = [
-  'toda vez que eu tomar banho lavar o rosto',
-  'um lubrificante você pode pingar direto sem dó',
-  'tanto faz qual pingar primeiro, só não pode pingar junto',
-  'espera 15 minutos para pingar o próximo senão eles não funcionam',
-  'tem que usar o tempo todo ou usar para trabalhar',
-  'quando for usar o computador outra coisa que faz muita diferença',
-  'a senhora continua usando colírio do jeito que a senhora usa',
-  'tem vários jeitos: remédio, cirurgia, laser',
-  'tem usado algum remédio de canto? diabetes não tem',
-  'eu vou te passar um negócio para você fazer à noite',
-  'a noite pode usar o vidro inteiro',
-  'a compressa é só manter a limpeza',
-  'isso aí não precisa trocar geralmente depois que faz a cirurgia',
-  'no restaurante tem os recomendados Michelin',
-  'quem mexe com leilão usa cheque como título',
-  'se a pressão manter assim está excelente',
-];
-const ruidoAchado = RUIDO_FILA.map(f => [f, sus(f, null)]).filter(([, s]) => s);
-t('FEEDBACK-13', ruidoAchado.length === 0, 'fala comum virou suspeita: ' + JSON.stringify(ruidoAchado));
-// "matoprosta" (o exemplo original) virou variante de voz do léxico em 2026-12-02; o exemplo agora é "travoposta".
-const sMato = Fb.encontrarSuspeitas('é só um colírio havia travoposta, ele é só à noite', null);
-t('FEEDBACK-14', sMato.length === 1 && sMato[0].termo === 'travoposta' && sMato[0].parecidoComId === 'travoprosta',
-  'nome do léxico deformado pela voz vira suspeita, com o remédio parecido: ' + JSON.stringify(sMato));
-t('FEEDBACK-15', sus('Pode usar o colírio Lacrifresh à noite', null) === 'lacrifresh' && sus('usa o Lacrifresh', null) === '',
-  'verbo sem fala de remédio por perto não basta; "colírio X" basta');
-t('FEEDBACK-16', sus('tem usado algum remédio chamado Zirgan?', null) === 'zirgan' && sus('usou algum remédio Zirgan', null) === '',
-  '"remédio" só vale como gatilho com "chamado"');
-const filaVelha = [
-  { id: 'a', termo: 'banho', trecho: 'toda vez que eu tomar banho lavar o rosto', ocorrencias: 7, origem: 'auto', ts: 1 },
-  { id: 'b', termo: 'havia', trecho: 'que um colirio havia travoposta ele e so a', ocorrencias: 1, origem: 'auto', ts: 2 },
-  { id: 'c', termo: 'lacrimaxx', trecho: '', ocorrencias: 1, origem: 'manual', ts: 3 },
-];
-const refilt = Fb.refiltrarFila(filaVelha);
-t('FEEDBACK-17', refilt.length === 2 && refilt[0].termo === 'travoposta' && refilt[0].parecidoCom === 'Travoprosta' && refilt[1].origem === 'manual',
-  'refiltrar tira o ruído, troca "havia" pela suspeita real e preserva o manual: ' + JSON.stringify(refilt));
 
 // Recheck da injeção — fidelidade enviado × prontuário (camada 1)
 const Recheck = require('../src/agents/recheck-agent.js');

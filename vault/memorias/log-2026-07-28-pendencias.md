@@ -37,6 +37,6 @@ antecedente familiar; válvula de escape do STOP.
 
 ---
 
-Related: [gemini-service-modularizado](gemini-service-modularizado.md) · [Conduta e tratamento (skill)](../skills/conduta-tratamento-oftalmologia.md) · [Agente de medicamentos](../agentes/medicamentos-agent.md) · [Agente de exames (OCR Gemini)](../agentes/gemini-exam-agent.md) · [Biomicroscopia (skill)](../skills/biomicroscopia-oftalmologia.md) · [log-2026-07-31-pendencias](log-2026-07-31-pendencias.md)
+Related: [gemini-service-modularizado](gemini-service-modularizado.md) · [Conduta e tratamento (skill)](../skills/conduta-tratamento-oftalmologia.md) · [Agente de exames (OCR Gemini)](../agentes/gemini-exam-agent.md) · [Biomicroscopia (skill)](../skills/biomicroscopia-oftalmologia.md) · [log-2026-07-31-pendencias](log-2026-07-31-pendencias.md)
 
 Up: [Memórias](INDEX.md)

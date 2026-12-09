@@ -218,8 +218,8 @@ Movido de `SKILL.md` em 2026-11-15, sem mudança de conteúdo além das duas not
 
 - **Regra do médico**: quando não houver nenhum medicamento mencionado na conduta, escrever "Sem prescrição de medicação". Já era o comportamento do painel; faltava a exceção.
 - **Correção aplicada**: um só ponto decide o texto (`tratamentoPadrao`), usado pela tela e pela injeção; o guard `_guardTratamentoVazioComMedicacao` suprime o texto quando a fala prescreve ou mantém medicação e o tratamento ficou vazio, avisando o médico. A injeção manual também respeita a flag (`suprimirTextoPadraoTratamento`): sem isso, clicar em Injetar com o campo vazio repunha o texto.
-- **Medição em andamento (modo sombra)**: o modelo também devolve `medicacoes_itens`, uma lista estruturada da mesma medicação (nome, nível, novo/mantido/suspenso, posologia, trecho da fala). O `DecisionEngine` só a compara com o `tratamento` e registra no console; **não escreve no prontuário**. A saída desta skill (`tratamento_sugerido`) não muda.
-- **Testes**: `[TRAT-1..9]`, `[MED-SOMBRA-0..8]`.
+- **Medição retirada (2026-12-09)**: o pedido de `medicacoes_itens` ao modelo e a comparação com o `tratamento` (modo sombra) foram removidos; não trouxeram ganho. A saída desta skill (`tratamento_sugerido`) nunca mudou.
+- **Testes**: `[TRAT-1..9]`.
 
 
 ### 2026-11-15 — Antibiótico, corticoide ou os dois: três situações (limitação do `hasMention` resolvida)

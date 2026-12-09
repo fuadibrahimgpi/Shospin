@@ -61,8 +61,6 @@ Três princípios seguram a segurança clínica:
 - **O verificador não falha aberto.** Se um guard quebra, ou a resposta vem em formato inesperado, o painel mostra os campos e não injeta sozinho.
 - **O código é a autoridade.** As skills em `skills/user/` documentam as regras; quem manda é o prompt, os guards e os arquivos de `config/`. Ver `skills/user/README.md`.
 
-O agente em `src/agents/medicamentos-agent.js` está estacionado: fica no repositório com seus testes, mas o painel não o carrega.
-
 ## Pastas
 
 | Pasta | Conteúdo |

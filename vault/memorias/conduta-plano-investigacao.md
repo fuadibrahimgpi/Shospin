@@ -18,6 +18,6 @@ Consulta de cefaleia atribuída a erro refrativo (2026-08-04): o médico disse *
 
 ---
 
-Related: [Conduta e tratamento (skill)](../skills/conduta-tratamento-oftalmologia.md) · [Agente de medicamentos](../agentes/medicamentos-agent.md) · [Agente de entrevista (Gemini)](../agentes/gemini-interview-agent.md) · [Content script (injeção no SHOSP)](../modulos/content-script.md)
+Related: [Conduta e tratamento (skill)](../skills/conduta-tratamento-oftalmologia.md) · [Agente de entrevista (Gemini)](../agentes/gemini-interview-agent.md) · [Content script (injeção no SHOSP)](../modulos/content-script.md)
 
 Up: [Memórias](INDEX.md)

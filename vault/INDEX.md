@@ -31,11 +31,8 @@ Em paralelo:
 
 - Fotos do ticket vão ao [Agente de exames](agentes/gemini-exam-agent.md).
 - Imagem ou PDF de OCT vai ao [Agente de OCT](agentes/gemini-oct-agent.md).
-- Palavras de remédio que o léxico não conhece vão ao [Auto-feedback de medicações](agentes/medicamentos-feedback.md).
 
 As peças conversam por mensagem; o registro de quem fala com quem está em [Mensagens entre as peças](modulos/mensagens.md).
-
-O [Agente de medicamentos](agentes/medicamentos-agent.md), desenhado para o campo tratamento sob o [Contrato dos subagentes](agentes/agent-contract.md), está estacionado: fica no repositório com seus testes, fora do painel.
 
 ## Convenções do cofre
 

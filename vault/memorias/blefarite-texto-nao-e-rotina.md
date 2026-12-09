@@ -26,6 +26,6 @@ O prompt (`gemini-interview-agent.js`) é a autoridade e também foi travado: os
 
 ---
 
-Related: [log-2026-07-29-exame-normal-vs-diagnostico](log-2026-07-29-exame-normal-vs-diagnostico.md) · [log-2026-07-29-blefarite-leiga](log-2026-07-29-blefarite-leiga.md) · [Biomicroscopia (skill)](../skills/biomicroscopia-oftalmologia.md) · [DecisionEngine (guards pós-LLM)](../agentes/decision-engine.md) · [Conduta e tratamento (skill)](../skills/conduta-tratamento-oftalmologia.md) · [Agente de medicamentos](../agentes/medicamentos-agent.md) · [log-2026-08-05-ocr-bloqueios-e-blefarite](log-2026-08-05-ocr-bloqueios-e-blefarite.md) · [log-2026-09-15-tobramicina-sem-colirio](log-2026-09-15-tobramicina-sem-colirio.md)
+Related: [log-2026-07-29-exame-normal-vs-diagnostico](log-2026-07-29-exame-normal-vs-diagnostico.md) · [log-2026-07-29-blefarite-leiga](log-2026-07-29-blefarite-leiga.md) · [Biomicroscopia (skill)](../skills/biomicroscopia-oftalmologia.md) · [DecisionEngine (guards pós-LLM)](../agentes/decision-engine.md) · [Conduta e tratamento (skill)](../skills/conduta-tratamento-oftalmologia.md) · [log-2026-08-05-ocr-bloqueios-e-blefarite](log-2026-08-05-ocr-bloqueios-e-blefarite.md) · [log-2026-09-15-tobramicina-sem-colirio](log-2026-09-15-tobramicina-sem-colirio.md)
 
 Up: [Memórias](INDEX.md)

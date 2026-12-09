@@ -1144,7 +1144,7 @@ async function injectAll(force = false) {
 // com o readback do prontuário. Só registra no console e avisa — não corrige nada.
 //
 // Até 2026-11-10 este recheck NUNCA rodou no painel: recheck-agent.js e
-// medicamentos-agent.js declaravam `const _Contrato` no topo, e scripts clássicos
+// o antigo agente de medicamentos (removido em 2026-12) declaravam `const _Contrato` no topo, e scripts clássicos
 // dividem um escopo só — o segundo falhava ao carregar ("Identifier '_Contrato'
 // has already been declared") e RecheckAgent ficava indefinido, caindo em silêncio
 // no `return null` abaixo. Por isso o aviso quando ele falta, e o try/catch: é

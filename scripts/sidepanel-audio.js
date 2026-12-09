@@ -807,10 +807,6 @@ async function processAudioInBackground(audioBlob, capturedText) {
         if (decision.injectFlags.dilatacao) SessionFlags.dilatacaoDetectada = true;
       }
 
-      // Auto-feedback: palavra de remédio que o léxico não conhece vai para a fila de
-      // revisão (fire-and-forget — nunca atrasa nem derruba a injeção).
-      if (typeof registrarSuspeitasMedicamentos === 'function') registrarSuspeitasMedicamentos(textToProcess, workingData && workingData.dados);
-
       // Bloquear injeção automática quando o DecisionEngine sinalizar ruído / revisão manual
       if (workingData && (workingData.tipo_consulta === 'invalida' || workingData.noiseDetected || workingData.revisao_manual)) {
         _handleManualReview(workingData, textToProcess);

@@ -9,7 +9,7 @@ O dono do projeto é médico oftalmologista e não programa. Responda em portugu
 ## Onde e como alterar
 
 - Este clone é o lugar de editar, commitar e enviar. Faça `git pull` antes de começar.
-- A cópia em `g:\Meu Drive\IAs\shosp-extension-v5.1.0\` é apenas backup de mão única (sem git). Não edite lá nem copie arquivos de lá para cá. Ao fechar uma alteração (após commit e push), atualize o backup no sentido `C:\dev\shosp-extension\` → `g:\Meu Drive\IAs\shosp-extension-v5.1.0\` sem copiar .git e preservando os arquivos de aviso AGENTS.md e GEMINI.md do Drive.
+- A cópia em `g:\Meu Drive\IAs\shosp-extension-v5.1.0\` é apenas backup de mão única (sem git). Não edite lá nem copie arquivos de lá para cá. Ao fechar uma alteração (após commit e push), espelhe o backup no sentido `C:\dev\shosp-extension\` → `g:\Meu Drive\IAs\shosp-extension-v5.1.0\` (removendo no Drive arquivos apagados no clone, sem copiar .git nem node_modules e preservando os arquivos de aviso AGENTS.md e GEMINI.md do Drive).
 - Ao fechar uma alteração: `npm run check`, `npm test`, commit e push do branch atual, sem perguntar. Nunca force push, merge em `main` ou PR sem pedido explícito.
 - Mensagens de commit em português, no estilo do histórico (`fix(ocr): ...`, `feat(camera): ...`), com os testes que passaram no corpo.
 - Alteração que muda o que o médico vê ou o que vai ao prontuário pede um teste novo que falharia sem ela.
@@ -37,7 +37,7 @@ O dono do projeto é médico oftalmologista e não programa. Responda em portugu
 - **O extrator dos testes (`_extractFn`) acha o corpo da função pela primeira chave** depois do nome: função que os testes extraem não pode desestruturar parâmetros na assinatura, e o `async` precisa ser reposto no teste.
 - **O log `[Speech]` do console é cortado em 120 caracteres.** Os gatilhos veem o texto inteiro; não diagnostique gatilho pelo que "sumiu" do log.
 - **Nome de remédio existe em um arquivo só: `config/medicamentos-lexico.js`.** A base de marcas do prompt e as listas dos guards são geradas dele. Marca, princípio ou variante de voz nova entra lá; lista de remédios escrita em outro arquivo é barrada pelo teste `[LEXICO-UNICO-1]`. Os guards leem a fala crua e o modelo lê a fala corrigida: correção de voz de nome de remédio fora do léxico faz os dois enxergarem remédios diferentes.
-- **Nunca copie arquivo da pasta do Drive para este clone.** A cópia do Drive está dias atrás. Em 2026-11-11 uma correção feita lá foi copiada para cá e trocou seis arquivos por versões antigas, apagando o verificador que não falha aberto e mais de mil linhas de teste (nada tinha sido commitado, e foi desfeito). Correção feita fora do clone é refeita aqui, sobre a versão atual. Antes de começar, `git status` tem que estar limpo ou explicado.
+- **Nunca copie arquivo da pasta do Drive para este clone.** A cópia do Drive é apenas backup de mão única e pode ficar defasada ou conter sobras. Em 2026-11-11 uma correção feita lá foi copiada para cá e trocou seis arquivos por versões antigas, apagando o verificador que não falha aberto e mais de mil linhas de teste (nada tinha sido commitado, e foi desfeito). Correção feita fora do clone é refeita aqui, sobre a versão atual. Antes de começar, `git status` tem que estar limpo ou explicado.
 
 ## Fatos do SHOSP que o código pressupõe
 

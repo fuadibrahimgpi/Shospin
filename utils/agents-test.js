@@ -31,6 +31,10 @@ t('LEXICO-8', _nome('Systane') === 'Lubrificante ocular (Systane)' && _nome('hia
 t('LEXICO-8b', _nome('lagrima artificial') === 'Lubrificante ocular', '"lágrima artificial" não é a palavra "lubrificante": segue como classe');
 t('LEXICO-9', _nome('trometolou') === 'Cetorolaco' && _nome('tobra-dexa') === 'Tobramicina + dexametasona', 'variante de ASR não vira marca');
 t('LEXICO-10', Lexico.MEDICAMENTOS_LEXICO.every(e => (e.marcas || []).every(m => e.nomes.some(n => Lexico.normalizarLexico(n).replace(/ /g, '') === Lexico.normalizarLexico(m).replace(/ /g, '')))), 'marca fora de nomes nunca casaria');
+const vocab = Lexico.termosVocabularioAsr(70);
+t('LEXICO-11', Array.isArray(vocab) && vocab.length > 10 && vocab.length <= 70 &&
+  new Set(vocab.map(v => Lexico.normalizarLexico(v))).size === vocab.length &&
+  vocab.includes('Xalatan') && vocab.includes('Bimatoprosta'), 'termosVocabularioAsr invalido: ' + JSON.stringify(vocab.slice(0, 10)));
 
 // Modo sombra no DecisionEngine: só registra, nunca altera o tratamento. O que o Guard 2g
 // já resolve (UM remédio nomeado + linha de classe/genérico) é promovido de verdade e a

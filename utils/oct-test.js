@@ -118,12 +118,19 @@ const LAUDO_OK = [
   t('DIAG-9 linguagem diagnóstica segura a injeção automática', Oct.decidirInjecao(r8).auto === false);
 
   // ── gerarLaudo com API falsa ──
-  await tAsync('GERAR-1 chama a API sem thinkingBudget e com teto alto', async () => {
+  await tAsync('GERAR-1 chama o modelo oct com thinkingLevel MEDIUM e alta resolucao para imagem', async () => {
     let cfg = null, retry = null;
     const api = { callGeminiAPI: async (p, c, rc) => { cfg = c; retry = rc; return { text: '```json\n' + JSON.stringify({ e_oct: true, laudo: LAUDO_OK, alertas: [] }) + '\n```' }; } };
     const parse = (txt) => JSON.parse(txt.replace(/```json|```/g, ''));
     const r = await Oct.gerarLaudo([{ mimeType: 'image/png', base64: 'AAAA' }], { apiService: api, parseJSON: parse });
-    return cfg && !('thinkingBudget' in cfg) && cfg.maxOutputTokens >= 16384 && retry && retry.maxRetries === 1 && r.decisao.auto && r.laudo === LAUDO_OK;
+    return cfg && !('thinkingBudget' in cfg) && cfg.modelTask === 'oct' && cfg.thinkingLevel === 'MEDIUM' && cfg.mediaResolution === 'MEDIA_RESOLUTION_HIGH' && cfg.maxOutputTokens >= 16384 && retry && retry.maxRetries === 1 && r.decisao.auto && r.laudo === LAUDO_OK;
+  });
+  await tAsync('GERAR-1b PDF usa mediaResolution MEDIA_RESOLUTION_MEDIUM', async () => {
+    let cfg = null;
+    const api = { callGeminiAPI: async (p, c) => { cfg = c; return { text: JSON.stringify({ e_oct: true, laudo: LAUDO_OK, alertas: [] }) }; } };
+    const parse = (txt) => JSON.parse(txt);
+    await Oct.gerarLaudo([{ mimeType: 'application/pdf', base64: 'AAAA' }], { apiService: api, parseJSON: parse });
+    return cfg && cfg.modelTask === 'oct' && cfg.mediaResolution === 'MEDIA_RESOLUTION_MEDIUM';
   });
   await tAsync('GERAR-2 sem dependências lança', async () => {
     try { await Oct.gerarLaudo([{ mimeType: 'image/png', base64: 'A' }], {}); return false; } catch (_) { return true; }

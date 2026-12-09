@@ -11,17 +11,58 @@
 // AGENTE 2 — GeminiInterviewAgent (Entrevista / Áudio)
 // ============================================================================
 
-const CONSULTATION_CONFIG = { maxOutputTokens: 32768, responseMimeType: 'application/json' };
+const CONSULTATION_CONFIG = { modelTask: 'entrevista', maxOutputTokens: 32768, thinkingLevel: 'MEDIUM', responseMimeType: 'application/json' };
 
 // Transcrição da gravação (só quando a consulta é cortada por silêncio).
-// thinkingBudget 0: é ditado, não raciocínio — e o endpoint passa a ser o v1beta.
-const TRANSCRICAO_CONFIG = { temperature: 0, maxOutputTokens: 32768, thinkingBudget: 0 };
+// Usa o motor dedicado de Speech-to-Text (Gemini 3.5 Transcribe) em pt-BR, modo
+// VERBATIM e vocabulário oftalmológico (exames + colírios do léxico). Se o motor
+// dedicado falhar ou voltar vazio, faz fallback para o modelo multimodal.
+const TRANSCRICAO_TERMOS_OFTALMO = [
+  'OCT', 'biomicroscopia', 'fundoscopia', 'blefarite', 'paquimetria',
+  'campimetria', 'retinografia', 'topografia', 'tonometria', 'gonioscopia',
+  'acuidade visual', 'hiperemia conjuntival', 'pterígio', 'catarata',
+  'presbiopia', 'astigmatismo', 'hipermetropia', 'miopia', 'multifocal',
+  'bifocal', 'glaucoma', 'pseudofacia', 'cápsula posterior', 'calázio',
+  'terçol', 'hordéolo', 'ceratocone', 'escavação', 'mácula', 'vítreo',
+];
+const TRANSCRICAO_CONFIG = {
+  modelTask: 'transcricao',
+  audioTranscriptionConfig: {
+    languageCodes: ['pt-BR'],
+    mode: 'VERBATIM',
+  },
+};
+const TRANSCRICAO_FALLBACK_CONFIG = {
+  modelTask: 'entrevista',
+  maxOutputTokens: 32768,
+  thinkingLevel: 'LOW',
+};
 const TRANSCRICAO_PROMPT = `Transcreva em português do Brasil a gravação de uma consulta oftalmológica.
 - Escreva SOMENTE o que se ouve, na ordem, palavra por palavra. Não resuma, não corrija, não complete frases.
 - Não acrescente nomes de remédios, doses, diagnósticos ou condutas que não foram ditos.
 - Trecho que não dá para entender: pule.
 - Sem rótulos de quem fala, sem marcação de tempo, sem comentários.
 - Se não houver fala inteligível, responda com texto vazio.`;
+
+function _montarVocabularioTranscricao() {
+  const Lexico = (typeof MedicamentosLexico !== 'undefined')
+    ? MedicamentosLexico
+    : (typeof globalThis !== 'undefined' && globalThis.MedicamentosLexico) || null;
+  const meds = (Lexico && typeof Lexico.termosVocabularioAsr === 'function')
+    ? Lexico.termosVocabularioAsr(70)
+    : [];
+  const vistos = new Set();
+  const out = [];
+  for (const termo of [...TRANSCRICAO_TERMOS_OFTALMO, ...meds]) {
+    const limpo = String(termo || '').trim();
+    const chave = limpo.toLowerCase();
+    if (!limpo || vistos.has(chave)) continue;
+    vistos.add(chave);
+    out.push(limpo);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
 
 // --------------------------------------------------------------------------
 // Padrões de gatilho de voz — consumidos de config/clinical-triggers.js
@@ -95,13 +136,34 @@ class GeminiInterviewAgent {
 
   async transcribeAudio(base64Audio, mimeType) {
     this.logger.info('Transcrevendo a gravação de áudio (consulta cortada)');
-    // Uma retentativa só: o médico está esperando com o paciente seguinte.
-    const { text } = await apiService.callGeminiAPI(
-      [{ text: TRANSCRICAO_PROMPT }, { inlineData: { mimeType: mimeType || 'audio/webm', data: base64Audio } }],
-      TRANSCRICAO_CONFIG,
+    const audioPart = { inlineData: { mimeType: mimeType || 'audio/webm', data: base64Audio } };
+    const vocabulario = _montarVocabularioTranscricao();
+    const cfgPrincipal = {
+      ...TRANSCRICAO_CONFIG,
+      audioTranscriptionConfig: {
+        ...TRANSCRICAO_CONFIG.audioTranscriptionConfig,
+        customVocabulary: vocabulario,
+      },
+    };
+    try {
+      // Uma retentativa só: o médico está esperando com o paciente seguinte.
+      const { text } = await apiService.callGeminiAPI([audioPart], cfgPrincipal, { maxRetries: 1 });
+      const limpo = String(text || '').trim();
+      if (limpo) return limpo;
+      if (this.logger && typeof this.logger.warn === 'function') {
+        this.logger.warn('[Transcricao] Motor dedicado retornou vazio — tentando fallback multimodal');
+      }
+    } catch (err) {
+      if (this.logger && typeof this.logger.warn === 'function') {
+        this.logger.warn('[Transcricao] Motor dedicado falhou — tentando fallback multimodal:', err && err.message);
+      }
+    }
+    const { text: fbText } = await apiService.callGeminiAPI(
+      [{ text: TRANSCRICAO_PROMPT }, audioPart],
+      TRANSCRICAO_FALLBACK_CONFIG,
       { maxRetries: 1 }
     );
-    return String(text || '').trim();
+    return String(fbText || '').trim();
   }
 
   // --------------------------------------------------------------------------

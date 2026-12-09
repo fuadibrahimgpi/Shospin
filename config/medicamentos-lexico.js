@@ -402,10 +402,41 @@ function montarBaseDoPrompt() {
   return linhas.join('\n');
 }
 
+/**
+ * Termos prioritários (marcas e princípios simples) para o customVocabulary do
+ * motor de transcrição de áudio. Deduplica preservando a primeira ocorrência.
+ */
+function termosVocabularioAsr(limite = 70) {
+  const max = Number.isInteger(limite) && limite > 0 ? limite : 70;
+  const vistos = new Set();
+  const out = [];
+  const add = (termo) => {
+    const s = String(termo || '').trim();
+    if (!s || s.length < 3 || s === LUBRIFICANTE_PADRAO) return;
+    const chave = normalizarLexico(s);
+    if (!chave || vistos.has(chave)) return;
+    vistos.add(chave);
+    out.push(s);
+  };
+  for (const e of MEDICAMENTOS_LEXICO) {
+    for (const m of e.marcas || []) {
+      add(m);
+      if (out.length >= max) return out;
+    }
+    if (e.principio && e.principio !== LUBRIFICANTE_PADRAO) {
+      for (const parte of String(e.principio).split('+')) {
+        add(parte);
+        if (out.length >= max) return out;
+      }
+    }
+  }
+  return out;
+}
+
 const MedicamentosLexico = {
   MEDICAMENTOS_LEXICO, LUBRIFICANTE_PADRAO, PALAVRAS_DE_CLASSE, EXTRAS_DE_CLASSE, PROTOCOLOS,
   normalizarLexico, encontrarMedicamentos, nomeRegistrado, restaurarVariantesAsr,
-  entradaPorId, protocolo, fonteDeClasse, fonteDoRemedio, fonteDoPrincipio, radicaisDoPrincipio, contarMencoes, montarBaseDoPrompt,
+  entradaPorId, protocolo, fonteDeClasse, fonteDoRemedio, fonteDoPrincipio, radicaisDoPrincipio, contarMencoes, montarBaseDoPrompt, termosVocabularioAsr,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

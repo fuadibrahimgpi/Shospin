@@ -6405,9 +6405,10 @@ test('[SIGN-10] _describeSignMisread separa "papel ruim" de "célula errada"', (
   expect(d({ esf: '+1.00', cil: -2.5, eixo: 77 }, null)).toContain('não devolveu');
 });
 
-test('[THINK-1] OCR deixou de rodar com thinkingBudget 0', () => {
-  expect(examJsSource).toContain('const EXAM_CONFIG  = { maxOutputTokens: 8192, thinkingBudget: 2048 }');
-  expect(examJsSource).toContain('const FOCUS_CONFIG = { maxOutputTokens: 2048, thinkingBudget: 1024 }');
+test('[THINK-1] OCR usa thinkingLevel e mediaResolution de Gemini 4 (sem thinkingBudget)', () => {
+  expect(examJsSource).toContain("const EXAM_CONFIG  = { modelTask: 'ocr', maxOutputTokens: 8192, thinkingLevel: 'LOW', mediaResolution: 'MEDIA_RESOLUTION_HIGH' };");
+  expect(examJsSource).toContain("const FOCUS_CONFIG = { modelTask: 'ocr', maxOutputTokens: 4096, thinkingLevel: 'MEDIUM', mediaResolution: 'MEDIA_RESOLUTION_HIGH' };");
+  expect(/const\s+(?:EXAM|FOCUS)_CONFIG\b[^\n]*thinkingBudget/.test(examJsSource)).toBe(false);
 });
 
 test('[SIGN-8] falha da 2ª chamada NÃO pula a política de sinal (trys separados)', () => {
@@ -9763,8 +9764,18 @@ function _fakeStorageGemini({ local = {}, sync = {}, falhaSetLocal = false, setL
 test('[GEMINI-1] o nome do modelo aparece em UM arquivo só', () => {
   const comModelo = _fontesDeProducao().filter(f => /gemini-\d/.test(readSrcNormalized(...f.split('/'))));
   expect(comModelo).toEqual(['config/gemini.js']);
+  expect(ShospGeminiT.MODELO).toBe('gemini-4-hydrogen');
+  expect(ShospGeminiT.MODELOS).toEqual({
+    padrao: 'gemini-4-hydrogen',
+    ocr: 'gemini-4-hydrogen',
+    oct: 'gemini-4-neon',
+    entrevista: 'gemini-4-hydrogen',
+    transcricao: 'gemini-3.5-transcribe',
+  });
   expect(ShospGeminiT.endpoint('v1')).toBe(`https://generativelanguage.googleapis.com/v1/models/${ShospGeminiT.MODELO}:generateContent`);
   expect(ShospGeminiT.endpoint('v1beta').includes('/v1beta/models/' + ShospGeminiT.MODELO)).toBe(true);
+  expect(ShospGeminiT.endpoint('v1beta', 'oct')).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-4-neon:generateContent');
+  expect(ShospGeminiT.endpoint('v1beta', 'transcricao')).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-transcribe:generateContent');
 });
 
 test('[GEMINI-2] nenhuma fonte monta URL com a chave nem usa storage.sync fora de config/gemini.js', () => {
@@ -9850,6 +9861,61 @@ async function _geminiTests() {
     const g = _fakeStorageGemini({ falhaSync: true });
     expect(await ShospGeminiT.salvarChave(g.storage, 'AIza-nova')).toBe(true);
     expect(g.local[K]).toBe('AIza-nova');
+  });
+
+  await testAsync('[GEMINI-7] ApiService roteia modelo por tarefa, filtra thought e isola audioTranscriptionConfig', async () => {
+    const vm = require('vm');
+    const chamadas = [];
+    const fake = _fakeStorageGemini({ local: { [K]: 'AIza-chave-de-teste' } });
+    const ctx = vm.createContext({
+      console: { log() {}, warn() {}, error() {}, info() {} },
+      chrome: { storage: fake.storage },
+      setTimeout, clearTimeout, AbortController,
+      fetch: async (url, init) => {
+        chamadas.push({ url, init, body: JSON.parse(init.body) });
+        return {
+          ok: true,
+          json: async () => ({
+            candidates: [{
+              finishReason: 'STOP',
+              content: {
+                parts: [
+                  { thought: true, text: 'raciocinio interno' },
+                  { text: '{"e_oct":true}' },
+                ],
+              },
+            }],
+          }),
+        };
+      },
+    });
+    for (const arq of ['src/Logger.js', 'config/gemini.js', 'src/ApiService.js']) {
+      vm.runInContext(readSrcNormalized(...arq.split('/')), ctx, { filename: arq });
+    }
+    const respOct = await vm.runInContext(
+      "apiService.callGeminiAPI([{ text: 'laudo' }], { modelTask: 'oct', thinkingLevel: 'MEDIUM', mediaResolution: 'MEDIA_RESOLUTION_HIGH' })",
+      ctx
+    );
+    expect(respOct.text).toBe('{"e_oct":true}');
+    expect(chamadas[0].url).toBe(ShospGeminiT.endpoint('v1beta', 'oct'));
+    expect(chamadas[0].body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: 'MEDIUM' });
+    expect(chamadas[0].body.generationConfig.mediaResolution).toBe('MEDIA_RESOLUTION_HIGH');
+
+    const respStt = await vm.runInContext(
+      "apiService.callGeminiAPI([{ inlineData: { mimeType: 'audio/webm', data: 'QUJD' } }], { modelTask: 'transcricao', audioTranscriptionConfig: { languageCodes: ['pt-BR'], mode: 'VERBATIM', customVocabulary: ['OCT'] } })",
+      ctx
+    );
+    expect(respStt.text).toBe('{"e_oct":true}');
+    expect(chamadas[1].url).toBe(ShospGeminiT.endpoint('v1beta', 'transcricao'));
+    expect(chamadas[1].body.generationConfig.audioTranscriptionConfig).toEqual({
+      languageCodes: ['pt-BR'],
+      mode: 'VERBATIM',
+      customVocabulary: ['OCT'],
+    });
+    expect('thinkingConfig' in chamadas[1].body.generationConfig).toBe(false);
+    expect('temperature' in chamadas[1].body.generationConfig).toBe(false);
+    expect('topK' in chamadas[1].body.generationConfig).toBe(false);
+    expect('topP' in chamadas[1].body.generationConfig).toBe(false);
   });
 }
 
@@ -9970,22 +10036,53 @@ async function _recuperacaoAudioTests() {
     for (const nome of usados) expect(new RegExp(`\\b${nome}:`).test(facade)).toBe(true);
   });
 
-  await testAsync('[AUDIO-REC-2] a transcrição envia o áudio e as regras de não inventar', async () => {
+  await testAsync('[AUDIO-REC-2] a transcrição usa motor dedicado com vocabulário oftalmológico e fallback multimodal', async () => {
     const src = readSrcNormalized('src', 'gemini-interview-agent.js');
-    const ini = src.indexOf('const TRANSCRICAO_CONFIG');
+    const ini = src.indexOf('const TRANSCRICAO_TERMOS_OFTALMO');
     const fim = src.indexOf('// --------', ini);
     // Método de classe (sem a palavra `function`): _extractFn não serve.
     const m0 = src.indexOf('async transcribeAudio(');
     const metodo = src.slice(m0, src.indexOf('// --------', m0));
-    let enviado;
-    const api = { callGeminiAPI: async (parts, cfg, retry) => { enviado = { parts, cfg, retry }; return { text: '  boa tarde  ' }; } };
-    const agente = new Function('apiService',
-      src.slice(ini, fim) + '\nreturn { logger: { info() {} }, ' + metodo + ' };')(api);
+    const enviadas = [];
+    const apiOk = {
+      callGeminiAPI: async (parts, cfg, retry) => {
+        enviadas.push({ parts, cfg, retry });
+        return { text: '  boa tarde  ' };
+      },
+    };
+    const agente = new Function('apiService', 'MedicamentosLexico',
+      src.slice(ini, fim) + '\nreturn { logger: { info() {}, warn() {} }, ' + metodo + ' };')(apiOk, _LexMed);
     expect(await agente.transcribeAudio('QUJD', 'audio/webm')).toBe('boa tarde');
-    expect(enviado.parts[1].inlineData.data).toBe('QUJD');
-    expect(enviado.parts[1].inlineData.mimeType).toBe('audio/webm');
-    expect(enviado.parts[0].text).toContain('SOMENTE o que se ouve');
-    expect(enviado.retry.maxRetries).toBe(1);
+    expect(enviadas.length).toBe(1);
+    expect(enviadas[0].cfg.modelTask).toBe('transcricao');
+    expect(enviadas[0].cfg.audioTranscriptionConfig.languageCodes).toEqual(['pt-BR']);
+    expect(enviadas[0].cfg.audioTranscriptionConfig.mode).toBe('VERBATIM');
+    expect(enviadas[0].cfg.audioTranscriptionConfig.customVocabulary).toContain('OCT');
+    expect(enviadas[0].cfg.audioTranscriptionConfig.customVocabulary).toContain('Xalatan');
+    expect(enviadas[0].parts.length).toBe(1);
+    expect(enviadas[0].parts[0].inlineData.data).toBe('QUJD');
+    expect(enviadas[0].parts[0].inlineData.mimeType).toBe('audio/webm');
+    expect(enviadas[0].retry.maxRetries).toBe(1);
+
+    // Fallback: se o motor dedicado falhar (ou vier vazio), cai no modelo multimodal com TRANSCRICAO_PROMPT.
+    const enviadasFb = [];
+    let tentativa = 0;
+    const apiFb = {
+      callGeminiAPI: async (parts, cfg, retry) => {
+        tentativa++;
+        enviadasFb.push({ parts, cfg, retry });
+        if (tentativa === 1) throw new Error('429 quota');
+        return { text: '  recuperado fallback  ' };
+      },
+    };
+    const agenteFb = new Function('apiService', 'MedicamentosLexico',
+      src.slice(ini, fim) + '\nreturn { logger: { info() {}, warn() {} }, ' + metodo + ' };')(apiFb, _LexMed);
+    expect(await agenteFb.transcribeAudio('QUJD', 'audio/webm')).toBe('recuperado fallback');
+    expect(enviadasFb.length).toBe(2);
+    expect(enviadasFb[1].cfg.modelTask).toBe('entrevista');
+    expect(enviadasFb[1].cfg.thinkingLevel).toBe('LOW');
+    expect(enviadasFb[1].parts[0].text).toContain('SOMENTE o que se ouve');
+    expect(enviadasFb[1].parts[1].inlineData.data).toBe('QUJD');
   });
 
   const recuperar = (transcrever, blob = { size: 10, type: 'audio/webm;codecs=opus' }) => {

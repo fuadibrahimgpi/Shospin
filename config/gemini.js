@@ -9,7 +9,9 @@
  *   - a chave ficava em chrome.storage.sync, que o Chrome replica na conta Google.
  *
  * Agora:
- *   - MODELO é a única ocorrência do nome do modelo no código (teste [GEMINI-1]);
+ *   - MODELO e MODELOS são a única ocorrência dos nomes de modelo no código
+ *     (teste [GEMINI-1]), centralizando qual motor atende cada tarefa
+ *     (ocr, oct, entrevista, transcricao);
  *   - a chave vai no cabeçalho `x-goog-api-key`, que é a forma dos exemplos REST
  *     da documentação do Gemini (conferido em 2026-11-10);
  *   - a chave fica em chrome.storage.local (só neste navegador). A chave antiga
@@ -23,14 +25,28 @@
 'use strict';
 
 const ShospGemini = (() => {
-  const MODELO = 'gemini-2.5-flash';
+  const MODELO = 'gemini-4-hydrogen';
+  const MODELOS = Object.freeze({
+    padrao:      MODELO,
+    ocr:         'gemini-4-hydrogen',
+    oct:         'gemini-4-neon',
+    entrevista:  'gemini-4-hydrogen',
+    transcricao: 'gemini-3.5-transcribe',
+  });
   const BASE = 'https://generativelanguage.googleapis.com';
   const CABECALHO_CHAVE = 'x-goog-api-key';
   const CHAVE_STORAGE = 'geminiApiKey';
 
-  /** @param {'v1'|'v1beta'} versao */
-  function endpoint(versao) {
-    return `${BASE}/${versao || 'v1'}/models/${MODELO}:generateContent`;
+  /** Resolve o ID do modelo para uma tarefa ('ocr'|'oct'|'entrevista'|'transcricao'). */
+  function modeloPara(tarefa) {
+    if (!tarefa) return MODELO;
+    if (Object.prototype.hasOwnProperty.call(MODELOS, tarefa)) return MODELOS[tarefa];
+    return String(tarefa);
+  }
+
+  /** @param {'v1'|'v1beta'} versao @param {string} [tarefa] */
+  function endpoint(versao, tarefa) {
+    return `${BASE}/${versao || 'v1beta'}/models/${modeloPara(tarefa)}:generateContent`;
   }
 
   /** Cabeçalhos da requisição. A chave vai AQUI, nunca na URL. */
@@ -74,7 +90,7 @@ const ShospGemini = (() => {
     return true;
   }
 
-  return { MODELO, BASE, CABECALHO_CHAVE, CHAVE_STORAGE, endpoint, cabecalhos, lerChave, salvarChave };
+  return { MODELO, MODELOS, BASE, CABECALHO_CHAVE, CHAVE_STORAGE, modeloPara, endpoint, cabecalhos, lerChave, salvarChave };
 })();
 
 if (typeof module !== 'undefined' && module.exports) {

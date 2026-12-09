@@ -49,12 +49,12 @@ document.addEventListener('DOMContentLoaded', () => {
 
     try {
       // Mesmo modelo e mesma forma de enviar a chave que o painel usa.
-      const response = await fetch(ShospGemini.endpoint('v1'), {
+      const response = await fetch(ShospGemini.endpoint('v1beta'), {
         method: 'POST',
         headers: ShospGemini.cabecalhos(apiKey),
         body: JSON.stringify({
           contents: [{ parts: [{ text: 'Responda apenas: OK' }] }],
-          generationConfig: { maxOutputTokens: 10 }
+          generationConfig: { maxOutputTokens: 256, thinkingConfig: { thinkingLevel: 'LOW' } }
         })
       });
 

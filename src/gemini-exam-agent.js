@@ -283,15 +283,15 @@
 //   Se ticket invertido 180° detectado pelo modelo: 1 rotação + 1 nova call.
 // ============================================================================
 
-// Orçamento de raciocínio (v5.4.0). Os prompts de OCR exigem deliberação real:
-// localizar a linha "S.E.", subir uma linha, conferir S+C/2≈S.E. e validar o
-// passo de 0.25D. Com thinkingBudget:0 nada disso acontece — o modelo responde
-// no primeiro palpite. Em Gemini 2.5 os tokens de thinking contam no
-// maxOutputTokens, por isso o teto de saída subiu junto.
-const EXAM_CONFIG  = { maxOutputTokens: 8192, thinkingBudget: 2048 };
+// Orçamento de raciocínio e resolução visual para Gemini 4. Os prompts de OCR
+// exigem deliberação real: localizar "S.E.", subir uma linha, conferir S+C/2≈S.E.
+// e validar o passo de 0.25D. Em Gemini 4 o raciocínio usa thinkingLevel
+// ('LOW'|'MEDIUM'|'HIGH') e mediaResolution ('MEDIA_RESOLUTION_HIGH') para
+// preservar os sinais '+'/'-' e dígitos da impressão térmica.
+const EXAM_CONFIG  = { modelTask: 'ocr', maxOutputTokens: 8192, thinkingLevel: 'LOW', mediaResolution: 'MEDIA_RESOLUTION_HIGH' };
 // Leituras hiperfocadas (sinal/cilindro/eixo): resposta minúscula, mas é onde a
-// atenção ao caractere mais importa — vale orçamento de raciocínio próprio.
-const FOCUS_CONFIG = { maxOutputTokens: 2048, thinkingBudget: 1024 };
+// atenção ao caractere mais importa — vale nível médio de raciocínio + alta resolução.
+const FOCUS_CONFIG = { modelTask: 'ocr', maxOutputTokens: 4096, thinkingLevel: 'MEDIUM', mediaResolution: 'MEDIA_RESOLUTION_HIGH' };
 
 // ============================================================================
 // TOLERÂNCIAS DE COMPARAÇÃO (v5.5.0)

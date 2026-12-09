@@ -215,11 +215,21 @@ Responda SOMENTE com um objeto JSON, sem texto antes ou depois:
     const { apiService, parseJSON } = deps || {};
     if (!apiService || typeof parseJSON !== 'function') throw new Error('GeminiOctAgent: dependências ausentes');
     const partes = montarPartes(arquivos);
-    // Sem thinkingBudget: ler mapa de setores colorido precisa do raciocínio.
-    // O teto de saída inclui o thinking do 2.5 Flash — por isso acima do padrão.
+    // Usa o modelo dedicado de OCT (Gemini 4 Neon) com raciocínio MEDIUM e
+    // resolução visual alta para imagens (ou média para PDFs nativos).
     // maxRetries 1: um PDF de várias páginas pode estourar os 90s; 4 tentativas
     // seriam 6 minutos de painel parado.
-    const resp = await apiService.callGeminiAPI(partes, { maxOutputTokens: 24576 }, { maxRetries: 1 });
+    const temImagem = (Array.isArray(arquivos) ? arquivos : []).some(a => /^image\//.test((a && a.mimeType) || ''));
+    const resp = await apiService.callGeminiAPI(
+      partes,
+      {
+        modelTask: 'oct',
+        maxOutputTokens: 24576,
+        thinkingLevel: 'MEDIUM',
+        mediaResolution: temImagem ? 'MEDIA_RESOLUTION_HIGH' : 'MEDIA_RESOLUTION_MEDIUM',
+      },
+      { maxRetries: 1 }
+    );
     const resultado = interpretarResposta(parseJSON(resp.text || '', 'laudo-oct'));
     return { ...resultado, decisao: decidirInjecao(resultado) };
   }

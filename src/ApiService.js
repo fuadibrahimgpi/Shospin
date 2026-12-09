@@ -5,9 +5,6 @@
  * deste arquivo. A chave vai no cabeçalho da requisição, nunca na URL.
  */
 
-const GEMINI_API_ENDPOINT      = ShospGemini.endpoint('v1');
-const GEMINI_API_ENDPOINT_BETA = ShospGemini.endpoint('v1beta');
-
 const DEFAULT_GEMINI_CONFIG = {
   temperature: 0,
   topK: 1,
@@ -237,17 +234,51 @@ class ApiService {
 
     const fullRetryConfig = { ...DEFAULT_RETRY_CONFIG, ...retryConfig };
 
-    // thinkingBudget: 0 desativa o thinking do Gemini 2.5 Flash (via v1beta).
-    // Usado no PASS 2 para evitar que reasoning extenso consuma os tokens de saída.
-    const { thinkingBudget, ...restConfig } = config;
-    const generationConfig = { ...DEFAULT_GEMINI_CONFIG, ...restConfig };
-    if (thinkingBudget !== undefined) {
-      generationConfig.thinkingConfig = { thinkingBudget };
+    // Motores Gemini 4 / 3.5 usam thinkingLevel ('LOW'|'MEDIUM'|'HIGH'),
+    // mediaResolution e audioTranscriptionConfig via v1beta.
+    const {
+      modelTask,
+      thinkingLevel,
+      thinkingBudget,
+      mediaResolution,
+      audioTranscriptionConfig,
+      ...restConfig
+    } = config;
+
+    const ehTranscricaoDedicada = audioTranscriptionConfig !== undefined || modelTask === 'transcricao';
+    let generationConfig;
+    if (ehTranscricaoDedicada) {
+      // Modelo dedicado de transcrição STT rejeita thinkingConfig e não precisa de parâmetros de amostragem.
+      generationConfig = { ...restConfig };
+      if (audioTranscriptionConfig !== undefined) {
+        generationConfig.audioTranscriptionConfig = audioTranscriptionConfig;
+      }
+    } else {
+      generationConfig = { ...DEFAULT_GEMINI_CONFIG, ...restConfig };
+      if (thinkingLevel !== undefined) {
+        generationConfig.thinkingConfig = { thinkingLevel };
+      } else if (thinkingBudget !== undefined) {
+        generationConfig.thinkingConfig = { thinkingBudget };
+      }
+      if (mediaResolution !== undefined) {
+        generationConfig.mediaResolution = mediaResolution;
+      }
     }
 
-    const useBetaEndpoint = thinkingBudget !== undefined || Boolean(generationConfig.responseMimeType);
+    const modeloAtual = typeof ShospGemini.modeloPara === 'function'
+      ? ShospGemini.modeloPara(modelTask)
+      : ShospGemini.MODELO;
+    const useBetaEndpoint = Boolean(
+      modelTask ||
+      thinkingLevel !== undefined ||
+      thinkingBudget !== undefined ||
+      mediaResolution !== undefined ||
+      audioTranscriptionConfig !== undefined ||
+      generationConfig.responseMimeType ||
+      /^[a-z]+-[34]\b/i.test(String(modeloAtual || ''))
+    );
     // Só o endereço: a chave vai no cabeçalho (ver _executeRequest).
-    const endpoint = useBetaEndpoint ? GEMINI_API_ENDPOINT_BETA : GEMINI_API_ENDPOINT;
+    const endpoint = ShospGemini.endpoint(useBetaEndpoint ? 'v1beta' : 'v1', modelTask);
 
     let lastError = null;
 
@@ -318,7 +349,11 @@ class ApiService {
 
       const candidate = data.candidates[0];
       const finishReason = candidate.finishReason || 'UNKNOWN';
-      const text = candidate.content?.parts?.[0]?.text || '';
+      const partsResp = candidate.content?.parts || [];
+      const text = partsResp
+        .filter(p => p && !p.thought && typeof p.text === 'string')
+        .map(p => p.text)
+        .join('');
 
       if (finishReason === 'MAX_TOKENS') {
         this.logger.warn('Resposta truncada por MAX_TOKENS');

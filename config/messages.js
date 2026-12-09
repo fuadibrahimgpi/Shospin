@@ -22,7 +22,7 @@
  *   falha:   { success: false, error?: 'texto para o médico/log', ...diagnóstico }
  *
  * Exceções documentadas (formas próprias, mantidas de propósito):
- *   - checkPage responde { isShospPage, prontuarioOpen } — é sondagem, não operação.
+ *   - checkPage responde { isShospPage, prontuarioOpen, prontuarioVisible } — é sondagem, não operação.
  *   - injectAll com requestId repetido responde { status: 'duplicate_ignored', requestId }.
  *
  * ── TRANSPORTE painel → aba (sendToTab, scripts/sidepanel-injection.js) ─────
@@ -36,7 +36,7 @@ const MENSAGENS = {
   // Painel → aba do SHOSP. Envia: scripts/sidepanel-*.js (via sendToTab).
   // Trata: window.__shospMessageListener em src/content.js.
   painelParaAba: {
-    checkPage:                 'sonda a aba → { isShospPage, prontuarioOpen }',
+    checkPage:                 'sonda a aba → { isShospPage, prontuarioOpen, prontuarioVisible }',
     injectAll:                 'injeta a consulta inteira → { success, warnings?, readback? }',
     injectExamesNormais:       'biomicroscopia/fundoscopia padrão durante a gravação → { success }',
     injectReceitaOlhoIrritado: 'receita padrão de olho irritado → { success }',

@@ -418,17 +418,57 @@ function parseClinicalInt(val) {
 //
 // Retorna a aba escolhida ou null. Lança Error('...context invalidated') quando
 // a extensão foi recarregada (exige F5 na aba do SHOSP).
+/**
+ * Desempate determinístico entre 2+ abas SHOSP com prontuário no DOM.
+ * Pura (só argumentos) para ser exercitada via _extractFn nos testes.
+ * @param {Array<{ tab: object, visible?: boolean }>} candidatas
+ * @param {number|null} lastNormalWindowId janela normal focada por último
+ */
+function _pickProntuarioTab(candidatas, lastNormalWindowId) {
+  if (!Array.isArray(candidatas) || !candidatas.length) return null;
+  if (candidatas.length === 1) return candidatas[0].tab;
+
+  // 1) Prefere prontuário VISÍVEL na tela — elimina abas SPA que voltaram para
+  //    a agenda mantendo a ficha anterior oculta (display:none) no DOM.
+  const visiveis = candidatas.filter(c => c.visible === true);
+  const pool = visiveis.length ? visiveis : candidatas;
+  if (pool.length === 1) return pool[0].tab;
+
+  const byRecent = (a, b) => ((b.tab && b.tab.lastAccessed) || 0) - ((a.tab && a.tab.lastAccessed) || 0);
+
+  // 2) Aba ativa na última janela normal focada (o painel abre como popup,
+  //    então com 2 janelas Chrome ambas têm t.active === true).
+  if (lastNormalWindowId != null) {
+    const activeInWin = pool.filter(c => c.tab && c.tab.windowId === lastNormalWindowId && c.tab.active);
+    if (activeInWin.length) return activeInWin.slice().sort(byRecent)[0].tab;
+  }
+
+  // 3) Entre abas ativas em janelas distintas, ganha a mais recentemente acessada.
+  const actives = pool.filter(c => c.tab && c.tab.active);
+  if (actives.length) return actives.slice().sort(byRecent)[0].tab;
+
+  // 4) Aba em segundo plano na última janela normal focada (mais recente).
+  if (lastNormalWindowId != null) {
+    const inWin = pool.filter(c => c.tab && c.tab.windowId === lastNormalWindowId);
+    if (inWin.length) return inWin.slice().sort(byRecent)[0].tab;
+  }
+
+  // 5) Fallback geral: mais recentemente acessada.
+  return pool.slice().sort(byRecent)[0].tab;
+}
+
 async function selectShospTab(tabs, { retries = 0, reinject = false } = {}) {
   if (!tabs || !tabs.length) return null;
 
   // Sonda todas as candidatas: retorna a aba com prontuário aberto e a 1ª responsiva.
   // CRÍTICO: se houver 2+ prontuários abertos (paciente A e B), NÃO escolher por
   // ordem de índice — isso pode lançar os dados na ficha errada (contaminação
-  // cruzada, a mesma falha que os guards URL_CHANGED temem). Preferir a aba EM
-  // FOCO (.active) e, como desempate, a última acessada (.lastAccessed).
+  // cruzada, a mesma falha que os guards URL_CHANGED temem). Priorizar prontuário
+  // visível, a aba ativa na última janela normal focada e maior .lastAccessed.
   const probeAll = async () => {
     let responsiveTab = null;
-    const prontuarioTabs = [];
+    const prontuarioCandidatas = [];
+    const resumoCandidatas = [];
     // Sondas em paralelo (cada aba é independente); a escolha abaixo percorre os
     // resultados na ORDEM ORIGINAL das abas, então o desempate não muda.
     const resps = await Promise.all(
@@ -440,16 +480,36 @@ async function selectShospTab(tabs, { retries = 0, reinject = false } = {}) {
       const resp = resps[i];
       if (resp?.isShospPage) {
         if (!responsiveTab) responsiveTab = t;
-        if (resp.prontuarioOpen) prontuarioTabs.push(t);
+        resumoCandidatas.push({
+          tab: t.id,
+          win: t.windowId,
+          active: !!t.active,
+          open: !!resp.prontuarioOpen,
+          vis: resp.prontuarioVisible,
+          last: t.lastAccessed || 0
+        });
+        if (resp.prontuarioOpen) {
+          prontuarioCandidatas.push({ tab: t, visible: resp.prontuarioVisible });
+        }
       }
     }
     let prontuarioTab = null;
-    if (prontuarioTabs.length === 1) {
-      prontuarioTab = prontuarioTabs[0];
-    } else if (prontuarioTabs.length > 1) {
-      prontuarioTab = prontuarioTabs.find(t => t.active)
-        || prontuarioTabs.slice().sort((a, b) => (b.lastAccessed || 0) - (a.lastAccessed || 0))[0];
-      console.warn(`[selectShospTab] ${prontuarioTabs.length} prontuários abertos — escolhida aba ${prontuarioTab.id} (em foco/última acessada). Confirme o paciente!`);
+    if (prontuarioCandidatas.length === 1) {
+      prontuarioTab = prontuarioCandidatas[0].tab;
+    } else if (prontuarioCandidatas.length > 1) {
+      let lastNormalWindowId = null;
+      try {
+        if (typeof chrome !== 'undefined' && chrome.windows && typeof chrome.windows.getLastFocused === 'function') {
+          const lastWin = await chrome.windows.getLastFocused({ windowTypes: ['normal'] });
+          if (lastWin && typeof lastWin.id === 'number') lastNormalWindowId = lastWin.id;
+        }
+      } catch (_e) { /* segue sem filtro de janela */ }
+      prontuarioTab = _pickProntuarioTab(prontuarioCandidatas, lastNormalWindowId);
+      const visCount = prontuarioCandidatas.filter(c => c.visible === true).length;
+      console.warn(
+        `[selectShospTab] ${prontuarioCandidatas.length} prontuários abertos (${visCount} visível/eis) — escolhida aba ${prontuarioTab.id} (win=${prontuarioTab.windowId}, lastNormalWin=${lastNormalWindowId}). Confirme o paciente!`,
+        'Candidatas:', JSON.stringify(resumoCandidatas)
+      );
     }
     return { prontuarioTab, responsiveTab };
   };

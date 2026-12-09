@@ -1780,6 +1780,39 @@ function _isProntuarioOpen(doc) {
   return markers.some(sel => doc.querySelector(sel) !== null);
 }
 
+// prontuarioVisible: distingue uma ficha realmente VISÍVEL na tela de uma ficha
+// que ficou oculta no DOM (display:none) depois que a aba SPA voltou para a agenda.
+// Sem isso, a aba antiga da agenda empata com a ficha aberta e recebe a injeção
+// (inclusive passando no readback de textarea oculto enquanto o CID acusa seção oculta).
+// Recebe `doc` por injeção para ser exercitada nos testes (via _extractFn).
+function _isProntuarioVisible(doc) {
+  if (!doc || typeof doc.querySelectorAll !== 'function') return false;
+  const directMarkers = [
+    '[id*="divTextoProntuarioServico"]',
+    'input[id*="prontuario_resp"]',
+    '#nomeCid'
+  ];
+  for (const sel of directMarkers) {
+    const els = doc.querySelectorAll(sel);
+    for (let i = 0; i < els.length; i++) {
+      if (els[i] && els[i].offsetParent !== null) return true;
+    }
+  }
+  const hasProntuarioDom = typeof doc.querySelector === 'function' && (
+    doc.querySelector('[id*="prontuario_resp"]') !== null ||
+    doc.querySelector('[id*="divTextoProntuarioServico"]') !== null ||
+    doc.querySelector('#formCadProntuario') !== null ||
+    doc.querySelector('#nomeCid') !== null
+  );
+  if (hasProntuarioDom) {
+    const tabs = doc.querySelectorAll('[id*="tdCadastro"]');
+    for (let i = 0; i < tabs.length; i++) {
+      if (tabs[i] && tabs[i].offsetParent !== null) return true;
+    }
+  }
+  return false;
+}
+
 // Candidatos a "aba C.I.D." do menu lateral da ficha, em ordem de preferência.
 //
 // A busca de CID do SHOSP só roda com a seção VISÍVEL (medido em 2026-07-30), e
@@ -1830,8 +1863,9 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
       // abas SHOSP a seleção escolhe cega tabs[0]; e mesmo com 1 aba, o flag falso
       // custa retries+reinjeção. Ver _isProntuarioOpen para os marcadores.
       const prontuarioOpen = _isProntuarioOpen(document);
-      contentLogger.info(`checkPage recebido — content script ativo (prontuarioOpen=${prontuarioOpen}):`, window.location.href.slice(0, 60));
-      sendResponse({ isShospPage: true, prontuarioOpen });
+      const prontuarioVisible = prontuarioOpen && _isProntuarioVisible(document);
+      contentLogger.info(`checkPage recebido — content script ativo (prontuarioOpen=${prontuarioOpen}, prontuarioVisible=${prontuarioVisible}):`, window.location.href.slice(0, 60));
+      sendResponse({ isShospPage: true, prontuarioOpen, prontuarioVisible });
       return false;
     }
 

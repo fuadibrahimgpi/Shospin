@@ -4792,6 +4792,106 @@ test('[PRONT-3] checkPage usa _isProntuarioOpen(document) e o seletor estrito an
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
+// 2026-12-09 — prontuarioVisible + desempate multi-janela (content.js + sidepanel-injection.js).
+// Com 2 abas SHOSP abertas, uma ficha oculta no DOM (SPA voltou p/ agenda) ou
+// outra janela Chrome roubava a injeção (tab 707349846).
+// ──────────────────────────────────────────────────────────────────────────────
+
+const _isProntuarioVisible = new Function(
+  _extractFn(contentJsSource, '_isProntuarioVisible') + '\nreturn _isProntuarioVisible;'
+)();
+
+const _fakeVisDoc = (map) => ({
+  querySelectorAll: (sel) => map[sel] || [],
+  querySelector: (sel) => ((map[sel] && map[sel].length > 0) ? map[sel][0] : null),
+});
+
+test('[PRONT-VIS-1] _isProntuarioVisible retorna true quando marcador direto ou tdCadastro com DOM de ficha está visível', () => {
+  expect(_isProntuarioVisible(_fakeVisDoc({ '[id*="divTextoProntuarioServico"]': [{ offsetParent: {} }] }))).toBe(true);
+  expect(_isProntuarioVisible(_fakeVisDoc({ 'input[id*="prontuario_resp"]': [{ offsetParent: {} }] }))).toBe(true);
+  expect(_isProntuarioVisible(_fakeVisDoc({ '#nomeCid': [{ offsetParent: {} }] }))).toBe(true);
+  expect(_isProntuarioVisible(_fakeVisDoc({
+    '[id*="prontuario_resp"]': [{ offsetParent: null }],
+    '[id*="tdCadastro"]': [{ offsetParent: {} }],
+  }))).toBe(true);
+});
+
+test('[PRONT-VIS-2] _isProntuarioVisible retorna false quando ficha está oculta no DOM ou é agenda só com tdCadastro', () => {
+  expect(_isProntuarioVisible(_fakeVisDoc({
+    '[id*="divTextoProntuarioServico"]': [{ offsetParent: null }],
+    'input[id*="prontuario_resp"]': [{ offsetParent: null }],
+    '#nomeCid': [{ offsetParent: null }],
+    '[id*="tdCadastro"]': [{ offsetParent: null }],
+  }))).toBe(false);
+  expect(_isProntuarioVisible(_fakeVisDoc({
+    '[id*="tdCadastro"]': [{ offsetParent: {} }],
+  }))).toBe(false);
+  expect(_isProntuarioVisible(null)).toBe(false);
+});
+
+test('[PRONT-VIS-3] checkPage retorna prontuarioVisible', () => {
+  expect(contentJsSource.includes('prontuarioVisible = prontuarioOpen && _isProntuarioVisible(document)')).toBe(true);
+  expect(contentJsSource.includes('sendResponse({ isShospPage: true, prontuarioOpen, prontuarioVisible })')).toBe(true);
+});
+
+const _pickProntuarioTab = new Function(
+  _extractFn(injectionJsSource, '_pickProntuarioTab') + '\nreturn _pickProntuarioTab;'
+)();
+
+test('[TAB-PICK-1] caso do log: ficha visível vence ficha oculta mesmo ambas com active=true', () => {
+  const oculta = { id: 707349846, windowId: 10, active: true, lastAccessed: 2000 };
+  const visivel = { id: 707349999, windowId: 20, active: true, lastAccessed: 1000 };
+  expect(_pickProntuarioTab([
+    { tab: oculta, visible: false },
+    { tab: visivel, visible: true },
+  ], 10)).toBe(visivel);
+});
+
+test('[TAB-PICK-2] 2 janelas Chrome com fichas visíveis: vence a aba ativa da lastNormalWindowId', () => {
+  const winAntiga = { id: 1, windowId: 10, active: true, lastAccessed: 5000 };
+  const winFocada = { id: 2, windowId: 20, active: true, lastAccessed: 4000 };
+  expect(_pickProntuarioTab([
+    { tab: winAntiga, visible: true },
+    { tab: winFocada, visible: true },
+  ], 20)).toBe(winFocada);
+});
+
+test('[TAB-PICK-3] sem lastNormalWindowId: duas fichas ativas e visíveis desempatam por lastAccessed maior', () => {
+  const antiga = { id: 1, windowId: 10, active: true, lastAccessed: 1000 };
+  const recente = { id: 2, windowId: 20, active: true, lastAccessed: 3000 };
+  expect(_pickProntuarioTab([
+    { tab: antiga, visible: true },
+    { tab: recente, visible: true },
+  ], null)).toBe(recente);
+});
+
+test('[TAB-PICK-4] retrocompatibilidade sem prontuarioVisible (undefined): desempata por janela focada / active / lastAccessed', () => {
+  const win10 = { id: 1, windowId: 10, active: true, lastAccessed: 5000 };
+  const win20 = { id: 2, windowId: 20, active: true, lastAccessed: 2000 };
+  expect(_pickProntuarioTab([
+    { tab: win10, visible: undefined },
+    { tab: win20, visible: undefined },
+  ], 20)).toBe(win20);
+  expect(_pickProntuarioTab([
+    { tab: { id: 1, windowId: 10, active: true, lastAccessed: 1000 }, visible: undefined },
+    { tab: { id: 2, windowId: 20, active: true, lastAccessed: 2000 }, visible: undefined },
+  ], null).id).toBe(2);
+});
+
+test('[TAB-PICK-5] sem aba ativa: prefere aba em lastNormalWindowId e depois maior lastAccessed', () => {
+  const outraWin = { id: 1, windowId: 10, active: false, lastAccessed: 9000 };
+  const naWin = { id: 2, windowId: 20, active: false, lastAccessed: 1000 };
+  expect(_pickProntuarioTab([
+    { tab: outraWin, visible: true },
+    { tab: naWin, visible: true },
+  ], 20)).toBe(naWin);
+  expect(_pickProntuarioTab([
+    { tab: { id: 1, windowId: 10, active: false, lastAccessed: 1000 }, visible: true },
+    { tab: { id: 2, windowId: 30, active: false, lastAccessed: 5000 }, visible: true },
+  ], 20).id).toBe(2);
+});
+
+// ──────────────────────────────────────────────────────────────────────────────
 // 2026-07-23 — Desempate de EIXO por 3ª chamada (src/gemini-exam-agent.js).
 // Eixo divergente era 'soft' e a math-consistency (S+C/2≈SE) não envolve o eixo,
 // então soft+math-ok jamais bloqueava → eixo NÃO-conferido injetado (3/4 capturas,

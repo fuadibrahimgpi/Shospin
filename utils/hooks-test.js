@@ -35,7 +35,8 @@ const runnerSrc       = readSrc('scripts/sidepanel-hook-runner.js');
 // ──────────────────────────────────────────────────────────────────────────────
 
 const MOCK_SRC = `
-var _injectCounts = { exames: 0, blefarite: 0, olhoIrritado: 0, stop: 0 };
+var _injectCounts = { exames: 0, blefarite: 0, olhoIrritado: 0, receitaOculos: 0, stop: 0 };
+var _lastReceitaOculosText = null;
 
 // sessionStartTime vive em sidepanel-audio.js (não carregado nos testes).
 // Default: sessão "antiga" (10 min), para que hooks com minSessionMs fiquem
@@ -45,6 +46,7 @@ var sessionStartTime = Date.now() - 600000;
 function injectExamesNormaisDirect()     { _injectCounts.exames++; }
 function injectBlefariteDirect()          { _injectCounts.blefarite++; }
 function injectReceitaOlhoIrritadoDirect(){ _injectCounts.olhoIrritado++; }
+function injectReceitaOculosDirect(text)  { _injectCounts.receitaOculos++; _lastReceitaOculosText = text; }
 function stopRecording() { _injectCounts.stop++; isRecording = false; }
 
 `;
@@ -147,7 +149,8 @@ const results = [];
 function resetState() {
   ctx._BRIDGE.resetFlags();
   ctx._BRIDGE.stopCommandTimeout = null;
-  ctx._injectCounts = { exames: 0, blefarite: 0, olhoIrritado: 0, stop: 0 };
+  ctx._injectCounts = { exames: 0, blefarite: 0, olhoIrritado: 0, receitaOculos: 0, stop: 0 };
+  ctx._lastReceitaOculosText = null;
   _timeoutCallbackQueue = [];
   // Sincronizar setTimeout no ctx (pode ter sido sobrescrito)
   ctx.setTimeout   = (fn, _d) => { const id = Symbol('t'); _timeoutCallbackQueue.push({ id, fn }); return id; };
@@ -2047,6 +2050,96 @@ test('[EXNORM-COND-2] condicional seguida de resultado declarado → injeta', ()
 test('[EXNORM-COND-3] "será que o fundo de olho está normal" NÃO injeta', () => {
   speakSemCaptura('sera que o fundo de olho esta normal');
   expect(ctx._BRIDGE.HOOK_STATE.examesNormaisInjetados).toBe(false);
+});
+
+// ──────────────────────────────────────────────────────────────────────────────
+// RECEITA DE ÓCULOS POR VOZ (frases cativas durante a gravação)
+// ──────────────────────────────────────────────────────────────────────────────
+
+test('[REC-VOZ-1] "vou fazer só a receita dos óculos" dispara cópia sem parar gravação', () => {
+  speakSemCaptura('vou fazer so a receita dos oculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+  expect(ctx._BRIDGE.HOOK_STATE.receitaOculosInjetada).toBe(true);
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+  expect(ctx._BRIDGE.isRecording).toBe(true);
+});
+
+test('[REC-VOZ-2] variantes cativas de receita de óculos disparam', () => {
+  const frases = [
+    'vou fazer sua receita dos óculos',
+    'deixa eu fazer sua receita de óculos',
+    'deixa eu fazer a receita dos óculos',
+    'vou fazer aqui a receita do óculos',
+    'deixe eu fazer a sua receita de óculos',
+  ];
+  for (const f of frases) {
+    resetState();
+    speakSemCaptura(f);
+    expect(ctx._injectCounts.receitaOculos).toBe(1);
+    expect(ctx._BRIDGE.HOOK_STATE.receitaOculosInjetada).toBe(true);
+  }
+});
+
+test('[REC-VOZ-3] não dispara duas vezes na mesma sessão (guard receitaOculosInjetada)', () => {
+  speakSemCaptura('vou fazer sua receita dos óculos');
+  speakSemCaptura('deixa eu fazer sua receita dos óculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+});
+
+test('[REC-VOZ-4] não dispara se dilatacaoDetectada já está ativa', () => {
+  ctx._BRIDGE.HOOK_STATE.dilatacaoDetectada = true;
+  speakSemCaptura('vou fazer sua receita dos óculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
+  expect(ctx._BRIDGE.HOOK_STATE.receitaOculosInjetada).toBe(false);
+});
+
+test('[REC-VOZ-5] negação antes da frase cativa é bloqueada', () => {
+  speakSemCaptura('não vou fazer sua receita de óculos hoje');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
+  resetState();
+  speakSemCaptura('eu não vou fazer a receita dos óculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
+});
+
+test('[REC-VOZ-6] frase condicional é bloqueada', () => {
+  speakSemCaptura('vamos ver se vou fazer a receita dos óculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
+  resetState();
+  speakSemCaptura('será que vou fazer sua receita de óculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
+});
+
+test('[REC-VOZ-7] conversa comum sobre óculos ou receita não dispara', () => {
+  const comuns = [
+    'trouxe a receita dos óculos antigos',
+    'pode fazer os óculos',
+    'vou fazer seus óculos',
+    'vou fazer a receita do colírio',
+  ];
+  for (const f of comuns) {
+    resetState();
+    speakSemCaptura(f);
+    expect(ctx._injectCounts.receitaOculos).toBe(0);
+  }
+});
+
+test('[REC-VOZ-8] injeção independente: não bloqueia nem é bloqueada por exames normais ou blefarite', () => {
+  speakSemCaptura('seus exames estao todos normais');
+  expect(ctx._injectCounts.exames).toBe(1);
+  speakSemCaptura('seus exames estao todos normais vou fazer sua receita dos oculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+
+  resetState();
+  speakSemCaptura('vou fazer sua receita dos oculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+  speakSemCaptura('vou fazer sua receita dos oculos exame com blefarite');
+  expect(ctx._injectCounts.blefarite).toBe(1);
+});
+
+test('[REC-VOZ-9] injectReceitaOculosDirect recebe o texto acumulado da fala', () => {
+  speakSemCaptura('vai ser um oculos multifocal vou fazer sua receita dos oculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+  expect(ctx._lastReceitaOculosText).toBe('vai ser um oculos multifocal vou fazer sua receita dos oculos');
 });
 
 // 2026-09-29 — nervo óptico/H400 fabricado a partir de exemplo do prompt

@@ -11000,6 +11000,98 @@ async function _receitaFinalizacaoTests() {
     expect(det.getFieldId('receitaOculos.adicao')).toBe('adicaoOculos');
     expect(det.getFieldId('receitaOculos.observacao')).toBe('observacaoOculos');
   });
+
+  test('[REC-FINAL-10] tipoLenteNaFala infere multifocal/bifocal da transcrição respeitando negações e catarata progressiva', () => {
+    const triggersSrc = readSrcNormalized('config', 'clinical-triggers.js');
+    const { tipoLenteNaFala } = new Function(
+      _extractFn(triggersSrc, 'normalizeText') + '\n' +
+      _extractFn(constantsSrc, 'tipoLenteNaFala') + '\n' +
+      'return { tipoLenteNaFala };'
+    )();
+
+    expect(tipoLenteNaFala('vou prescrever um oculos multifocal')).toBe('multifocal');
+    expect(tipoLenteNaFala('pode fazer um muito focal para o senhor')).toBe('multifocal');
+    expect(tipoLenteNaFala('o monte focal vai ajudar de longe e perto')).toBe('multifocal');
+    expect(tipoLenteNaFala('vamos colocar uma lente progressiva')).toBe('multifocal');
+    expect(tipoLenteNaFala('prefere lentes bifocais')).toBe('bifocal');
+    expect(tipoLenteNaFala('tem catarata progressiva inicial')).toBe(null);
+    expect(tipoLenteNaFala('nao vai ser multifocal vamos fazer so para longe')).toBe(null);
+    expect(tipoLenteNaFala('sem multifocal desta vez')).toBe(null);
+    expect(tipoLenteNaFala('pode ser multifocal ou bifocal')).toBe(null);
+    expect(tipoLenteNaFala('')).toBe(null);
+  });
+
+  await testAsync('[REC-FINAL-11] injectReceitaOculosDirect envia injectReceitaOculos com tipoLente e trata respostas e erros de transporte', async () => {
+    const triggersSrc = readSrcNormalized('config', 'clinical-triggers.js');
+
+    async function rodarDirect({ fala, sendResp, tab = { id: 10 } }) {
+      const enviados = [];
+      const sb = {
+        statusText: { textContent: '', style: {} },
+        isRecording: true,
+        recognizedText: fala || '',
+        _getShospTab: async () => tab,
+        sendToTab: async (tabId, msg) => {
+          enviados.push({ tabId, msg });
+          return sendResp;
+        },
+        setTimeout: () => 0,
+      };
+      vmMod.createContext(sb);
+      vmMod.runInContext(
+        _extractFn(triggersSrc, 'normalizeText') + '\n' +
+        _extractFn(constantsSrc, 'tipoLenteNaFala') + '\n' +
+        'async ' + _extractFn(injSrc, 'injectReceitaOculosDirect'),
+        sb
+      );
+      const ok = await sb.injectReceitaOculosDirect(fala);
+      return { ok, enviados, status: sb.statusText.textContent };
+    }
+
+    const r1 = await rodarDirect({
+      fala: 'vai ser multifocal vou fazer sua receita dos oculos',
+      sendResp: { success: true, reason: 'copied' },
+    });
+    expect(r1.ok).toBe(true);
+    expect(r1.enviados[0].tabId).toBe(10);
+    expect(r1.enviados[0].msg).toEqual({ action: 'injectReceitaOculos', data: { tipoLente: 'multifocal' } });
+    expect(r1.status).toContain('receita de óculos copiada');
+
+    const r2 = await rodarDirect({
+      fala: 'vou fazer a receita dos oculos',
+      sendResp: { success: true, reason: 'copied_partial' },
+    });
+    expect(r2.ok).toBe(true);
+    expect(r2.status).toContain('receita de óculos completada');
+
+    const r3 = await rodarDirect({
+      fala: 'vou fazer a receita dos oculos',
+      sendResp: { success: false, reason: 'refracao_vazia' },
+    });
+    expect(r3.ok).toBe(false);
+    expect(r3.status).toContain('Refração Dinâmica vazia');
+
+    const r4 = await rodarDirect({
+      fala: 'vou fazer a receita dos oculos',
+      sendResp: { success: false, reason: 'receita_ja_preenchida' },
+    });
+    expect(r4.ok).toBe(false);
+    expect(r4.status).toContain('já preenchida');
+
+    const r5 = await rodarDirect({
+      fala: 'vou fazer a receita dos oculos',
+      sendResp: null,
+    });
+    expect(r5.ok).toBe(false);
+    expect(r5.status).toContain('não respondeu');
+
+    const r6 = await rodarDirect({
+      fala: 'vou fazer a receita dos oculos',
+      sendResp: 'CONTEXT_INVALIDATED',
+    });
+    expect(r6.ok).toBe(false);
+    expect(r6.status).toContain('F5');
+  });
 }
 
 (async () => {

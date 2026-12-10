@@ -151,6 +151,7 @@ const SESSION_FLAG_DEFAULTS = Object.freeze({
   examesNormaisInjetados: false,
   blefariteInjetada: false,
   receitaOlhoIrritadoInjetada: false,
+  receitaOculosInjetada: false,
   catarataDetectada: false,
   catarataGrau: null,
   lioDetectada: false,
@@ -346,6 +347,39 @@ function tipoLentePrescritaNaConduta(conduta) {
     if (/\bmultifoca(?:l|is)\b|\bprogressiv[ao]s?\b/.test(norm)) return 'multifocal';
     if (/\bbifoca(?:l|is)\b/.test(norm)) return 'bifocal';
   }
+  return null;
+}
+
+/**
+ * Infere tipo especial de lente ('multifocal', 'bifocal' ou null) a partir da
+ * transcrição em andamento (usada quando a receita de óculos é acionada por voz
+ * antes da análise final do Gemini). Ignora menções precedidas de negação
+ * ("nao", "nunca", "sem" nos 25 chars anteriores), exige "lente(s) progressiva(s)"
+ * (nunca "progressiva" solto, que pode ser "catarata progressiva") e retorna null
+ * se houver ambiguidade entre multifocal e bifocal.
+ */
+function tipoLenteNaFala(text) {
+  if (!text || typeof text !== 'string') return null;
+  const norm = typeof normalizeText === 'function'
+    ? normalizeText(text)
+    : text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+  if (!norm) return null;
+
+  const temPositivo = (re) => {
+    const rx = new RegExp(re.source, 'g');
+    let m;
+    while ((m = rx.exec(norm))) {
+      const prefix = norm.slice(Math.max(0, m.index - 25), m.index);
+      if (/\b(?:nao|nunca|sem)\b/.test(prefix)) continue;
+      return true;
+    }
+    return false;
+  };
+
+  const multi = temPositivo(/\b(?:multifoca(?:l|is)|multi\s+foca(?:l|is)|monte\s+focal|muito\s+focal|lentes?\s+progressiv[ao]s?)\b/);
+  const bi = temPositivo(/\bbifoca(?:l|is)\b/);
+  if (multi && !bi) return 'multifocal';
+  if (bi && !multi) return 'bifocal';
   return null;
 }
 

@@ -6,7 +6,7 @@ description: >
   precisar adicionar, remover ou corrigir gatilhos de voz (STOP_COMMANDS,
   DILATACAO_COMMANDS, EXAMES_NORMAIS_COMMANDS, EXAME_BLEFARITE_COMMANDS,
   CATARATA_COMMANDS, LIO_COMMANDS, OPACIDADE_CAPSULA_COMMANDS,
-  OLHO_IRRITADO_COMMANDS), ou quando houver problemas com injeção automática
+  OLHO_IRRITADO_COMMANDS, RECEITA_OCULOS_COMMANDS), ou quando houver problemas com injeção automática
   (biomicroscopia, fundoscopia, blefarite, receita olho irritado, conduta,
   tratamento). Também use quando a gravação parar cedo demais, não parar,
   ou quando um gatilho disparar no contexto errado. NÃO é a skill de entrada
@@ -50,6 +50,7 @@ Todo texto é **normalizado antes da comparação**:
 | `EXAMES_NORMAIS_COMMANDS` | Injeção direta | Injeta biomicroscopia + fundoscopia normais | ❌ Não |
 | `EXAME_BLEFARITE_COMMANDS` | Injeção direta | Injeta biomicroscopia blefarite + fundoscopia | ❌ Não |
 | `OLHO_IRRITADO_COMMANDS` | Injeção direta | Injeta receita olho irritado | ❌ Não |
+| `RECEITA_OCULOS_COMMANDS` | Injeção direta | Copia Refração Dinâmica para Receita de óculos (proteção campo a campo) | ❌ Não |
 | `CATARATA_COMMANDS` | Flag passiva | Modifica lente na biomicroscopia → "catarata" | ❌ Não |
 | `LIO_COMMANDS` | Flag passiva | Modifica lente → "pseudofacia, LIO transparente..." | ❌ Não |
 | `OPACIDADE_CAPSULA_COMMANDS` | Flag passiva | Modifica lente → "pseudofacia, opacidade de cápsula..." | ❌ Não |
@@ -86,6 +87,10 @@ A ordem de verificação é crítica para evitar conflitos:
 
 4. OLHO IRRITADO
    → guard: receitaOlhoIrritadoInjetada
+
+4.1. RECEITA DE ÓCULOS (independente)
+   → guard: receitaOculosInjetada OU dilatacaoDetectada
+   → lê Refração Dinâmica da tela e preenche apenas campos em branco na aba Receita de óculos
 
 4.5. DILATAÇÃO (sem cooldown próprio — cooldown: 0)
 
@@ -497,6 +502,21 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 'o senhor esta com o olho irritado', 'voce esta com o olho irritado',
 'olho esta bem irritado', 'olhos estao irritados'
 ```
+
+### RECEITA_OCULOS_COMMANDS
+```
+'vou fazer sua receita dos oculos', 'vou fazer sua receita de oculos',
+'vou fazer so a receita dos oculos', 'vou fazer a receita dos oculos',
+'vou fazer aqui a receita dos oculos',
+'deixa eu fazer sua receita dos oculos', 'deixa eu fazer a receita dos oculos',
+'deixe eu fazer sua receita dos oculos', 'deixe eu fazer a receita dos oculos'
+(+ variações com "a sua", "so a", "de oculos", "do oculos" — ver config/clinical-triggers.js)
+```
+> Frase cativa dita após terminar de preencher a Refração Dinâmica: copia o grau
+> (OD/OE + Adição + observação de multifocal/bifocal inferida por `tipoLenteNaFala`
+> ou pelos checkboxes da Refração) para a aba `Receita de óculos`, **sem parar
+> a gravação** e preenchendo apenas campos em branco. Bloqueia negação e frase
+> condicional (`bloqueiaCondicional: true`) e não dispara após `dilatacaoDetectada`.
 
 ### LENTE_LIMPA_COMMANDS
 ```

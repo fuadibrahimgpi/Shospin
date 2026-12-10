@@ -1610,6 +1610,54 @@ async function injectReceitaOlhoIrritadoDirect() {
 }
 
 /**
+ * Copia a Refração Dinâmica atual do SHOSP para a aba Receita de óculos durante
+ * a gravação (sem parar a gravação e respeitando a proteção campo a campo).
+ */
+async function injectReceitaOculosDirect(textoFala) {
+  const tab = await _getShospTab();
+  if (!tab) { statusText.textContent = 'Gravando... (Shosp não encontrado)'; return false; }
+
+  const fala = (typeof textoFala === 'string' && textoFala)
+    ? textoFala
+    : (typeof recognizedText === 'string' ? recognizedText : '');
+  const tipoLente = tipoLenteNaFala(fala);
+
+  const response = await sendToTab(tab.id, {
+    action: 'injectReceitaOculos',
+    data: { tipoLente },
+  });
+
+  if (response === 'CONTEXT_INVALIDATED') {
+    statusText.textContent = 'Gravando... (dê F5 no SHOSP para copiar receita)';
+    setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, 4000);
+    return false;
+  }
+  if (!response) {
+    statusText.textContent = 'Gravando... (SHOSP não respondeu — receita não copiada)';
+    setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, 4000);
+    return false;
+  }
+
+  if (response.success) {
+    statusText.textContent = response.reason === 'copied_partial'
+      ? 'Gravando... (receita de óculos completada)'
+      : 'Gravando... (receita de óculos copiada)';
+    setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, 3000);
+    return true;
+  }
+
+  if (response.reason === 'receita_ja_preenchida') {
+    statusText.textContent = 'Gravando... (receita de óculos já preenchida)';
+  } else if (response.reason === 'refracao_vazia') {
+    statusText.textContent = 'Gravando... (Refração Dinâmica vazia — receita não copiada)';
+  } else {
+    statusText.textContent = 'Gravando... (receita de óculos não copiada)';
+  }
+  setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, 4000);
+  return false;
+}
+
+/**
  * Injeção pós-dilatação: escreve o grau capturado APENAS no bloco Refração
  * ESTÁTICA, sem passar pelo injectAll (não toca em receita, tono, paqui, CID,
  * áudio nem clearAll). Estrutura idêntica à refração dinâmica; só muda o alvo.

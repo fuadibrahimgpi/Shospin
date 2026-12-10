@@ -2667,6 +2667,31 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
       })();
       return true;
 
+    case 'injectReceitaOculos':
+      (async () => {
+        try {
+          const res = await injector.copyRefracaoDinamicaParaReceitaOculos(message.data || {});
+          if (res.copied) {
+            sendResponse({ success: true, ...res });
+          } else {
+            const errorByReason = {
+              refracao_vazia: 'Refração Dinâmica vazia — nada copiado.',
+              refracao_nao_encontrada: 'Campos da Refração Dinâmica não encontrados.',
+              tab_not_found: 'Aba Receita de óculos não encontrada.',
+              receita_ja_preenchida: 'Receita de óculos já preenchida — mantida sem sobrescrever.',
+            };
+            sendResponse({
+              success: false,
+              ...res,
+              error: errorByReason[res.reason] || 'Receita de óculos não copiada.',
+            });
+          }
+        } catch (err) {
+          sendResponse({ success: false, error: err.message });
+        }
+      })();
+      return true;
+
     // ('refreshFieldDetector' e 'getFieldMapping' foram removidos: ninguém os enviava.
     // Para depurar, use window.ShospExtension.fieldDetector no console da aba.)
 

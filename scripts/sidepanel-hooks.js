@@ -44,7 +44,7 @@ Object.defineProperty(HOOK_STATE, 'lastTriggerTime', {
 // REGRA DE PRIORIDADE:
 //   1–9   → flags passivas de cristalino (verificadas antes de qualquer injeção)
 //   10–19 → inject exclusivos com bloqueio mútuo (blefarite > exames normais)
-//   20–29 → inject sem bloqueio mútuo (olho irritado)
+//   20–29 → inject sem bloqueio mútuo (olho irritado, receita de óculos)
 //   50    → stop de dilatação (pausa, não fim de consulta)
 //   98    → stop forçado (STOP_FORCAR_COMMANDS — ordem explícita, ignora o gate)
 //   99    → stop global (STOP_COMMANDS fortes + STOP_COMMANDS_ANCORADOS,
@@ -204,6 +204,21 @@ const VOICE_HOOKS = [
       s.receitaOlhoIrritadoInjetada = true;
       s.lastTriggerTime = Date.now();
       return { statusMessage: 'Olho irritado! Injetando receita...', statusColor: '#dc2626' };
+    },
+  },
+
+  {
+    id: 'receita_oculos',
+    type: 'inject',
+    priority: 21,
+    commands: RECEITA_OCULOS_COMMANDS,
+    bloqueiaCondicional: true,
+    guard: (s) => s.receitaOculosInjetada || s.dilatacaoDetectada,
+    inject: (text) => injectReceitaOculosDirect(text),
+    onMatch: (text, s) => {
+      s.receitaOculosInjetada = true;
+      s.lastTriggerTime = Date.now();
+      return { statusMessage: 'Receita de óculos! Copiando refração...', statusColor: '#16a34a' };
     },
   },
 

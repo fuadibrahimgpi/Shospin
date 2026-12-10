@@ -40,6 +40,7 @@ const MENSAGENS = {
     injectAll:                 'injeta a consulta inteira → { success, warnings?, readback? }',
     injectExamesNormais:       'biomicroscopia/fundoscopia padrão durante a gravação → { success }',
     injectReceitaOlhoIrritado: 'receita padrão de olho irritado → { success }',
+    injectReceitaOculos:       'copia Refração Dinâmica para Receita de óculos durante a gravação → { success, copied?, reason?, writtenCount?, skippedCount?, error? }',
     injectRefracaoEstatica:    'só o bloco Refração ESTÁTICA (pós-dilatação) → { success, diag }',
     injectOctLaudo:            'laudo de OCT no campo OCT da aba Glaucoma → { success, campo?, readback?, ocupado? }',
     searchCid:                 'busca e lança um CID → { success, skipped?, reason? }',

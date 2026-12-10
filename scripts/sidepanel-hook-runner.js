@@ -458,7 +458,7 @@ function runHooks(normalizedFinal, normalizedCurrent, recentTextBuffer) {
       // Promise.resolve() envolve o retorno para compatibilidade com mocks síncronos.
       let injectResult;
       if (typeof hook.inject === 'function') {
-        injectResult = hook.inject();
+        injectResult = hook.inject(normalizedFinal);
       } else {
         console.warn(`[HookRunner] hook "${hook.id}" tipo 'inject' sem função inject definida`);
       }

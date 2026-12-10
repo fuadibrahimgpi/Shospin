@@ -812,6 +812,55 @@ const OLHO_IRRITADO_COMMANDS = [
 ];
 
 // ============================================================================
+// RECEITA_OCULOS_COMMANDS — cópia direta da Refração Dinâmica para Receita de óculos (prioridade 21)
+// ============================================================================
+// Frases cativas ditas pelo médico após digitar a Refração Dinâmica, para gerar
+// a Receita de óculos antes de encerrar a consulta (sem parar a gravação).
+// Cobre "sua", "a sua", "a", "aqui a", "aqui sua" e a corrupção frequente do STT
+// "so a" (de "sua"), sempre exigindo verbo de ação + "receita" + "oculos".
+const RECEITA_OCULOS_COMMANDS = [
+  'vou fazer sua receita dos oculos',
+  'vou fazer sua receita de oculos',
+  'vou fazer sua receita do oculos',
+  'vou fazer a sua receita dos oculos',
+  'vou fazer a sua receita de oculos',
+  'vou fazer a sua receita do oculos',
+  'vou fazer so a receita dos oculos',
+  'vou fazer so a receita de oculos',
+  'vou fazer so a receita do oculos',
+  'vou fazer a receita dos oculos',
+  'vou fazer a receita de oculos',
+  'vou fazer a receita do oculos',
+  'vou fazer aqui a receita dos oculos',
+  'vou fazer aqui a receita de oculos',
+  'vou fazer aqui a receita do oculos',
+  'vou fazer aqui sua receita dos oculos',
+  'vou fazer aqui sua receita de oculos',
+  'vou fazer aqui sua receita do oculos',
+  'deixa eu fazer sua receita dos oculos',
+  'deixa eu fazer sua receita de oculos',
+  'deixa eu fazer sua receita do oculos',
+  'deixa eu fazer a sua receita dos oculos',
+  'deixa eu fazer a sua receita de oculos',
+  'deixa eu fazer a sua receita do oculos',
+  'deixa eu fazer so a receita dos oculos',
+  'deixa eu fazer so a receita de oculos',
+  'deixa eu fazer so a receita do oculos',
+  'deixa eu fazer a receita dos oculos',
+  'deixa eu fazer a receita de oculos',
+  'deixa eu fazer a receita do oculos',
+  'deixe eu fazer sua receita dos oculos',
+  'deixe eu fazer sua receita de oculos',
+  'deixe eu fazer sua receita do oculos',
+  'deixe eu fazer a sua receita dos oculos',
+  'deixe eu fazer a sua receita de oculos',
+  'deixe eu fazer a sua receita do oculos',
+  'deixe eu fazer a receita dos oculos',
+  'deixe eu fazer a receita de oculos',
+  'deixe eu fazer a receita do oculos',
+];
+
+// ============================================================================
 // STOP GATE — condicionante de encerramento (conduta + tratamento captados)
 // ============================================================================
 // Os hooks de stop de FIM DE CONSULTA (stop, stop_curto, stop_saudacao) só
@@ -1318,6 +1367,7 @@ const ClinicalTriggers = {
   OPACIDADE_CAPSULA_COMMANDS,
   LENTE_LIMPA_COMMANDS,
   OLHO_IRRITADO_COMMANDS,
+  RECEITA_OCULOS_COMMANDS,
   STOP_GATE,
   CONDUTA_FALA_MARKERS,
   CONDUTA_FALA_REGEXES,

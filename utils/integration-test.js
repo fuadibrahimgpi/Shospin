@@ -2079,7 +2079,7 @@ test('[V51-2] Fallback Y-position é desativado por padrão', () => {
 });
 
 test('[V51-3] injectAll retorna warnings array', () => {
-  expect(contentJsSource).toContain('return { success: fieldsInjected > 0, fieldsInjected, warnings, readback };');
+  expect(contentJsSource).toContain('return { success: fieldsInjected > 0, fieldsInjected, warnings, readback, receitaOculosCleared, receitaOculosClearReason };');
 });
 
 test('[RECHECK-1] recheck de fidelidade roda após a injeção, com o readback do content script', () => {
@@ -10229,6 +10229,7 @@ async function _fase1AuditoriaTests() {
       console: { log() {}, warn() {}, error() {} },
       contentLogger: { info() {}, warn() {}, error() {}, success() {}, debug() {} },
       extractTabNumber: (id) => String(id).replace(/\D+/g, ''),
+      FIELD_INDICES: { primeiraConsulta: {}, retorno: {} },
       TAB_LOAD_DELAY: 0,
       setTimeout: (fn) => { fn(); return 0; },
       Promise,
@@ -10353,6 +10354,313 @@ async function _fase1AuditoriaTests() {
   });
 }
 
+async function _receitaAutoLimpezaTests() {
+  const vmMod = require('vm');
+  const constantsSrc = readSrcNormalized('scripts', 'sidepanel-constants.js');
+  const injSrc = readSrcNormalized('scripts', 'sidepanel-injection.js');
+  const contentSrc = readSrcNormalized('src', 'content.js');
+
+  function criarInjectorSandbox(initialValues = {}) {
+    const inputs = {};
+    const keys = [
+      'receitaOculos.od.esf', 'receitaOculos.od.cil', 'receitaOculos.od.eixo',
+      'receitaOculos.oe.esf', 'receitaOculos.oe.cil', 'receitaOculos.oe.eixo',
+      'refracao.od.esf', 'refracao.od.cil', 'refracao.od.eixo',
+      'refracao.oe.esf', 'refracao.oe.cil', 'refracao.oe.eixo',
+    ];
+    for (const k of keys) {
+      inputs[k] = { id: k, value: initialValues[k] || '' };
+    }
+    const tabClicks = [];
+    const ini = contentSrc.indexOf('class ShospInjector {');
+    const fim = contentSrc.indexOf('const fieldDetector = new ShospFieldDetector();');
+    const sb = {
+      document: {
+        getElementById: (id) => inputs[id] || null,
+        querySelector: () => null,
+        querySelectorAll: () => [],
+      },
+      window: {
+        HTMLInputElement: { prototype: {} },
+        HTMLTextAreaElement: { prototype: {} },
+        __shospInjectedReceitaHistory: [],
+      },
+      Event: function (t) { this.type = t; },
+      KeyboardEvent: function (t) { this.type = t; },
+      console: { log() {}, warn() {}, error() {} },
+      contentLogger: { info() {}, warn() {}, error() {}, success() {}, debug() {} },
+      extractTabNumber: (id) => String(id).replace(/\D+/g, ''),
+      FIELD_INDICES: { primeiraConsulta: {}, retorno: {} },
+      TAB_LOAD_DELAY: 0,
+      setTimeout: (fn) => { fn(); return 0; },
+      Promise,
+    };
+    vmMod.createContext(sb);
+    vmMod.runInContext(
+      _extractFn(contentSrc, '_plainTextToFroalaHtml') + '\n' +
+      _extractFn(contentSrc, '_sanitizeFroalaText') + '\n' +
+      'async function setFroalaValueSynced(el, v){ el.innerHTML = _sanitizeFroalaText(v); return { ok: true }; }\n' +
+      'function setInputValue(el, v){ el.value = v; }\n' +
+      'function formatEsf(v){ const n = parseFloat(String(v).replace(",", ".")); return isNaN(n) ? String(v) : (n >= 0 ? "+" + n.toFixed(2) : n.toFixed(2)); }\n' +
+      'function formatCil(v){ const n = parseFloat(String(v).replace(",", ".")); return isNaN(n) ? String(v) : (n === 0 ? "0.00" : n.toFixed(2)); }\n' +
+      'function parseRefEixo(v){ const n = parseInt(String(v), 10); return isNaN(n) ? null : n; }\n' +
+      'async function waitForElement(fn){ return fn(); }\n' +
+      'function highlightElement(){}\n' +
+      contentSrc.slice(ini, fim),
+      sb
+    );
+    const Injector = vmMod.runInContext('ShospInjector', sb);
+    const inj = new Injector({
+      async refresh() {},
+      getTabId: (sec) => ({ receitas: 'tdCadastro-78735', refracao: 'tdCadastro-78074', retorno: 'tdCadastro-80697', conduta: 'tdCadastro-89707' }[sec] || null),
+      getFieldId: (k) => k,
+    });
+    inj.clickTab = async (tabId) => { tabClicks.push(tabId); return true; };
+    inj.findFrElementsInTab = () => [{ innerHTML: '' }, { innerHTML: '' }];
+    return { inj, inputs, tabClicks, sb };
+  }
+
+  test('[REC-AUTO-1] condutaPrescreveuOculos distingue prescrição positiva de negações, manutenção e condutas sem óculos', () => {
+    const condutaPrescreveuOculos = new Function(
+      _extractFn(constantsSrc, 'condutaPrescreveuOculos') + '\nreturn condutaPrescreveuOculos;'
+    )();
+
+    expect(condutaPrescreveuOculos('Prescrição de óculos')).toBe(true);
+    expect(condutaPrescreveuOculos('Prescrição de óculos multifocais com orientações sobre o uso')).toBe(true);
+    expect(condutaPrescreveuOculos('Prescrição de óculos para longe')).toBe(true);
+    expect(condutaPrescreveuOculos('Prescrição de óculos para perto')).toBe(true);
+    expect(condutaPrescreveuOculos('Retorno 6 meses\nPrescrição de óculos')).toBe(true);
+    expect(condutaPrescreveuOculos('Não houve prescrição de tratamento; Prescrição de óculos')).toBe(true);
+
+    expect(condutaPrescreveuOculos('Sem prescrição de óculos')).toBe(false);
+    expect(condutaPrescreveuOculos('Não houve prescrição de óculos')).toBe(false);
+    expect(condutaPrescreveuOculos('Não foi prescrito óculos')).toBe(false);
+    expect(condutaPrescreveuOculos('Sem nova prescrição de óculos')).toBe(false);
+    expect(condutaPrescreveuOculos('Manutenção do óculos atual')).toBe(false);
+    expect(condutaPrescreveuOculos('Retorno 6 meses')).toBe(false);
+    expect(condutaPrescreveuOculos('Encaminhamento: Retina')).toBe(false);
+    expect(condutaPrescreveuOculos(null)).toBe(false);
+    expect(condutaPrescreveuOculos('')).toBe(false);
+  });
+
+  await testAsync('[REC-AUTO-2] clearReceitaOculos apaga a receita injetada mesmo após reformatação do SHOSP e preserva a aba Refração', async () => {
+    const { inj, inputs } = criarInjectorSandbox();
+
+    await inj.injectAll({
+      exames: {
+        refracao: {
+          od: { esf: '+1.25', cil: '-0.50', eixo: 90 },
+          oe: { esf: '+0.00', cil: '0.00', eixo: null },
+        },
+        injectReceita: true,
+      },
+    });
+    expect(inputs['receitaOculos.od.esf'].value).toBe('+1.25');
+    expect(inputs['refracao.od.esf'].value).toBe('+1.25');
+
+    // Simula reformatação feita pelo próprio SHOSP após perder/ganhar foco
+    inputs['receitaOculos.od.esf'].value = '1,25';
+    inputs['receitaOculos.od.eixo'].value = '90°';
+    inputs['receitaOculos.oe.esf'].value = '0.00';
+
+    const resp = await inj.injectAll({
+      audio: {
+        tipo: 'retorno',
+        retorno: 'Sem queixas.',
+        conduta: 'Sem prescrição de óculos',
+        tratamento: 'Sem prescrição de tratamento',
+      },
+      clearReceitaOculos: true,
+    });
+
+    expect(resp.receitaOculosCleared).toBe(true);
+    expect(resp.receitaOculosClearReason).toBe('cleared');
+    expect(inputs['receitaOculos.od.esf'].value).toBe('');
+    expect(inputs['receitaOculos.od.cil'].value).toBe('');
+    expect(inputs['receitaOculos.od.eixo'].value).toBe('');
+    expect(inputs['receitaOculos.oe.esf'].value).toBe('');
+    expect(inputs['receitaOculos.oe.cil'].value).toBe('');
+    expect(inputs['receitaOculos.oe.eixo'].value).toBe('');
+
+    expect(inputs['refracao.od.esf'].value).toBe('+1.25');
+    expect(inputs['refracao.od.cil'].value).toBe('-0.50');
+    expect(inputs['refracao.od.eixo'].value).toBe('90');
+    expect(inputs['refracao.oe.esf'].value).toBe('+0.00');
+    expect(inputs['refracao.oe.cil'].value).toBe('0.00');
+  });
+
+  await testAsync('[REC-AUTO-3] edição manual do médico na aba Receitas protege a receita contra apagamento automático', async () => {
+    const { inj, inputs } = criarInjectorSandbox();
+
+    await inj.injectAll({
+      exames: {
+        refracao: {
+          od: { esf: '+1.25', cil: '-0.50', eixo: 90 },
+          oe: { esf: '+1.00', cil: '-0.25', eixo: 180 },
+        },
+        injectReceita: true,
+      },
+    });
+
+    // Médico ajustou manualmente o grau na aba Receitas
+    inputs['receitaOculos.od.esf'].value = '+1.50';
+
+    const resp = await inj.injectAll({
+      audio: {
+        tipo: 'retorno',
+        retorno: 'Retorno.',
+        conduta: 'Retorno 6 meses',
+        tratamento: 'Sem prescrição de tratamento',
+      },
+      clearReceitaOculos: true,
+    });
+
+    expect(resp.receitaOculosCleared).toBe(false);
+    expect(resp.receitaOculosClearReason).toBe('modified_manually');
+    expect(inputs['receitaOculos.od.esf'].value).toBe('+1.50');
+    expect(inputs['receitaOculos.oe.esf'].value).toBe('+1.00');
+  });
+
+  await testAsync('[REC-AUTO-4] fast-path sem histórico não clica na aba Receitas e histórico suporta paciente intercalado', async () => {
+    const { inj, inputs, tabClicks } = criarInjectorSandbox({ 'receitaOculos.od.esf': '+2.00' });
+
+    // Sem histórico de receita injetada pela extensão: não pode clicar na aba Receitas nem apagar
+    const resSemHist = await inj.clearInjectedReceitaOculos();
+    expect(resSemHist).toEqual({ cleared: false, reason: 'no_history' });
+    expect(tabClicks.length).toBe(0);
+    expect(inputs['receitaOculos.od.esf'].value).toBe('+2.00');
+
+    // Paciente A recebe receita A; paciente B intercalado recebe receita B; retorno de A apaga receita A
+    await inj.fillRefractionFields('receitas', 'receitaOculos', {
+      od: { esf: '+1.00', cil: '0.00', eixo: null },
+      oe: { esf: '+1.00', cil: '0.00', eixo: null },
+    });
+    await inj.fillRefractionFields('receitas', 'receitaOculos', {
+      od: { esf: '-2.00', cil: '-0.50', eixo: 10 },
+      oe: { esf: '-2.00', cil: '-0.50', eixo: 170 },
+    });
+
+    inputs['receitaOculos.od.esf'].value = '+1.00';
+    inputs['receitaOculos.od.cil'].value = '0.00';
+    inputs['receitaOculos.od.eixo'].value = '';
+    inputs['receitaOculos.oe.esf'].value = '+1.00';
+    inputs['receitaOculos.oe.cil'].value = '0.00';
+    inputs['receitaOculos.oe.eixo'].value = '';
+
+    const resA = await inj.clearInjectedReceitaOculos();
+    expect(resA).toEqual({ cleared: true, reason: 'cleared' });
+    expect(inputs['receitaOculos.od.esf'].value).toBe('');
+    expect(inputs['receitaOculos.oe.esf'].value).toBe('');
+  });
+
+  await testAsync('[REC-AUTO-5] sidepanel injectAll ativa clearReceitaOculos apenas quando há áudio sem dilatação e sem prescrição de óculos', async () => {
+    const payloadsEnviados = [];
+    const mensagensSucesso = [];
+    async function rodarInjectAll({ conduta, dilatacaoDetectada, comCamera }) {
+      const sb = {
+        audioData: {
+          tipo_consulta: 'retorno',
+          dilatacaoDetectada: !!dilatacaoDetectada,
+          dados: { conduta, tratamento: null },
+        },
+        cameraData: comCamera ? { refracao: { od: { esf: '+1.00', cil: '0.00', eixo: null }, oe: null } } : null,
+        audioDataInjected: false,
+        cameraDataInjected: false,
+        isRecording: false,
+        _analiseEmAndamento: false,
+        SessionFlags: {
+          blefariteInjetada: false,
+          examesNormaisInjetados: false,
+          lioDetectada: false,
+          opacidadeCapsulaDetectada: false,
+          catarataDetectada: false,
+          consultaEncerradaDetectada: false,
+        },
+        recognizedText: '',
+        _cidsLancadosNaSessao: new Set(),
+        _pendingOcrRefracaoCids: [],
+        dilatacaoPausaAtualId: null,
+        diagnosticoField: { value: '' },
+        diagnosticoRetornoField: { value: '' },
+        retornoField: { value: 'Retorno.' },
+        medicacoesRetornoField: { value: '' },
+        condutaField: { value: '' },
+        condutaRetornoField: { value: conduta || '' },
+        medicamentosPrescritosField: { value: '' },
+        medicamentosPrescritosRetornoField: { value: '' },
+        hdaField: { value: '' },
+        medicacoesField: { value: '' },
+        antecedentesOftField: { value: '' },
+        doencasSistemicasField: { value: '' },
+        antecedentesFamField: { value: '' },
+        successMessage: {
+          _hideTimer: null,
+          classList: { remove() {}, add() {} },
+          set innerHTML(_) {},
+          querySelector: () => ({
+            set textContent(v) { mensagensSucesso.push(v); },
+          }),
+          style: {},
+        },
+        chrome: {
+          tabs: { query: async () => [{ id: 1, url: 'https://sistema.shosp.com.br/' }] },
+        },
+        document: {
+          getElementById: (id) => (id === 'injectReceitaCheckbox' ? { checked: true } : null),
+          querySelector: () => null,
+        },
+        DilatacaoPausas: { obterRetomada: async () => null },
+        selectShospTab: async (tabs) => tabs[0],
+        normalizeText: (t) => String(t || '').toLowerCase(),
+        parsePseudofaciaFromDados: () => ({ detected: false }),
+        parseCatarataFromDiagnostico: () => ({ detected: false }),
+        temAchadoAnteriorNoDiagnostico: () => false,
+        temAchadoPosteriorNoDiagnostico: () => false,
+        parseClinicalInt: (v) => v,
+        sendToTab: async (_tabId, msg) => {
+          payloadsEnviados.push(msg.data);
+          return {
+            success: true,
+            receitaOculosCleared: !!msg.data.clearReceitaOculos,
+            receitaOculosClearReason: msg.data.clearReceitaOculos ? 'cleared' : 'no_history',
+          };
+        },
+        _recheckInjecao: () => {},
+        clearAll: () => {},
+        _setRunningState: () => {},
+        showError: (m) => { throw new Error('showError inesperado: ' + m); },
+        setTimeout: () => 0,
+        clearTimeout: () => {},
+        console: { log() {}, warn() {}, error() {} },
+      };
+      vmMod.createContext(sb);
+      vmMod.runInContext(
+        'const TEXTOS_SEM = 1;\n' +
+        'const TEXTO_SEM_PRESCRICAO = "Sem prescrição de tratamento";\n' +
+        _extractFn(constantsSrc, 'tratamentoPadrao') + '\n' +
+        _extractFn(constantsSrc, 'condutaPrescreveuOculos') + '\n' +
+        _extractFn(injSrc, '_armHideSuccess') + '\n' +
+        _extractFn(injSrc, 'showSuccess') + '\n' +
+        'async ' + _extractFn(injSrc, 'injectAll'),
+        sb
+      );
+      await sb.injectAll(true);
+    }
+
+    await rodarInjectAll({ conduta: 'Sem prescrição de óculos', dilatacaoDetectada: false, comCamera: true });
+    expect(payloadsEnviados[0].clearReceitaOculos).toBe(true);
+    expect(payloadsEnviados[0].exames.injectReceita).toBe(false);
+    expect(mensagensSucesso[0]).toContain('Receita de óculos apagada');
+
+    await rodarInjectAll({ conduta: 'Prescrição de óculos para longe', dilatacaoDetectada: false, comCamera: true });
+    expect(payloadsEnviados[1].clearReceitaOculos).toBe(undefined);
+    expect(payloadsEnviados[1].exames.injectReceita).toBe(true);
+
+    await rodarInjectAll({ conduta: 'Retorno após dilatação', dilatacaoDetectada: true, comCamera: false });
+    expect(payloadsEnviados[2].clearReceitaOculos).toBe(undefined);
+  });
+}
+
 (async () => {
   await _dilatacaoQueueTests();
   await _axisTiebreakTests();
@@ -10366,6 +10674,7 @@ async function _fase1AuditoriaTests() {
   await _antecedentesFamiliaresE2eTests();
   await _recuperacaoAudioTests();
   await _fase1AuditoriaTests();
+  await _receitaAutoLimpezaTests();
 
   console.log('\n');
   console.log('═══════════════════════════════════════════════════');

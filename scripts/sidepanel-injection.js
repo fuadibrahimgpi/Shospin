@@ -947,6 +947,16 @@ async function injectAll(force = false) {
     };
   }
 
+  // Se a consulta foi finalizada (há áudio fora de dilatação) e a conduta não
+  // prescreveu óculos, sinaliza ao content script para apagar eventual receita
+  // de óculos previamente injetada pelo ticket (sem tocar na aba Refração).
+  if (combinedData.audio && !audioData?.dilatacaoDetectada && !condutaPrescreveuOculos(combinedData.audio.conduta)) {
+    combinedData.clearReceitaOculos = true;
+    if (combinedData.exames) {
+      combinedData.exames.injectReceita = false;
+    }
+  }
+
   // 6. Enviar para content script (sem retry com executeScript — evita instâncias duplicadas)
   const requestId = (typeof crypto !== 'undefined' && crypto.randomUUID)
     ? crypto.randomUUID()
@@ -1046,7 +1056,15 @@ async function injectAll(force = false) {
       console.log('[InjectAll] Fase 2 concluída — pausa retomada removida da fila.');
     }
 
-    showSuccess();
+    if (injectResp.receitaOculosCleared === true) {
+      console.log('[InjectAll] Prescrição de óculos injetada foi apagada automaticamente (conduta sem prescrição de óculos).');
+      showSuccess('Dados injetados! Receita de óculos apagada (sem prescrição).');
+    } else {
+      if (injectResp.receitaOculosClearReason === 'modified_manually') {
+        console.log('[InjectAll] Prescrição de óculos mantida — valores diferem do grau injetado pelo ticket (edição manual).');
+      }
+      showSuccess();
+    }
     setTimeout(() => {
       // Capturar campo de diagnóstico ANTES do clearAll (os valores são preservados,
       // mas garantir referência antes de qualquer side-effect)
@@ -1416,9 +1434,11 @@ function _armHideSuccess(delay = 3000) {
   }, delay);
 }
 
-function showSuccess() {
+function showSuccess(message = 'Dados injetados com sucesso!') {
   successMessage.classList.remove('hidden');
-  successMessage.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><span>Dados injetados com sucesso!</span>';
+  successMessage.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg><span></span>';
+  const span = successMessage.querySelector('span');
+  if (span) span.textContent = message;
   successMessage.style.background = '#dcfce7';
   successMessage.style.color = '#166534';
   _armHideSuccess();

@@ -226,6 +226,8 @@ Sinais: "não precisa de óculos", "grau não justifica óculos", "sem indicaç�
 
 O guard `_guardManutencaoOculos` do `DecisionEngine` aplica a mesma leitura por código: além de "não precisa trocar o grau", reconhece "os óculos estão servindo/bons" e "não precisa trocar de óculos / os óculos" como manutenção (2026-11-10). O guard de presbiopia lê também "óculos para perto/leitura" dito na conduta.
 
+Quando a consulta finaliza (fora de pausa de dilatação) e a conduta final não traz prescrição positiva de óculos (`condutaPrescreveuOculos`), a extensão apaga automaticamente os 6 campos de grau previamente injetados na aba `Receitas` (`clearInjectedReceitaOculos`), desde que ainda coincidam com o grau que ela mesma injetou (preservando edições manuais e mantendo intacta a aba `Refração`).
+
 Quando forem prescritos óculos multifocais, progressivos ou bifocais, isso deve ficar explicitamente documentado na conduta como `Prescrição de óculos multifocais`, salvo se o médico usar outro tipo específico que deva ser preservado.
 
 Se o tipo de óculos estiver ambíguo, use `Prescrição de óculos` e não invente o tipo.

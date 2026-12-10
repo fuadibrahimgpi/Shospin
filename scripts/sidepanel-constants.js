@@ -295,6 +295,33 @@ function tratamentoPadrao(data) {
   return TEXTO_SEM_PRESCRICAO;
 }
 
+/**
+ * Indica se o texto final de conduta contém prescrição positiva de óculos.
+ * Usada para decidir se a receita de óculos previamente injetada pelo ticket
+ * deve ser apagada automaticamente (cobre "Sem prescrição de óculos",
+ * "Manutenção do óculos atual" e consultas sem menção a óculos).
+ */
+function condutaPrescreveuOculos(conduta) {
+  if (!conduta || typeof conduta !== 'string') return false;
+  const clausulas = conduta.split(/\r?\n|;/);
+  const PRESCRICAO_RE = /\b(?:prescricao\s+de\s+(?:novos?\s+)?oculos|receita\s+de\s+(?:novos?\s+)?oculos|prescrever\s+(?:novos?\s+)?oculos|prescrit[oa]s?\s+oculos|atualizacao\s+de\s+grau|novo\s+grau)\b/;
+  const NEGACAO_RE = /\b(?:sem|nao\s+(?:houve|ha|foi\s+(?:feita|prescrit[oa]?|indicad[oa]?|passad[oa]?)|foi|prescrev\w*|prescrit\w*|fazer|precisa|sera|indicad\w*)|nenhuma?)\s+(?:indicacao\s+de\s+|nova\s+|de\s+)?(?:prescricao\s+de\s+(?:novos?\s+)?oculos|receita\s+de\s+(?:novos?\s+)?oculos|(?:novos?\s+)?oculos)\b/;
+
+  for (const raw of clausulas) {
+    const norm = raw
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+    if (!norm) continue;
+    if (PRESCRICAO_RE.test(norm) && !NEGACAO_RE.test(norm)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 const LENTE_CATARATA = 'catarata';
 const LENTE_LIO = 'pseudofacia, LIO transparente e bem posicionada';
 const LENTE_OPACIDADE_CAPSULA = 'pseudofacia, opacidade de cápsula posterior';

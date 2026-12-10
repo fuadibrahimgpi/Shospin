@@ -1032,7 +1032,125 @@ class ShospInjector {
       }
     }
 
+    if (fieldType === 'receitaOculos' && filled) {
+      const state = await this._readReceitaOculosState(200);
+      if (state.foundCount > 0 && !state.isEmpty) {
+        this._recordInjectedReceitaSnapshot(state.snapshot);
+      }
+    }
+
     return filled;
+  }
+
+  _getInjectedReceitaHistory() {
+    if (typeof window !== 'undefined') {
+      if (!Array.isArray(window.__shospInjectedReceitaHistory)) {
+        window.__shospInjectedReceitaHistory = [];
+      }
+      return window.__shospInjectedReceitaHistory;
+    }
+    if (!Array.isArray(this._localReceitaHistory)) {
+      this._localReceitaHistory = [];
+    }
+    return this._localReceitaHistory;
+  }
+
+  _normalizeReceitaFieldValue(raw, kind) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return '';
+    if (kind === 'eixo') {
+      const clean = s.replace(/[°º]/g, '').trim();
+      const n = parseInt(clean, 10);
+      return isNaN(n) ? clean.toLowerCase() : String(n);
+    }
+    const clean = s.replace(/−/g, '-').replace(/,/g, '.').replace(/^([+-])\s+/, '$1');
+    const n = parseFloat(clean);
+    if (!isNaN(n)) return n === 0 ? '0.00' : n.toFixed(2);
+    return clean.toLowerCase();
+  }
+
+  async _readReceitaOculosState(firstWaitMs = 200) {
+    const fields = [
+      ['od.esf', 'esf'],
+      ['od.cil', 'cil'],
+      ['od.eixo', 'eixo'],
+      ['oe.esf', 'esf'],
+      ['oe.cil', 'cil'],
+      ['oe.eixo', 'eixo']
+    ];
+    const inputs = [];
+    const snapshot = {};
+    let foundCount = 0;
+
+    for (let i = 0; i < fields.length; i++) {
+      const [key, kind] = fields[i];
+      const fieldId = this.detector.getFieldId(`receitaOculos.${key}`);
+      let input = null;
+      if (fieldId) {
+        input = await waitForElement(() => document.getElementById(fieldId), i === 0 ? firstWaitMs : 200);
+      }
+      if (input) {
+        inputs.push(input);
+        foundCount++;
+        snapshot[key] = this._normalizeReceitaFieldValue(input.value, kind);
+      } else {
+        snapshot[key] = '';
+      }
+    }
+
+    const isEmpty = Object.values(snapshot).every(v => v === '');
+    return { inputs, snapshot, foundCount, isEmpty };
+  }
+
+  _snapshotsEqual(a, b) {
+    if (!a || !b) return false;
+    const keys = ['od.esf', 'od.cil', 'od.eixo', 'oe.esf', 'oe.cil', 'oe.eixo'];
+    return keys.every(k => a[k] === b[k]);
+  }
+
+  _recordInjectedReceitaSnapshot(snapshot) {
+    const history = this._getInjectedReceitaHistory();
+    const existingIdx = history.findIndex(item => this._snapshotsEqual(item, snapshot));
+    if (existingIdx !== -1) {
+      history.splice(existingIdx, 1);
+    }
+    history.push(snapshot);
+    while (history.length > 10) history.shift();
+  }
+
+  async clearInjectedReceitaOculos() {
+    const history = this._getInjectedReceitaHistory();
+    if (history.length === 0) {
+      return { cleared: false, reason: 'no_history' };
+    }
+
+    const tabId = this.detector.getTabId('receitas');
+    if (!tabId || !(await this.clickTab(tabId))) {
+      contentLogger.warn('[ReceitaOculos] Aba Receitas não encontrada — limpeza ignorada');
+      return { cleared: false, reason: 'tab_not_found' };
+    }
+
+    const state = await this._readReceitaOculosState(2000);
+    if (state.foundCount === 0) {
+      return { cleared: false, reason: 'fields_not_found' };
+    }
+    if (state.isEmpty) {
+      return { cleared: false, reason: 'already_empty' };
+    }
+
+    for (let i = history.length - 1; i >= 0; i--) {
+      if (this._snapshotsEqual(history[i], state.snapshot)) {
+        for (const input of state.inputs) {
+          setInputValue(input, '');
+        }
+        history.splice(i, 1);
+        contentLogger.success('[ReceitaOculos] Prescrição de óculos apagada (sem prescrição na conduta)');
+        return { cleared: true, reason: 'cleared' };
+      }
+    }
+
+    contentLogger.info('[ReceitaOculos] Prescrição mantida — valores diferem do grau injetado (edição manual detectada)');
+    return { cleared: false, reason: 'modified_manually' };
   }
 
   async injectExamesNormais(data) {
@@ -1510,6 +1628,17 @@ class ShospInjector {
       }
     }
 
+    // Limpar receita de óculos injetada quando a consulta terminou sem prescrição de óculos.
+    // Roda ANTES do bloco `data.exames` para preservar a ordem Receitas -> Refração.
+    let receitaOculosCleared = false;
+    let receitaOculosClearReason = null;
+    if (data.clearReceitaOculos) {
+      const clearRes = await this.clearInjectedReceitaOculos();
+      receitaOculosCleared = !!clearRes.cleared;
+      receitaOculosClearReason = clearRes.reason || null;
+      if (receitaOculosCleared) fieldsInjected++;
+    }
+
     // Inject exam data (camera)
     if (data.exames) {
       if (data.exames.tonometria) {
@@ -1591,7 +1720,7 @@ class ShospInjector {
     }
 
     contentLogger.success(`Injeção concluída: ${fieldsInjected} campos`);
-    return { success: fieldsInjected > 0, fieldsInjected, warnings, readback };
+    return { success: fieldsInjected > 0, fieldsInjected, warnings, readback, receitaOculosCleared, receitaOculosClearReason };
   }
 }
 

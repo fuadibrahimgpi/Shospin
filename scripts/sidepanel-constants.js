@@ -296,17 +296,16 @@ function tratamentoPadrao(data) {
 }
 
 /**
- * Indica se o texto final de conduta contém prescrição positiva de óculos.
- * Usada para decidir se a receita de óculos previamente injetada pelo ticket
- * deve ser apagada automaticamente (cobre "Sem prescrição de óculos",
- * "Manutenção do óculos atual" e consultas sem menção a óculos).
+ * Retorna apenas as cláusulas da conduta que representam prescrição positiva de óculos
+ * (já normalizadas), excluindo negações ("Sem prescrição de óculos") e manutenção.
  */
-function condutaPrescreveuOculos(conduta) {
-  if (!conduta || typeof conduta !== 'string') return false;
+function _clausulasPrescricaoOculos(conduta) {
+  if (!conduta || typeof conduta !== 'string') return [];
   const clausulas = conduta.split(/\r?\n|;/);
   const PRESCRICAO_RE = /\b(?:prescricao\s+de\s+(?:novos?\s+)?oculos|receita\s+de\s+(?:novos?\s+)?oculos|prescrever\s+(?:novos?\s+)?oculos|prescrit[oa]s?\s+oculos|atualizacao\s+de\s+grau|novo\s+grau)\b/;
   const NEGACAO_RE = /\b(?:sem|nao\s+(?:houve|ha|foi\s+(?:feita|prescrit[oa]?|indicad[oa]?|passad[oa]?)|foi|prescrev\w*|prescrit\w*|fazer|precisa|sera|indicad\w*)|nenhuma?)\s+(?:indicacao\s+de\s+|nova\s+|de\s+)?(?:prescricao\s+de\s+(?:novos?\s+)?oculos|receita\s+de\s+(?:novos?\s+)?oculos|(?:novos?\s+)?oculos)\b/;
 
+  const positivas = [];
   for (const raw of clausulas) {
     const norm = raw
       .toLowerCase()
@@ -316,10 +315,33 @@ function condutaPrescreveuOculos(conduta) {
       .trim();
     if (!norm) continue;
     if (PRESCRICAO_RE.test(norm) && !NEGACAO_RE.test(norm)) {
-      return true;
+      positivas.push(norm);
     }
   }
-  return false;
+  return positivas;
+}
+
+/**
+ * Indica se o texto final de conduta contém prescrição positiva de óculos.
+ * Usada para decidir se a extensão deve copiar a Refração Dinâmica final para
+ * a aba Receita de óculos ao encerrar a consulta (cobre "Sem prescrição de óculos",
+ * "Manutenção do óculos atual" e consultas sem menção a óculos).
+ */
+function condutaPrescreveuOculos(conduta) {
+  return _clausulasPrescricaoOculos(conduta).length > 0;
+}
+
+/**
+ * Identifica o tipo especial de lente prescrito na conduta ('multifocal',
+ * 'bifocal' ou null), avaliando somente cláusulas positivas de prescrição.
+ */
+function tipoLentePrescritaNaConduta(conduta) {
+  const positivas = _clausulasPrescricaoOculos(conduta);
+  for (const norm of positivas) {
+    if (/\bmultifoca(?:l|is)\b|\bprogressiv[ao]s?\b/.test(norm)) return 'multifocal';
+    if (/\bbifoca(?:l|is)\b/.test(norm)) return 'bifocal';
+  }
+  return null;
 }
 
 const LENTE_CATARATA = 'catarata';

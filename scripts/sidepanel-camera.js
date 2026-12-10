@@ -525,7 +525,6 @@ async function captureAndProcess() {
     // grau dilatado para a refração dinâmica.
     if (captureMode === 'estatica') {
       displayCameraResults(validated); // mostra os valores capturados p/ conferência
-      document.getElementById('receitaOculosOption')?.classList.add('hidden');
       const refr = validated.refracao;
       let ok = false;
       if (refr && (refr.od || refr.oe)) {
@@ -639,14 +638,10 @@ function displayCameraResults(data) {
       document.getElementById('refOeCil').value = '';
       document.getElementById('refOeEixo').value = '';
     }
-
-    document.getElementById('receitaOculosOption').classList.remove('hidden');
   } else {
-    // Refração ausente ou bloqueada: esconder a seção e a opção de receita para
-    // que valores de uma captura anterior não fiquem visíveis como se fossem
-    // desta (v5.4.0 — antes, refracao nunca chegava aqui nula sem falha total).
+    // Refração ausente ou bloqueada: esconder a seção para que valores de uma
+    // captura anterior não fiquem visíveis como se fossem desta (v5.4.0).
     refracaoSection.classList.add('hidden');
-    document.getElementById('receitaOculosOption')?.classList.add('hidden');
   }
 
   updateDataSummary();

@@ -930,9 +930,8 @@ async function injectAll(force = false) {
     }
   }
 
-  // Exames (câmera)
+  // Exames (câmera) — captura preenche somente a aba Refração (nunca Receita de óculos).
   if (temCamera) {
-    const receitaCheckbox = document.getElementById('injectReceitaCheckbox');
     combinedData.exames = {
       tonometria: {
         od: cameraData.tonometria ? parseClinicalInt(cameraData.tonometria.od) : null,
@@ -942,19 +941,17 @@ async function injectAll(force = false) {
         od: cameraData.paquimetria ? parseClinicalInt(cameraData.paquimetria.od) : null,
         oe: cameraData.paquimetria ? parseClinicalInt(cameraData.paquimetria.oe) : null
       },
-      refracao: cameraData.refracao,
-      injectReceita: receitaCheckbox ? receitaCheckbox.checked : true
+      refracao: cameraData.refracao
     };
   }
 
-  // Se a consulta foi finalizada (há áudio fora de dilatação) e a conduta não
-  // prescreveu óculos, sinaliza ao content script para apagar eventual receita
-  // de óculos previamente injetada pelo ticket (sem tocar na aba Refração).
-  if (combinedData.audio && !audioData?.dilatacaoDetectada && !condutaPrescreveuOculos(combinedData.audio.conduta)) {
-    combinedData.clearReceitaOculos = true;
-    if (combinedData.exames) {
-      combinedData.exames.injectReceita = false;
-    }
+  // Quando a consulta finaliza (áudio fora de dilatação) e a conduta prescreve óculos,
+  // sinaliza ao content script para copiar a Refração Dinâmica final (+ Adição e observações
+  // de multifocal/bifocal) direto da tela para a aba Receita de óculos.
+  if (combinedData.audio && !audioData?.dilatacaoDetectada && condutaPrescreveuOculos(combinedData.audio.conduta)) {
+    combinedData.copiarRefracaoParaReceita = {
+      tipoLente: tipoLentePrescritaNaConduta(combinedData.audio.conduta),
+    };
   }
 
   // 6. Enviar para content script (sem retry com executeScript — evita instâncias duplicadas)
@@ -1056,12 +1053,14 @@ async function injectAll(force = false) {
       console.log('[InjectAll] Fase 2 concluída — pausa retomada removida da fila.');
     }
 
-    if (injectResp.receitaOculosCleared === true) {
-      console.log('[InjectAll] Prescrição de óculos injetada foi apagada automaticamente (conduta sem prescrição de óculos).');
-      showSuccess('Dados injetados! Receita de óculos apagada (sem prescrição).');
+    if (injectResp.receitaOculosCopied === true) {
+      console.log('[InjectAll] Receita de óculos preenchida a partir da Refração Dinâmica.');
+      showSuccess('Dados injetados! Receita de óculos copiada da Refração.');
     } else {
-      if (injectResp.receitaOculosClearReason === 'modified_manually') {
-        console.log('[InjectAll] Prescrição de óculos mantida — valores diferem do grau injetado pelo ticket (edição manual).');
+      if (injectResp.receitaOculosCopyReason === 'receita_ja_preenchida') {
+        console.log('[InjectAll] Receita de óculos já preenchida manualmente — mantida sem sobrescrever.');
+      } else if (injectResp.receitaOculosCopyReason === 'refracao_vazia') {
+        console.log('[InjectAll] Refração Dinâmica vazia — Receita de óculos não preenchida.');
       }
       showSuccess();
     }
@@ -1350,11 +1349,6 @@ function clearAll(options = { clearAudio: true, clearCamera: true }) {
       if (tonometriaSection) tonometriaSection.classList.add('hidden');
       if (paquimetriaSection) paquimetriaSection.classList.add('hidden');
       if (refracaoSection) refracaoSection.classList.add('hidden');
-      
-      const receitaOption = document.getElementById('receitaOculosOption');
-      const receitaCheckbox = document.getElementById('injectReceitaCheckbox');
-      if (receitaOption) receitaOption.classList.add('hidden');
-      if (receitaCheckbox) receitaCheckbox.checked = true;
 
       const banner = document.getElementById('refractionWarningBanner');
       if (banner) banner.remove();

@@ -47,6 +47,7 @@ const FALLBACK_IDS = {
   'refracao.oe.esf': 'prontuario_resp_78074_259526',
   'refracao.oe.cil': 'prontuario_resp_78074_259527',
   'refracao.oe.eixo': 'prontuario_resp_78074_259528',
+  'refracao.adicao': 'prontuario_resp_78074_259532',
   // ── Refração ESTÁTICA (pós-dilatação) — mesma aba tdCadastro-78074 ──
   // IDs LIDOS DA PÁGINA em 2026-07-30 (inspeção direta do DOM com o prontuário
   // aberto na aba Refração), não inferidos. Ordem no documento dentro de
@@ -80,7 +81,9 @@ const FALLBACK_IDS = {
   'receitaOculos.od.eixo': 'od_eixo',
   'receitaOculos.oe.esf': 'oe_esferico',
   'receitaOculos.oe.cil': 'oe_cilindrico',
-  'receitaOculos.oe.eixo': 'oe_eixo'
+  'receitaOculos.oe.eixo': 'oe_eixo',
+  'receitaOculos.adicao': 'adicaoOculos',
+  'receitaOculos.observacao': 'observacaoOculos'
 };
 
 // IDs conhecidos da refração DINÂMICA (alvo do OCR normal). Guarda de segurança:
@@ -112,6 +115,7 @@ const TAB_IDS = {
   refracao: 'tdCadastro-78074',
   conduta: 'tdCadastro-89707',
   receitas: 'tdCadastro-78735',
+  receitaOculos: 'tdCadastro-oculos',
   atendimento: 'tdCadastro-78073',
   retorno: 'tdCadastro-80697'
 };
@@ -189,7 +193,8 @@ class ShospFieldDetector {
       biomicroscopia: ['biomicroscopia', 'anterior', 'bio'],
       fundoscopia: ['fundoscopia', 'fundo', 'mapeamento'],
       glaucoma: ['glaucoma', 'pressão', 'pressao', 'tonometria'],
-      refracao: ['refracao', 'refração', 'óculos', 'oculos', 'grau'],
+      receitaOculos: ['receita de óculos', 'receita de oculos'],
+      refracao: ['refracao', 'refração', 'grau'],
       conduta: ['conduta', 'tratamento'],
       receitas: ['receitas', 'receita', 'receituário', 'receituario'],
       atendimento: ['atendimento', 'anamnese', 'história', 'clinica', 'clínica', 'geral'],
@@ -769,10 +774,11 @@ class ShospInjector {
     tab.click();
 
     // v5.1: substitui setTimeout(800) fixo por espera ativa pelo container
-    // específico da aba (divTextoProntuarioServico<num>). Se aparecer antes
-    // do teto (TAB_LOAD_DELAY), prossegue imediatamente — reduzindo latência
-    // em máquinas rápidas e dando margem em máquinas lentas.
-    const containerSelector = `[id*="divTextoProntuarioServico${tabNumber}"]`;
+    // específico da aba (divTextoProntuarioServico<num> ou #divCadastro-oculos).
+    // Se aparecer antes do teto (TAB_LOAD_DELAY), prossegue imediatamente.
+    const containerSelector = tabId === 'tdCadastro-oculos'
+      ? '#divCadastro-oculos'
+      : `[id*="divTextoProntuarioServico${tabNumber}"]`;
     const start = Date.now();
     const POLL = 80;
     while (Date.now() - start < TAB_LOAD_DELAY) {
@@ -797,6 +803,7 @@ class ShospInjector {
       'Fundoscopia': 'tdCadastro-78727',
       'Biomicroscopia': 'tdCadastro-78728',
       'Receitas': 'tdCadastro-78735',
+      'Receita de óculos': 'tdCadastro-oculos',
       'Retorno': 'tdCadastro-80697',
       'Conduta': 'tdCadastro-89707'
     };
@@ -1032,125 +1039,216 @@ class ShospInjector {
       }
     }
 
-    if (fieldType === 'receitaOculos' && filled) {
-      const state = await this._readReceitaOculosState(200);
-      if (state.foundCount > 0 && !state.isEmpty) {
-        this._recordInjectedReceitaSnapshot(state.snapshot);
-      }
-    }
-
     return filled;
   }
 
-  _getInjectedReceitaHistory() {
-    if (typeof window !== 'undefined') {
-      if (!Array.isArray(window.__shospInjectedReceitaHistory)) {
-        window.__shospInjectedReceitaHistory = [];
-      }
-      return window.__shospInjectedReceitaHistory;
-    }
-    if (!Array.isArray(this._localReceitaHistory)) {
-      this._localReceitaHistory = [];
-    }
-    return this._localReceitaHistory;
-  }
-
-  _normalizeReceitaFieldValue(raw, kind) {
+  _isZeroOrEmptyCil(raw) {
     const s = String(raw == null ? '' : raw).trim();
-    if (!s) return '';
-    if (kind === 'eixo') {
-      const clean = s.replace(/[°º]/g, '').trim();
-      const n = parseInt(clean, 10);
-      return isNaN(n) ? clean.toLowerCase() : String(n);
-    }
-    const clean = s.replace(/−/g, '-').replace(/,/g, '.').replace(/^([+-])\s+/, '$1');
-    const n = parseFloat(clean);
-    if (!isNaN(n)) return n === 0 ? '0.00' : n.toFixed(2);
-    return clean.toLowerCase();
+    if (!s) return true;
+    const n = parseFloat(s.replace(/−/g, '-').replace(/,/g, '.').replace(/^([+-])\s+/, '$1'));
+    return !isNaN(n) && n === 0;
   }
 
-  async _readReceitaOculosState(firstWaitMs = 200) {
-    const fields = [
-      ['od.esf', 'esf'],
-      ['od.cil', 'cil'],
-      ['od.eixo', 'eixo'],
-      ['oe.esf', 'esf'],
-      ['oe.cil', 'cil'],
-      ['oe.eixo', 'eixo']
-    ];
-    const inputs = [];
-    const snapshot = {};
-    let foundCount = 0;
-
-    for (let i = 0; i < fields.length; i++) {
-      const [key, kind] = fields[i];
-      const fieldId = this.detector.getFieldId(`receitaOculos.${key}`);
-      let input = null;
-      if (fieldId) {
-        input = await waitForElement(() => document.getElementById(fieldId), i === 0 ? firstWaitMs : 200);
-      }
-      if (input) {
-        inputs.push(input);
-        foundCount++;
-        snapshot[key] = this._normalizeReceitaFieldValue(input.value, kind);
-      } else {
-        snapshot[key] = '';
-      }
-    }
-
-    const isEmpty = Object.values(snapshot).every(v => v === '');
-    return { inputs, snapshot, foundCount, isEmpty };
-  }
-
-  _snapshotsEqual(a, b) {
-    if (!a || !b) return false;
-    const keys = ['od.esf', 'od.cil', 'od.eixo', 'oe.esf', 'oe.cil', 'oe.eixo'];
-    return keys.every(k => a[k] === b[k]);
-  }
-
-  _recordInjectedReceitaSnapshot(snapshot) {
-    const history = this._getInjectedReceitaHistory();
-    const existingIdx = history.findIndex(item => this._snapshotsEqual(item, snapshot));
-    if (existingIdx !== -1) {
-      history.splice(existingIdx, 1);
-    }
-    history.push(snapshot);
-    while (history.length > 10) history.shift();
-  }
-
-  async clearInjectedReceitaOculos() {
-    const history = this._getInjectedReceitaHistory();
-    if (history.length === 0) {
-      return { cleared: false, reason: 'no_history' };
-    }
-
-    const tabId = this.detector.getTabId('receitas');
-    if (!tabId || !(await this.clickTab(tabId))) {
-      contentLogger.warn('[ReceitaOculos] Aba Receitas não encontrada — limpeza ignorada');
-      return { cleared: false, reason: 'tab_not_found' };
-    }
-
-    const state = await this._readReceitaOculosState(2000);
-    if (state.foundCount === 0) {
-      return { cleared: false, reason: 'fields_not_found' };
-    }
-    if (state.isEmpty) {
-      return { cleared: false, reason: 'already_empty' };
-    }
-
-    for (let i = history.length - 1; i >= 0; i--) {
-      if (this._snapshotsEqual(history[i], state.snapshot)) {
-        for (const input of state.inputs) {
-          setInputValue(input, '');
+  async _readRefracaoDinamicaFromDom() {
+    const readEyes = () => {
+      const out = { od: { esf: '', cil: '', eixo: '' }, oe: { esf: '', cil: '', eixo: '' } };
+      let found = 0;
+      for (const eye of ['od', 'oe']) {
+        for (const prop of ['esf', 'cil', 'eixo']) {
+          const id = this.detector.getFieldId(`refracao.${eye}.${prop}`);
+          const el = id ? document.getElementById(id) : null;
+          if (el) {
+            found++;
+            out[eye][prop] = String(el.value == null ? '' : el.value).trim();
+          }
         }
-        history.splice(i, 1);
-        contentLogger.success('[ReceitaOculos] Prescrição de óculos apagada (sem prescrição na conduta)');
-        return { cleared: true, reason: 'cleared' };
+      }
+      return { out, found };
+    };
+
+    let { out, found } = readEyes();
+    if (found === 0) {
+      const refTabId = this.detector.getTabId('refracao');
+      if (refTabId && (await this.clickTab(refTabId))) {
+        await waitForElement(() => {
+          const id = this.detector.getFieldId('refracao.od.esf');
+          return id ? document.getElementById(id) : null;
+        }, 2000);
+        ({ out, found } = readEyes());
       }
     }
 
-    contentLogger.info('[ReceitaOculos] Prescrição mantida — valores diferem do grau injetado (edição manual detectada)');
-    return { cleared: false, reason: 'modified_manually' };
+    for (const eye of ['od', 'oe']) {
+      if (this._isZeroOrEmptyCil(out[eye].cil)) {
+        out[eye].cil = '';
+        out[eye].eixo = '';
+      }
+    }
+
+    const adicaoId = this.detector.getFieldId('refracao.adicao');
+    const adicaoEl = adicaoId ? document.getElementById(adicaoId) : null;
+    if (adicaoEl) found++;
+    const adicao = adicaoEl ? String(adicaoEl.value == null ? '' : adicaoEl.value).trim() : '';
+
+    const isCheckboxChecked = (val) => {
+      const scope = document.querySelector?.('#divCategoriaProntuarioAtendimento-78074') || document;
+      const direct = scope.querySelector?.(`input[type="checkbox"][value="${val}"]`);
+      if (direct) return !!direct.checked;
+      return !!scope.querySelector?.(`input[type="checkbox"][value="${val}"]:checked`);
+    };
+    const multifocalChecked = isCheckboxChecked('MULTIFOCAL');
+    const bifocalChecked = isCheckboxChecked('BIFOCAL');
+
+    const isEmpty = ![
+      out.od.esf, out.od.cil, out.od.eixo,
+      out.oe.esf, out.oe.cil, out.oe.eixo,
+      adicao
+    ].some(Boolean);
+
+    return {
+      od: out.od,
+      oe: out.oe,
+      adicao,
+      multifocalChecked,
+      bifocalChecked,
+      isEmpty,
+      foundCount: found
+    };
+  }
+
+  _findObservacaoOculosElements() {
+    const textareaId = this.detector.getFieldId('receitaOculos.observacao');
+    const textarea = textareaId ? document.getElementById(textareaId) : null;
+    const frElement =
+      textarea?.previousElementSibling?.querySelector?.('.fr-element') ||
+      textarea?.parentElement?.querySelector?.('.fr-box .fr-element') ||
+      document.querySelector?.('#divCadastro-oculos .fr-box .fr-element') ||
+      null;
+    return { textarea, frElement };
+  }
+
+  _hasAnyReceitaOculosContent() {
+    for (const eye of ['od', 'oe']) {
+      for (const prop of ['esf', 'cil', 'eixo']) {
+        const id = this.detector.getFieldId(`receitaOculos.${eye}.${prop}`);
+        const el = id ? document.getElementById(id) : null;
+        if (el && String(el.value || '').trim()) return true;
+      }
+    }
+    const adicaoId = this.detector.getFieldId('receitaOculos.adicao');
+    const adicaoEl = adicaoId ? document.getElementById(adicaoId) : null;
+    if (adicaoEl && String(adicaoEl.value || '').trim()) return true;
+
+    const { textarea, frElement } = this._findObservacaoOculosElements();
+    const frText = frElement
+      ? String(frElement.innerText ?? frElement.textContent ?? frElement.innerHTML ?? '')
+        .replace(/<[^>]*>/g, '')
+        .replace(/\u00a0/g, ' ')
+        .trim()
+      : '';
+    if (frText) return true;
+
+    const taText = textarea
+      ? String(textarea.value || '')
+        .replace(/<[^>]*>/g, '')
+        .replace(/\u00a0/g, ' ')
+        .trim()
+      : '';
+    if (taText) return true;
+
+    return false;
+  }
+
+  async copyRefracaoDinamicaParaReceitaOculos(options) {
+    const ref = await this._readRefracaoDinamicaFromDom();
+    if (ref.foundCount === 0) {
+      contentLogger.warn('[ReceitaOculos] Campos da Refração Dinâmica não encontrados no DOM');
+      return { copied: false, reason: 'refracao_nao_encontrada' };
+    }
+    if (ref.isEmpty) {
+      contentLogger.info('[ReceitaOculos] Refração Dinâmica vazia — nada copiado para Receita de óculos');
+      return { copied: false, reason: 'refracao_vazia' };
+    }
+
+    let tipoLente = null;
+    if (ref.multifocalChecked && !ref.bifocalChecked) {
+      tipoLente = 'multifocal';
+    } else if (ref.bifocalChecked && !ref.multifocalChecked) {
+      tipoLente = 'bifocal';
+    } else {
+      tipoLente = (options && options.tipoLente) || null;
+    }
+
+    let observacao = null;
+    if (tipoLente === 'multifocal') {
+      observacao = 'Lentes multifocais\nMedir distância interpupilar';
+    } else if (tipoLente === 'bifocal') {
+      observacao = 'Lentes bifocais\nMedir distância interpupilar';
+    }
+
+    const tabId = this.detector.getTabId('receitaOculos');
+    if (tabId && !(await this.clickTab(tabId))) {
+      contentLogger.warn('[ReceitaOculos] Aba Receita de óculos não encontrada — cópia abortada');
+      return { copied: false, reason: 'tab_not_found' };
+    }
+
+    const firstId = this.detector.getFieldId('receitaOculos.od.esf');
+    if (firstId) {
+      await waitForElement(() => document.getElementById(firstId), 2000);
+    }
+
+    if (this._hasAnyReceitaOculosContent()) {
+      contentLogger.info('[ReceitaOculos] Receita de óculos já possui preenchimento manual — mantida sem sobrescrever');
+      return { copied: false, reason: 'receita_ja_preenchida' };
+    }
+
+    for (const eye of ['od', 'oe']) {
+      for (const prop of ['esf', 'cil', 'eixo']) {
+        const fieldId = this.detector.getFieldId(`receitaOculos.${eye}.${prop}`);
+        if (!fieldId) continue;
+        const input = await waitForElement(() => document.getElementById(fieldId), 200);
+        if (!input) continue;
+        const val = ref[eye][prop] || '';
+        setInputValue(input, val);
+        if (val) highlightElement(input);
+      }
+    }
+
+    if (ref.adicao) {
+      const adicaoId = this.detector.getFieldId('receitaOculos.adicao');
+      if (adicaoId) {
+        const adicaoInput = await waitForElement(() => document.getElementById(adicaoId), 200);
+        if (adicaoInput) {
+          setInputValue(adicaoInput, ref.adicao);
+          highlightElement(adicaoInput);
+        }
+      }
+    }
+
+    if (observacao) {
+      let { textarea, frElement } = this._findObservacaoOculosElements();
+      const precisaEsperarFroala = !frElement && (
+        textarea?.classList?.contains?.('editorFroala') ||
+        !!document.querySelector?.('#divCadastro-oculos .fr-box')
+      );
+      if (precisaEsperarFroala) {
+        for (let w = 0; w < 1500; w += 150) {
+          ({ textarea, frElement } = this._findObservacaoOculosElements());
+          if (frElement) break;
+          await new Promise(r => setTimeout(r, 150));
+        }
+      }
+      if (frElement) {
+        await setFroalaValueSynced(frElement, this._toFroalaHtml(observacao));
+        highlightElement(frElement);
+      } else if (textarea) {
+        setInputValue(textarea, observacao);
+        highlightElement(textarea);
+      }
+    }
+
+    contentLogger.success('[ReceitaOculos] Receita de óculos preenchida a partir da Refração Dinâmica');
+    return { copied: true, reason: 'copied', hasAdicao: !!ref.adicao, tipoLente };
   }
 
   async injectExamesNormais(data) {
@@ -1628,18 +1726,7 @@ class ShospInjector {
       }
     }
 
-    // Limpar receita de óculos injetada quando a consulta terminou sem prescrição de óculos.
-    // Roda ANTES do bloco `data.exames` para preservar a ordem Receitas -> Refração.
-    let receitaOculosCleared = false;
-    let receitaOculosClearReason = null;
-    if (data.clearReceitaOculos) {
-      const clearRes = await this.clearInjectedReceitaOculos();
-      receitaOculosCleared = !!clearRes.cleared;
-      receitaOculosClearReason = clearRes.reason || null;
-      if (receitaOculosCleared) fieldsInjected++;
-    }
-
-    // Inject exam data (camera)
+    // Inject exam data (camera) — captura preenche somente Refração Dinâmica (nunca Receita de óculos).
     if (data.exames) {
       if (data.exames.tonometria) {
         if (await this.fillOdOeInputs('glaucoma', 'tonometria', data.exames.tonometria)) {
@@ -1652,16 +1739,21 @@ class ShospInjector {
         }
       }
       if (data.exames.refracao) {
-        // Receitas ANTES da refração: clicar na aba Receitas após preencher Refração
-        // causava re-inicialização dos campos e apagava os valores injetados.
-        if (data.exames.injectReceita !== false) {
-          await this.fillRefractionFields('receitas', 'receitaOculos', data.exames.refracao);
-        }
-        // Refração sempre por último — nada mais navega para outra aba depois.
         if (await this.fillRefractionFields('refracao', 'refracao', data.exames.refracao)) {
           fieldsInjected++;
         }
       }
+    }
+
+    // Copiar Refração Dinâmica (+ Adição e observações multifocal/bifocal) para Receita de óculos
+    // ao encerrar a consulta com prescrição positiva de óculos.
+    let receitaOculosCopied = false;
+    let receitaOculosCopyReason = null;
+    if (data.copiarRefracaoParaReceita) {
+      const copyRes = await this.copyRefracaoDinamicaParaReceitaOculos(data.copiarRefracaoParaReceita);
+      receitaOculosCopied = !!copyRes.copied;
+      receitaOculosCopyReason = copyRes.reason || null;
+      if (receitaOculosCopied) fieldsInjected++;
     }
 
     // ── Verificação de persistência (fonte real do save) ──
@@ -1720,7 +1812,7 @@ class ShospInjector {
     }
 
     contentLogger.success(`Injeção concluída: ${fieldsInjected} campos`);
-    return { success: fieldsInjected > 0, fieldsInjected, warnings, readback, receitaOculosCleared, receitaOculosClearReason };
+    return { success: fieldsInjected > 0, fieldsInjected, warnings, readback, receitaOculosCopied, receitaOculosCopyReason };
   }
 }
 

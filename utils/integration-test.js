@@ -2079,7 +2079,7 @@ test('[V51-2] Fallback Y-position é desativado por padrão', () => {
 });
 
 test('[V51-3] injectAll retorna warnings array', () => {
-  expect(contentJsSource).toContain('return { success: fieldsInjected > 0, fieldsInjected, warnings, readback, receitaOculosCleared, receitaOculosClearReason };');
+  expect(contentJsSource).toContain('return { success: fieldsInjected > 0, fieldsInjected, warnings, readback, receitaOculosCopied, receitaOculosCopyReason };');
 });
 
 test('[RECHECK-1] recheck de fidelidade roda após a injeção, com o readback do content script', () => {
@@ -10354,36 +10354,71 @@ async function _fase1AuditoriaTests() {
   });
 }
 
-async function _receitaAutoLimpezaTests() {
+async function _receitaFinalizacaoTests() {
   const vmMod = require('vm');
   const constantsSrc = readSrcNormalized('scripts', 'sidepanel-constants.js');
   const injSrc = readSrcNormalized('scripts', 'sidepanel-injection.js');
   const contentSrc = readSrcNormalized('src', 'content.js');
 
-  function criarInjectorSandbox(initialValues = {}) {
+  function criarInjectorSandbox(initialValues = {}, opts = {}) {
     const inputs = {};
     const keys = [
       'receitaOculos.od.esf', 'receitaOculos.od.cil', 'receitaOculos.od.eixo',
       'receitaOculos.oe.esf', 'receitaOculos.oe.cil', 'receitaOculos.oe.eixo',
+      'receitaOculos.adicao',
       'refracao.od.esf', 'refracao.od.cil', 'refracao.od.eixo',
       'refracao.oe.esf', 'refracao.oe.cil', 'refracao.oe.eixo',
+      'refracao.adicao',
+      'refracaoEstatica.od.esf', 'refracaoEstatica.od.cil', 'refracaoEstatica.od.eixo',
+      'refracaoEstatica.oe.esf', 'refracaoEstatica.oe.cil', 'refracaoEstatica.oe.eixo',
     ];
     for (const k of keys) {
       inputs[k] = { id: k, value: initialValues[k] || '' };
     }
+
+    const obsFrElement = { innerHTML: opts.obsFrHtml || '', innerText: opts.obsFrText || '' };
+    const obsTextarea = {
+      id: 'receitaOculos.observacao',
+      value: initialValues['receitaOculos.observacao'] || '',
+      classList: { contains: (c) => c === 'editorFroala' },
+      previousElementSibling: {
+        querySelector: (sel) => (sel === '.fr-element' ? obsFrElement : null),
+      },
+      parentElement: {
+        querySelector: (sel) => (sel === '.fr-box .fr-element' ? obsFrElement : null),
+      },
+    };
+    inputs['receitaOculos.observacao'] = obsTextarea;
+
+    const checkboxes = {
+      MULTIFOCAL: { checked: !!opts.multifocalChecked },
+      BIFOCAL: { checked: !!opts.bifocalChecked },
+    };
+
     const tabClicks = [];
     const ini = contentSrc.indexOf('class ShospInjector {');
     const fim = contentSrc.indexOf('const fieldDetector = new ShospFieldDetector();');
     const sb = {
       document: {
         getElementById: (id) => inputs[id] || null,
-        querySelector: () => null,
+        querySelector: (sel) => {
+          if (sel === '#divCategoriaProntuarioAtendimento-78074') {
+            return {
+              querySelector: (subSel) => {
+                if (subSel.includes('value="MULTIFOCAL"')) return checkboxes.MULTIFOCAL;
+                if (subSel.includes('value="BIFOCAL"')) return checkboxes.BIFOCAL;
+                return null;
+              },
+            };
+          }
+          if (sel === '#divCadastro-oculos .fr-box .fr-element') return obsFrElement;
+          return null;
+        },
         querySelectorAll: () => [],
       },
       window: {
         HTMLInputElement: { prototype: {} },
         HTMLTextAreaElement: { prototype: {} },
-        __shospInjectedReceitaHistory: [],
       },
       Event: function (t) { this.type = t; },
       KeyboardEvent: function (t) { this.type = t; },
@@ -10399,34 +10434,44 @@ async function _receitaAutoLimpezaTests() {
     vmMod.runInContext(
       _extractFn(contentSrc, '_plainTextToFroalaHtml') + '\n' +
       _extractFn(contentSrc, '_sanitizeFroalaText') + '\n' +
-      'async function setFroalaValueSynced(el, v){ el.innerHTML = _sanitizeFroalaText(v); return { ok: true }; }\n' +
+      'async function setFroalaValueSynced(el, v){ const clean = _sanitizeFroalaText(v); el.innerHTML = clean; if (el === obsFrRef) obsTaRef.value = clean; return { ok: true }; }\n' +
       'function setInputValue(el, v){ el.value = v; }\n' +
-      'function formatEsf(v){ const n = parseFloat(String(v).replace(",", ".")); return isNaN(n) ? String(v) : (n >= 0 ? "+" + n.toFixed(2) : n.toFixed(2)); }\n' +
-      'function formatCil(v){ const n = parseFloat(String(v).replace(",", ".")); return isNaN(n) ? String(v) : (n === 0 ? "0.00" : n.toFixed(2)); }\n' +
+      'function formatEsf(v){ const n = parseFloat(String(v).replace(",", ".")); return isNaN(n) ? String(v) : (n >= 0 ? "+" + n.toFixed(2).replace(".", ",") : n.toFixed(2).replace(".", ",")); }\n' +
+      'function formatCil(v){ const n = parseFloat(String(v).replace(",", ".")); return isNaN(n) ? String(v) : (n === 0 ? "" : n.toFixed(2).replace(".", ",")); }\n' +
       'function parseRefEixo(v){ const n = parseInt(String(v), 10); return isNaN(n) ? null : n; }\n' +
       'async function waitForElement(fn){ return fn(); }\n' +
       'function highlightElement(){}\n' +
       contentSrc.slice(ini, fim),
-      sb
+      Object.assign(sb, { obsFrRef: obsFrElement, obsTaRef: obsTextarea })
     );
     const Injector = vmMod.runInContext('ShospInjector', sb);
     const inj = new Injector({
       async refresh() {},
-      getTabId: (sec) => ({ receitas: 'tdCadastro-78735', refracao: 'tdCadastro-78074', retorno: 'tdCadastro-80697', conduta: 'tdCadastro-89707' }[sec] || null),
+      getTabId: (sec) => ({
+        receitas: 'tdCadastro-78735',
+        receitaOculos: 'tdCadastro-oculos',
+        refracao: 'tdCadastro-78074',
+        retorno: 'tdCadastro-80697',
+        conduta: 'tdCadastro-89707',
+      }[sec] || null),
       getFieldId: (k) => k,
     });
     inj.clickTab = async (tabId) => { tabClicks.push(tabId); return true; };
     inj.findFrElementsInTab = () => [{ innerHTML: '' }, { innerHTML: '' }];
-    return { inj, inputs, tabClicks, sb };
+    return { inj, inputs, obsFrElement, obsTextarea, tabClicks, sb };
   }
 
-  test('[REC-AUTO-1] condutaPrescreveuOculos distingue prescrição positiva de negações, manutenção e condutas sem óculos', () => {
-    const condutaPrescreveuOculos = new Function(
-      _extractFn(constantsSrc, 'condutaPrescreveuOculos') + '\nreturn condutaPrescreveuOculos;'
+  test('[REC-FINAL-1] condutaPrescreveuOculos e tipoLentePrescritaNaConduta identificam prescrição positiva e tipo de lente', () => {
+    const { condutaPrescreveuOculos, tipoLentePrescritaNaConduta } = new Function(
+      _extractFn(constantsSrc, '_clausulasPrescricaoOculos') + '\n' +
+      _extractFn(constantsSrc, 'condutaPrescreveuOculos') + '\n' +
+      _extractFn(constantsSrc, 'tipoLentePrescritaNaConduta') + '\n' +
+      'return { condutaPrescreveuOculos, tipoLentePrescritaNaConduta };'
     )();
 
     expect(condutaPrescreveuOculos('Prescrição de óculos')).toBe(true);
     expect(condutaPrescreveuOculos('Prescrição de óculos multifocais com orientações sobre o uso')).toBe(true);
+    expect(condutaPrescreveuOculos('Prescrição de óculos bifocais')).toBe(true);
     expect(condutaPrescreveuOculos('Prescrição de óculos para longe')).toBe(true);
     expect(condutaPrescreveuOculos('Prescrição de óculos para perto')).toBe(true);
     expect(condutaPrescreveuOculos('Retorno 6 meses\nPrescrição de óculos')).toBe(true);
@@ -10438,122 +10483,158 @@ async function _receitaAutoLimpezaTests() {
     expect(condutaPrescreveuOculos('Sem nova prescrição de óculos')).toBe(false);
     expect(condutaPrescreveuOculos('Manutenção do óculos atual')).toBe(false);
     expect(condutaPrescreveuOculos('Retorno 6 meses')).toBe(false);
-    expect(condutaPrescreveuOculos('Encaminhamento: Retina')).toBe(false);
     expect(condutaPrescreveuOculos(null)).toBe(false);
     expect(condutaPrescreveuOculos('')).toBe(false);
+
+    expect(tipoLentePrescritaNaConduta('Prescrição de óculos multifocais com orientações sobre o uso')).toBe('multifocal');
+    expect(tipoLentePrescritaNaConduta('Retorno anual\nPrescrição de óculos progressivos')).toBe('multifocal');
+    expect(tipoLentePrescritaNaConduta('Prescrição de óculos bifocais')).toBe('bifocal');
+    expect(tipoLentePrescritaNaConduta('Prescrição de óculos para longe')).toBe(null);
+    expect(tipoLentePrescritaNaConduta('Prescrição de óculos')).toBe(null);
+    expect(tipoLentePrescritaNaConduta('Sem prescrição de óculos multifocais')).toBe(null);
+    expect(tipoLentePrescritaNaConduta('Manutenção do óculos multifocal atual')).toBe(null);
   });
 
-  await testAsync('[REC-AUTO-2] clearReceitaOculos apaga a receita injetada mesmo após reformatação do SHOSP e preserva a aba Refração', async () => {
-    const { inj, inputs } = criarInjectorSandbox();
+  await testAsync('[REC-FINAL-2] captura OCR injeta somente na Refração Dinâmica e nunca preenche Receita de óculos', async () => {
+    const { inj, inputs, tabClicks } = criarInjectorSandbox();
 
     await inj.injectAll({
       exames: {
         refracao: {
           od: { esf: '+1.25', cil: '-0.50', eixo: 90 },
-          oe: { esf: '+0.00', cil: '0.00', eixo: null },
+          oe: { esf: '-0.75', cil: '-0.25', eixo: 180 },
         },
-        injectReceita: true,
       },
     });
-    expect(inputs['receitaOculos.od.esf'].value).toBe('+1.25');
-    expect(inputs['refracao.od.esf'].value).toBe('+1.25');
 
-    // Simula reformatação feita pelo próprio SHOSP após perder/ganhar foco
-    inputs['receitaOculos.od.esf'].value = '1,25';
-    inputs['receitaOculos.od.eixo'].value = '90°';
-    inputs['receitaOculos.oe.esf'].value = '0.00';
+    expect(inputs['refracao.od.esf'].value).toBe('+1,25');
+    expect(inputs['refracao.od.cil'].value).toBe('-0,50');
+    expect(inputs['refracao.od.eixo'].value).toBe('90');
+    expect(inputs['refracao.oe.esf'].value).toBe('-0,75');
+    expect(inputs['receitaOculos.od.esf'].value).toBe('');
+    expect(inputs['receitaOculos.oe.esf'].value).toBe('');
+    expect(tabClicks).toEqual(['tdCadastro-78074']);
+  });
+
+  await testAsync('[REC-FINAL-3] encerramento com prescrição copia Refração Dinâmica editada, limpa eixo de cil zerado, ignora Estática e mantém Adição vazia', async () => {
+    const { inj, inputs, obsFrElement, tabClicks } = criarInjectorSandbox({
+      'refracao.od.esf': '+1,50',
+      'refracao.od.cil': '0,00',
+      'refracao.od.eixo': '90',
+      'refracao.oe.esf': '+1,00',
+      'refracao.oe.cil': '-0,75',
+      'refracao.oe.eixo': '175',
+      'refracao.adicao': '',
+      'refracaoEstatica.od.esf': '+3,00',
+      'refracaoEstatica.od.cil': '-1,00',
+      'refracaoEstatica.od.eixo': '45',
+      'refracaoEstatica.oe.esf': '+2,75',
+      'refracaoEstatica.oe.cil': '-1,25',
+      'refracaoEstatica.oe.eixo': '135',
+    });
 
     const resp = await inj.injectAll({
       audio: {
         tipo: 'retorno',
-        retorno: 'Sem queixas.',
-        conduta: 'Sem prescrição de óculos',
+        retorno: 'Queixa visual para longe.',
+        conduta: 'Prescrição de óculos para longe',
         tratamento: 'Sem prescrição de tratamento',
       },
-      clearReceitaOculos: true,
+      copiarRefracaoParaReceita: { tipoLente: null },
     });
 
-    expect(resp.receitaOculosCleared).toBe(true);
-    expect(resp.receitaOculosClearReason).toBe('cleared');
-    expect(inputs['receitaOculos.od.esf'].value).toBe('');
+    expect(resp.receitaOculosCopied).toBe(true);
+    expect(resp.receitaOculosCopyReason).toBe('copied');
+    expect(tabClicks.includes('tdCadastro-oculos')).toBe(true);
+    expect(inputs['receitaOculos.od.esf'].value).toBe('+1,50');
     expect(inputs['receitaOculos.od.cil'].value).toBe('');
     expect(inputs['receitaOculos.od.eixo'].value).toBe('');
-    expect(inputs['receitaOculos.oe.esf'].value).toBe('');
-    expect(inputs['receitaOculos.oe.cil'].value).toBe('');
-    expect(inputs['receitaOculos.oe.eixo'].value).toBe('');
-
-    expect(inputs['refracao.od.esf'].value).toBe('+1.25');
-    expect(inputs['refracao.od.cil'].value).toBe('-0.50');
-    expect(inputs['refracao.od.eixo'].value).toBe('90');
-    expect(inputs['refracao.oe.esf'].value).toBe('+0.00');
-    expect(inputs['refracao.oe.cil'].value).toBe('0.00');
+    expect(inputs['receitaOculos.oe.esf'].value).toBe('+1,00');
+    expect(inputs['receitaOculos.oe.cil'].value).toBe('-0,75');
+    expect(inputs['receitaOculos.oe.eixo'].value).toBe('175');
+    expect(inputs['receitaOculos.adicao'].value).toBe('');
+    expect(obsFrElement.innerHTML).toBe('');
   });
 
-  await testAsync('[REC-AUTO-3] edição manual do médico na aba Receitas protege a receita contra apagamento automático', async () => {
-    const { inj, inputs } = criarInjectorSandbox();
-
-    await inj.injectAll({
-      exames: {
-        refracao: {
-          od: { esf: '+1.25', cil: '-0.50', eixo: 90 },
-          oe: { esf: '+1.00', cil: '-0.25', eixo: 180 },
-        },
-        injectReceita: true,
-      },
+  await testAsync('[REC-FINAL-4] Adição preenchida é copiada e multifocal escreve observação em 2 linhas', async () => {
+    const { inj, inputs, obsFrElement, obsTextarea } = criarInjectorSandbox({
+      'refracao.od.esf': '+1,00',
+      'refracao.od.cil': '-0,50',
+      'refracao.od.eixo': '90',
+      'refracao.oe.esf': '+1,25',
+      'refracao.oe.cil': '',
+      'refracao.oe.eixo': '',
+      'refracao.adicao': '+2,00',
     });
-
-    // Médico ajustou manualmente o grau na aba Receitas
-    inputs['receitaOculos.od.esf'].value = '+1.50';
 
     const resp = await inj.injectAll({
       audio: {
         tipo: 'retorno',
-        retorno: 'Retorno.',
-        conduta: 'Retorno 6 meses',
+        retorno: 'Dificuldade para perto e longe.',
+        conduta: 'Prescrição de óculos multifocais com orientações sobre o uso',
         tratamento: 'Sem prescrição de tratamento',
       },
-      clearReceitaOculos: true,
+      copiarRefracaoParaReceita: { tipoLente: 'multifocal' },
     });
 
-    expect(resp.receitaOculosCleared).toBe(false);
-    expect(resp.receitaOculosClearReason).toBe('modified_manually');
-    expect(inputs['receitaOculos.od.esf'].value).toBe('+1.50');
-    expect(inputs['receitaOculos.oe.esf'].value).toBe('+1.00');
+    expect(resp.receitaOculosCopied).toBe(true);
+    expect(inputs['receitaOculos.adicao'].value).toBe('+2,00');
+    expect(obsFrElement.innerHTML).toBe('Lentes multifocais<br>Medir distância interpupilar');
+    expect(obsTextarea.value).toBe('Lentes multifocais<br>Medir distância interpupilar');
   });
 
-  await testAsync('[REC-AUTO-4] fast-path sem histórico não clica na aba Receitas e histórico suporta paciente intercalado', async () => {
-    const { inj, inputs, tabClicks } = criarInjectorSandbox({ 'receitaOculos.od.esf': '+2.00' });
-
-    // Sem histórico de receita injetada pela extensão: não pode clicar na aba Receitas nem apagar
-    const resSemHist = await inj.clearInjectedReceitaOculos();
-    expect(resSemHist).toEqual({ cleared: false, reason: 'no_history' });
-    expect(tabClicks.length).toBe(0);
-    expect(inputs['receitaOculos.od.esf'].value).toBe('+2.00');
-
-    // Paciente A recebe receita A; paciente B intercalado recebe receita B; retorno de A apaga receita A
-    await inj.fillRefractionFields('receitas', 'receitaOculos', {
-      od: { esf: '+1.00', cil: '0.00', eixo: null },
-      oe: { esf: '+1.00', cil: '0.00', eixo: null },
+  await testAsync('[REC-FINAL-5] bifocal (via conduta ou checkbox BIFOCAL da Refração) copia Adição e escreve observação bifocal em 2 linhas', async () => {
+    const s1 = criarInjectorSandbox({
+      'refracao.od.esf': 'Plano',
+      'refracao.oe.esf': '+0,25',
+      'refracao.adicao': '+2,25',
     });
-    await inj.fillRefractionFields('receitas', 'receitaOculos', {
-      od: { esf: '-2.00', cil: '-0.50', eixo: 10 },
-      oe: { esf: '-2.00', cil: '-0.50', eixo: 170 },
+    const r1 = await s1.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: 'bifocal' });
+    expect(r1.copied).toBe(true);
+    expect(r1.tipoLente).toBe('bifocal');
+    expect(s1.inputs['receitaOculos.adicao'].value).toBe('+2,25');
+    expect(s1.obsFrElement.innerHTML).toBe('Lentes bifocais<br>Medir distância interpupilar');
+
+    // Checkbox BIFOCAL marcado na aba Refração mesmo sem qualificador na conduta
+    const s2 = criarInjectorSandbox({
+      'refracao.od.esf': '+0,50',
+      'refracao.oe.esf': '+0,50',
+      'refracao.adicao': '+2,50',
+    }, { bifocalChecked: true });
+    const r2 = await s2.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null });
+    expect(r2.copied).toBe(true);
+    expect(r2.tipoLente).toBe('bifocal');
+    expect(s2.obsFrElement.innerHTML).toBe('Lentes bifocais<br>Medir distância interpupilar');
+  });
+
+  await testAsync('[REC-FINAL-6] Receita de óculos já preenchida manualmente não é sobrescrita', async () => {
+    const { inj, inputs } = criarInjectorSandbox({
+      'refracao.od.esf': '+1,00',
+      'refracao.oe.esf': '+1,00',
+      'receitaOculos.od.esf': '+1,25',
     });
 
-    inputs['receitaOculos.od.esf'].value = '+1.00';
-    inputs['receitaOculos.od.cil'].value = '0.00';
-    inputs['receitaOculos.od.eixo'].value = '';
-    inputs['receitaOculos.oe.esf'].value = '+1.00';
-    inputs['receitaOculos.oe.cil'].value = '0.00';
-    inputs['receitaOculos.oe.eixo'].value = '';
-
-    const resA = await inj.clearInjectedReceitaOculos();
-    expect(resA).toEqual({ cleared: true, reason: 'cleared' });
-    expect(inputs['receitaOculos.od.esf'].value).toBe('');
+    const res = await inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: 'multifocal' });
+    expect(res.copied).toBe(false);
+    expect(res.reason).toBe('receita_ja_preenchida');
+    expect(inputs['receitaOculos.od.esf'].value).toBe('+1,25');
     expect(inputs['receitaOculos.oe.esf'].value).toBe('');
   });
 
-  await testAsync('[REC-AUTO-5] sidepanel injectAll ativa clearReceitaOculos apenas quando há áudio sem dilatação e sem prescrição de óculos', async () => {
+  await testAsync('[REC-FINAL-7] Refração Dinâmica vazia (mesmo com Estática preenchida) não copia nada', async () => {
+    const { inj, inputs, tabClicks } = criarInjectorSandbox({
+      'refracaoEstatica.od.esf': '+2,50',
+      'refracaoEstatica.oe.esf': '+2,50',
+    });
+
+    const res = await inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: 'multifocal' });
+    expect(res.copied).toBe(false);
+    expect(res.reason).toBe('refracao_vazia');
+    expect(inputs['receitaOculos.od.esf'].value).toBe('');
+    expect(tabClicks.includes('tdCadastro-oculos')).toBe(false);
+  });
+
+  await testAsync('[REC-FINAL-8] sidepanel injectAll envia copiarRefracaoParaReceita somente com áudio fora de dilatação e prescrição positiva', async () => {
     const payloadsEnviados = [];
     const mensagensSucesso = [];
     async function rodarInjectAll({ conduta, dilatacaoDetectada, comCamera }) {
@@ -10606,7 +10687,7 @@ async function _receitaAutoLimpezaTests() {
           tabs: { query: async () => [{ id: 1, url: 'https://sistema.shosp.com.br/' }] },
         },
         document: {
-          getElementById: (id) => (id === 'injectReceitaCheckbox' ? { checked: true } : null),
+          getElementById: () => null,
           querySelector: () => null,
         },
         DilatacaoPausas: { obterRetomada: async () => null },
@@ -10621,8 +10702,8 @@ async function _receitaAutoLimpezaTests() {
           payloadsEnviados.push(msg.data);
           return {
             success: true,
-            receitaOculosCleared: !!msg.data.clearReceitaOculos,
-            receitaOculosClearReason: msg.data.clearReceitaOculos ? 'cleared' : 'no_history',
+            receitaOculosCopied: !!msg.data.copiarRefracaoParaReceita,
+            receitaOculosCopyReason: msg.data.copiarRefracaoParaReceita ? 'copied' : null,
           };
         },
         _recheckInjecao: () => {},
@@ -10635,10 +10716,11 @@ async function _receitaAutoLimpezaTests() {
       };
       vmMod.createContext(sb);
       vmMod.runInContext(
-        'const TEXTOS_SEM = 1;\n' +
         'const TEXTO_SEM_PRESCRICAO = "Sem prescrição de tratamento";\n' +
         _extractFn(constantsSrc, 'tratamentoPadrao') + '\n' +
+        _extractFn(constantsSrc, '_clausulasPrescricaoOculos') + '\n' +
         _extractFn(constantsSrc, 'condutaPrescreveuOculos') + '\n' +
+        _extractFn(constantsSrc, 'tipoLentePrescritaNaConduta') + '\n' +
         _extractFn(injSrc, '_armHideSuccess') + '\n' +
         _extractFn(injSrc, 'showSuccess') + '\n' +
         'async ' + _extractFn(injSrc, 'injectAll'),
@@ -10647,17 +10729,49 @@ async function _receitaAutoLimpezaTests() {
       await sb.injectAll(true);
     }
 
-    await rodarInjectAll({ conduta: 'Sem prescrição de óculos', dilatacaoDetectada: false, comCamera: true });
-    expect(payloadsEnviados[0].clearReceitaOculos).toBe(true);
-    expect(payloadsEnviados[0].exames.injectReceita).toBe(false);
-    expect(mensagensSucesso[0]).toContain('Receita de óculos apagada');
+    await rodarInjectAll({ conduta: 'Prescrição de óculos multifocais', dilatacaoDetectada: false, comCamera: false });
+    expect(payloadsEnviados[0].copiarRefracaoParaReceita).toEqual({ tipoLente: 'multifocal' });
+    expect(mensagensSucesso[0]).toContain('Receita de óculos copiada');
 
-    await rodarInjectAll({ conduta: 'Prescrição de óculos para longe', dilatacaoDetectada: false, comCamera: true });
-    expect(payloadsEnviados[1].clearReceitaOculos).toBe(undefined);
-    expect(payloadsEnviados[1].exames.injectReceita).toBe(true);
+    await rodarInjectAll({ conduta: 'Manutenção do óculos atual', dilatacaoDetectada: false, comCamera: true });
+    expect(payloadsEnviados[1].copiarRefracaoParaReceita).toBe(undefined);
+    expect(payloadsEnviados[1].exames.injectReceita).toBe(undefined);
 
-    await rodarInjectAll({ conduta: 'Retorno após dilatação', dilatacaoDetectada: true, comCamera: false });
-    expect(payloadsEnviados[2].clearReceitaOculos).toBe(undefined);
+    await rodarInjectAll({ conduta: 'Sem prescrição de óculos', dilatacaoDetectada: false, comCamera: false });
+    expect(payloadsEnviados[2].copiarRefracaoParaReceita).toBe(undefined);
+
+    await rodarInjectAll({ conduta: 'Prescrição de óculos', dilatacaoDetectada: true, comCamera: false });
+    expect(payloadsEnviados[3].copiarRefracaoParaReceita).toBe(undefined);
+  });
+
+  test('[REC-FINAL-9] _detectDynamicTabs separa Receita de óculos (tdCadastro-oculos) de Refração e Receitas, e FALLBACK_IDS inclui novos campos', () => {
+    const iniDet = contentSrc.indexOf('const FALLBACK_IDS = {');
+    const fimDet = contentSrc.indexOf('class ShospInjector {');
+    const tdsMock = [
+      { id: 'tdCadastro-oculos', textContent: 'Receita de óculos' },
+      { id: 'tdCadastro-78074', textContent: 'Refração' },
+      { id: 'tdCadastro-78735', textContent: 'Receitas' },
+    ];
+    const sb = {
+      document: {
+        querySelectorAll: (sel) => (sel.includes('tdCadastro') ? tdsMock : []),
+      },
+      contentLogger: { info() {}, warn() {}, error() {}, success() {}, debug() {} },
+    };
+    vmMod.createContext(sb);
+    vmMod.runInContext(contentSrc.slice(iniDet, fimDet), sb);
+    const Detector = vmMod.runInContext('ShospFieldDetector', sb);
+    const det = new Detector();
+    for (const [n, id] of Object.entries(vmMod.runInContext('TAB_IDS', sb))) det.tabCache.set(n, id);
+    for (const [p, id] of Object.entries(vmMod.runInContext('FALLBACK_IDS', sb))) det.cache.set(p, id);
+    det._detectDynamicTabs();
+
+    expect(det.getTabId('receitaOculos')).toBe('tdCadastro-oculos');
+    expect(det.getTabId('refracao')).toBe('tdCadastro-78074');
+    expect(det.getTabId('receitas')).toBe('tdCadastro-78735');
+    expect(det.getFieldId('refracao.adicao')).toBe('prontuario_resp_78074_259532');
+    expect(det.getFieldId('receitaOculos.adicao')).toBe('adicaoOculos');
+    expect(det.getFieldId('receitaOculos.observacao')).toBe('observacaoOculos');
   });
 }
 
@@ -10674,7 +10788,7 @@ async function _receitaAutoLimpezaTests() {
   await _antecedentesFamiliaresE2eTests();
   await _recuperacaoAudioTests();
   await _fase1AuditoriaTests();
-  await _receitaAutoLimpezaTests();
+  await _receitaFinalizacaoTests();
 
   console.log('\n');
   console.log('═══════════════════════════════════════════════════');

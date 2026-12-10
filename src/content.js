@@ -1171,9 +1171,9 @@ class ShospInjector {
 
     let observacao = null;
     if (tipoLente === 'multifocal') {
-      observacao = 'Lentes multifocais\nMedir distância interpupilar';
+      observacao = '\n\n\n\n\nLentes multifocais\n\nMedir distância interpupilar';
     } else if (tipoLente === 'bifocal') {
-      observacao = 'Lentes bifocais\nMedir distância interpupilar';
+      observacao = '\n\n\n\n\nLentes bifocais\n\nMedir distância interpupilar';
     }
 
     const tabId = this.detector.getTabId('receitaOculos');

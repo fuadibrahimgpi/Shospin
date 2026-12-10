@@ -1127,19 +1127,11 @@ class ShospInjector {
     return { textarea, frElement };
   }
 
-  _hasAnyReceitaOculosContent() {
-    for (const eye of ['od', 'oe']) {
-      for (const prop of ['esf', 'cil', 'eixo']) {
-        const id = this.detector.getFieldId(`receitaOculos.${eye}.${prop}`);
-        const el = id ? document.getElementById(id) : null;
-        if (el && String(el.value || '').trim()) return true;
-      }
-    }
-    const adicaoId = this.detector.getFieldId('receitaOculos.adicao');
-    const adicaoEl = adicaoId ? document.getElementById(adicaoId) : null;
-    if (adicaoEl && String(adicaoEl.value || '').trim()) return true;
+  _isInputOccupied(el) {
+    return !!(el && String(el.value || '').trim());
+  }
 
-    const { textarea, frElement } = this._findObservacaoOculosElements();
+  _isObservacaoOculosOccupied(textarea, frElement) {
     const frText = frElement
       ? String(frElement.innerText ?? frElement.textContent ?? frElement.innerHTML ?? '')
         .replace(/<[^>]*>/g, '')
@@ -1154,9 +1146,7 @@ class ShospInjector {
         .replace(/\u00a0/g, ' ')
         .trim()
       : '';
-    if (taText) return true;
-
-    return false;
+    return !!taText;
   }
 
   async copyRefracaoDinamicaParaReceitaOculos(options) {
@@ -1197,20 +1187,25 @@ class ShospInjector {
       await waitForElement(() => document.getElementById(firstId), 2000);
     }
 
-    if (this._hasAnyReceitaOculosContent()) {
-      contentLogger.info('[ReceitaOculos] Receita de óculos já possui preenchimento manual — mantida sem sobrescrever');
-      return { copied: false, reason: 'receita_ja_preenchida' };
-    }
+    let writtenCount = 0;
+    let skippedCount = 0;
+    let wroteAdicao = false;
 
     for (const eye of ['od', 'oe']) {
       for (const prop of ['esf', 'cil', 'eixo']) {
+        const val = ref[eye][prop] || '';
+        if (!val) continue;
         const fieldId = this.detector.getFieldId(`receitaOculos.${eye}.${prop}`);
         if (!fieldId) continue;
         const input = await waitForElement(() => document.getElementById(fieldId), 200);
         if (!input) continue;
-        const val = ref[eye][prop] || '';
+        if (this._isInputOccupied(input)) {
+          skippedCount++;
+          continue;
+        }
         setInputValue(input, val);
-        if (val) highlightElement(input);
+        highlightElement(input);
+        writtenCount++;
       }
     }
 
@@ -1219,8 +1214,14 @@ class ShospInjector {
       if (adicaoId) {
         const adicaoInput = await waitForElement(() => document.getElementById(adicaoId), 200);
         if (adicaoInput) {
-          setInputValue(adicaoInput, ref.adicao);
-          highlightElement(adicaoInput);
+          if (this._isInputOccupied(adicaoInput)) {
+            skippedCount++;
+          } else {
+            setInputValue(adicaoInput, ref.adicao);
+            highlightElement(adicaoInput);
+            writtenCount++;
+            wroteAdicao = true;
+          }
         }
       }
     }
@@ -1238,17 +1239,33 @@ class ShospInjector {
           await new Promise(r => setTimeout(r, 150));
         }
       }
-      if (frElement) {
+      if (this._isObservacaoOculosOccupied(textarea, frElement)) {
+        skippedCount++;
+      } else if (frElement) {
         await setFroalaValueSynced(frElement, this._toFroalaHtml(observacao));
         highlightElement(frElement);
+        writtenCount++;
       } else if (textarea) {
         setInputValue(textarea, observacao);
         highlightElement(textarea);
+        writtenCount++;
       }
     }
 
-    contentLogger.success('[ReceitaOculos] Receita de óculos preenchida a partir da Refração Dinâmica');
-    return { copied: true, reason: 'copied', hasAdicao: !!ref.adicao, tipoLente };
+    if (writtenCount === 0 && skippedCount > 0) {
+      contentLogger.info('[ReceitaOculos] Todos os campos de destino já estavam ocupados — mantidos sem sobrescrever');
+      return { copied: false, reason: 'receita_ja_preenchida', writtenCount: 0, skippedCount };
+    }
+    if (writtenCount === 0) {
+      return { copied: false, reason: 'refracao_vazia', writtenCount: 0, skippedCount: 0 };
+    }
+
+    const reason = skippedCount > 0 ? 'copied_partial' : 'copied';
+    contentLogger.success(
+      `[ReceitaOculos] Receita preenchida (${writtenCount} campo(s) copiado(s)` +
+      `${skippedCount > 0 ? `, ${skippedCount} já ocupado(s) preservado(s)` : ''})`
+    );
+    return { copied: true, reason, writtenCount, skippedCount, hasAdicao: wroteAdicao, tipoLente };
   }
 
   async injectExamesNormais(data) {

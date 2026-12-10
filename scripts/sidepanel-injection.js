@@ -1054,8 +1054,13 @@ async function injectAll(force = false) {
     }
 
     if (injectResp.receitaOculosCopied === true) {
-      console.log('[InjectAll] Receita de óculos preenchida a partir da Refração Dinâmica.');
-      showSuccess('Dados injetados! Receita de óculos copiada da Refração.');
+      if (injectResp.receitaOculosCopyReason === 'copied_partial') {
+        console.log('[InjectAll] Receita de óculos preenchida parcialmente — campos já ocupados foram preservados.');
+        showSuccess('Dados injetados! Campos em branco da Receita de óculos preenchidos.');
+      } else {
+        console.log('[InjectAll] Receita de óculos preenchida a partir da Refração Dinâmica.');
+        showSuccess('Dados injetados! Receita de óculos copiada da Refração.');
+      }
     } else {
       if (injectResp.receitaOculosCopyReason === 'receita_ja_preenchida') {
         console.log('[InjectAll] Receita de óculos já preenchida manualmente — mantida sem sobrescrever.');

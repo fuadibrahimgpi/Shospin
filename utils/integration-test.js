@@ -10607,18 +10607,48 @@ async function _receitaFinalizacaoTests() {
     expect(s2.obsFrElement.innerHTML).toBe('Lentes bifocais<br>Medir distância interpupilar');
   });
 
-  await testAsync('[REC-FINAL-6] Receita de óculos já preenchida manualmente não é sobrescrita', async () => {
-    const { inj, inputs } = criarInjectorSandbox({
+  await testAsync('[REC-FINAL-6] regra campo a campo: preenche apenas o que está em branco e nunca sobrescreve campos já ocupados', async () => {
+    // Cenário A: preenchimento parcial (OD esf e Observação ocupados; OE esf e Adição em branco)
+    const parcial = criarInjectorSandbox({
       'refracao.od.esf': '+1,00',
-      'refracao.oe.esf': '+1,00',
+      'refracao.oe.esf': '+1,50',
+      'refracao.adicao': '+2,00',
       'receitaOculos.od.esf': '+1,25',
+      'receitaOculos.observacao': 'Lentes fotossensíveis',
+    }, {
+      obsFrHtml: 'Lentes fotossensíveis',
+      obsFrText: 'Lentes fotossensíveis',
     });
 
-    const res = await inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: 'multifocal' });
-    expect(res.copied).toBe(false);
-    expect(res.reason).toBe('receita_ja_preenchida');
-    expect(inputs['receitaOculos.od.esf'].value).toBe('+1,25');
-    expect(inputs['receitaOculos.oe.esf'].value).toBe('');
+    const resParcial = await parcial.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: 'multifocal' });
+    expect(resParcial.copied).toBe(true);
+    expect(resParcial.reason).toBe('copied_partial');
+    expect(parcial.inputs['receitaOculos.od.esf'].value).toBe('+1,25');
+    expect(parcial.obsFrElement.innerHTML).toBe('Lentes fotossensíveis');
+    expect(parcial.inputs['receitaOculos.oe.esf'].value).toBe('+1,50');
+    expect(parcial.inputs['receitaOculos.adicao'].value).toBe('+2,00');
+
+    // Cenário B: todos os campos de destino já ocupados — nada é alterado
+    const cheio = criarInjectorSandbox({
+      'refracao.od.esf': '+1,00',
+      'refracao.oe.esf': '+1,50',
+      'refracao.adicao': '+2,00',
+      'receitaOculos.od.esf': '+1,25',
+      'receitaOculos.oe.esf': '+1,75',
+      'receitaOculos.adicao': '+2,25',
+      'receitaOculos.observacao': 'Observação prévia',
+    }, {
+      obsFrHtml: 'Observação prévia',
+      obsFrText: 'Observação prévia',
+    });
+
+    const resCheio = await cheio.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: 'multifocal' });
+    expect(resCheio.copied).toBe(false);
+    expect(resCheio.reason).toBe('receita_ja_preenchida');
+    expect(cheio.inputs['receitaOculos.od.esf'].value).toBe('+1,25');
+    expect(cheio.inputs['receitaOculos.oe.esf'].value).toBe('+1,75');
+    expect(cheio.inputs['receitaOculos.adicao'].value).toBe('+2,25');
+    expect(cheio.obsFrElement.innerHTML).toBe('Observação prévia');
   });
 
   await testAsync('[REC-FINAL-7] Refração Dinâmica vazia (mesmo com Estática preenchida) não copia nada', async () => {

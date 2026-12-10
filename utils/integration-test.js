@@ -10776,8 +10776,8 @@ async function _receitaFinalizacaoTests() {
 
     expect(resp.receitaOculosCopied).toBe(true);
     expect(inputs['receitaOculos.adicao'].value).toBe('+2,00');
-    expect(obsFrElement.innerHTML).toBe('<br><br><br><br><br>Lentes multifocais<br><br>Medir distância interpupilar');
-    expect(obsTextarea.value).toBe('<br><br><br><br><br>Lentes multifocais<br><br>Medir distância interpupilar');
+    expect(obsFrElement.innerHTML).toBe('<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Lentes multifocais<br><br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Medir distância interpupilar');
+    expect(obsTextarea.value).toBe('<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Lentes multifocais<br><br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Medir distância interpupilar');
   });
 
   await testAsync('[REC-FINAL-5] bifocal (via conduta ou checkbox BIFOCAL da Refração) copia Adição e escreve observação bifocal com espaçamento de impressão', async () => {
@@ -10790,7 +10790,7 @@ async function _receitaFinalizacaoTests() {
     expect(r1.copied).toBe(true);
     expect(r1.tipoLente).toBe('bifocal');
     expect(s1.inputs['receitaOculos.adicao'].value).toBe('+2,25');
-    expect(s1.obsFrElement.innerHTML).toBe('<br><br><br><br><br>Lentes bifocais<br><br>Medir distância interpupilar');
+    expect(s1.obsFrElement.innerHTML).toBe('<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Lentes bifocais<br><br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Medir distância interpupilar');
 
     // Checkbox BIFOCAL marcado na aba Refração mesmo sem qualificador na conduta
     const s2 = criarInjectorSandbox({
@@ -10801,7 +10801,7 @@ async function _receitaFinalizacaoTests() {
     const r2 = await s2.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null });
     expect(r2.copied).toBe(true);
     expect(r2.tipoLente).toBe('bifocal');
-    expect(s2.obsFrElement.innerHTML).toBe('<br><br><br><br><br>Lentes bifocais<br><br>Medir distância interpupilar');
+    expect(s2.obsFrElement.innerHTML).toBe('<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Lentes bifocais<br><br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Medir distância interpupilar');
   });
 
   await testAsync('[REC-FINAL-6] regra campo a campo: preenche apenas o que está em branco e nunca sobrescreve campos já ocupados', async () => {

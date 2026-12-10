@@ -1169,11 +1169,12 @@ class ShospInjector {
       tipoLente = (options && options.tipoLente) || null;
     }
 
+    const recuo = '     ';
     let observacao = null;
     if (tipoLente === 'multifocal') {
-      observacao = '\n\n\n\n\nLentes multifocais\n\nMedir distância interpupilar';
+      observacao = `\n${recuo}Lentes multifocais\n\n${recuo}Medir distância interpupilar`;
     } else if (tipoLente === 'bifocal') {
-      observacao = '\n\n\n\n\nLentes bifocais\n\nMedir distância interpupilar';
+      observacao = `\n${recuo}Lentes bifocais\n\n${recuo}Medir distância interpupilar`;
     }
 
     const tabId = this.detector.getTabId('receitaOculos');
@@ -1242,7 +1243,8 @@ class ShospInjector {
       if (this._isObservacaoOculosOccupied(textarea, frElement)) {
         skippedCount++;
       } else if (frElement) {
-        await setFroalaValueSynced(frElement, this._toFroalaHtml(observacao));
+        const obsHtml = this._toFroalaHtml(observacao).replace(/(^|<br>)( +)/g, (_m, br, sp) => br + '&nbsp;'.repeat(sp.length));
+        await setFroalaValueSynced(frElement, obsHtml);
         highlightElement(frElement);
         writtenCount++;
       } else if (textarea) {

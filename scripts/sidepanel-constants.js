@@ -53,6 +53,11 @@ let _pendingOcrRefracaoCids = [];
 // que sobrevive ao consumo do campo. Zerado em resetSession e na limpeza manual.
 let _cidsLancadosNaSessao = new Set();
 
+// Snapshot dos textos de biomicroscopia (blefarite / normal) já com a lente
+// dinâmica aplicada antes do clearAll automático pós-injeção. Zerado só na
+// fronteira de paciente (limpeza manual ou startRecording).
+let _bioOrfaSnapshot = null;
+
 // Controle de injeção duplicada
 let audioDataInjected = false;
 let cameraDataInjected = false;

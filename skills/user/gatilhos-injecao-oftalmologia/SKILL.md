@@ -118,12 +118,18 @@ anterior formada, pupila regular e reagente, cristalino transparente
 > ⛔ **"com secreção espessa" saiu do template** (2026-08-04): é achado à parte
 > (meibum expressível), só escrito quando o médico falou de secreção ou glândula
 > entupida. No bloco padrão ela era afirmada em toda blefarite injetada.
-> ⛔ **NÃO é texto de rotina** (2026-08-04). Só entra quando o médico DESCREVEU
-> inflamação palpebral — blefarite/meibomite, pálpebra ou bordo vermelho/inflamado,
-> crosta, caspa, descamação, secreção, glândulas entupidas, "pontinhos de inflamação".
-> Prescrever shampoo, compressa ou higiene palpebral **não** autoriza a descrição:
-> tratamento não é exame. Sem descrição, `injectBlefarite` continua de pé (conduta e
-> tratamento entram), a biomicroscopia fica **em branco** e o médico recebe aviso.
+> ⛔ **NÃO é texto de rotina** (2026-08-04, atualizado em 2026-12-10). Só entra
+> automaticamente quando o médico DESCREVEU inflamação palpebral (blefarite/meibomite,
+> pálpebra/bordo vermelho ou inflamado, crosta, caspa, descamação, secreção, glândulas
+> entupidas, "pontinhos de inflamação"), achado leigo na margem/cílios ("cílios sujinhos",
+> "sujeirinha/gordura/oleosidade/resíduo nos cílios ou pálpebra") OU prescreveu o
+> **protocolo ativo completo** de blefarite (cuidado palpebral + colírio da blefarite,
+> não apenas lubrificante).
+> Prescrever shampoo, compressa ou higiene palpebral **isolados** (sem descrição nem
+> colírio da blefarite) **não** autoriza o texto: `injectBlefarite` continua de pé
+> (conduta e tratamento entram), a biomicroscopia fica **em branco** e o banner exibe
+> aviso com **botões de 1 clique** ("Injetar blefarite" e "Injetar olho calmo (normal)"),
+> preservando a lente dinâmica do paciente.
 > Gate: `injectFlags.blefariteDescritaNoExame` (DecisionEngine).
 > ✅ **"informação na pálpebra" conta como inflamação** (2026-08-05): o ASR troca
 > "inflamação" por "informação" ("uma informaçãozinha na pálpebra" — achado real,

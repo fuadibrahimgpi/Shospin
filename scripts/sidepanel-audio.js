@@ -176,6 +176,7 @@ async function startRecording() {
     // ainda precisa lê-lo). Cobre quem nunca aperta "Limpar" entre pacientes.
     const _warnBanner = document.getElementById('clinicalWarningBanner');
     if (_warnBanner) _warnBanner.remove();
+    _bioOrfaSnapshot = null;
 
     // Proteção: cancelar stopCommandTimeout residual de sessão anterior
     // (pode sobreviver ao resetSession se foi agendado entre o reset e o start)
@@ -456,13 +457,21 @@ function _showClinicalWarnings(avisos) {
   // Texto, não array: "Array(1)" colapsado some na cópia do console.
   console.warn('[DecisionEngine] Avisos clínicos:\n  ' + avisos.map(a => (typeof a === 'string' ? a : JSON.stringify(a))).join('\n  '));
 
+  const temBioOrfa = avisos.some(a => typeof a === 'string' && /Biomicroscopia ficou EM BRANCO/i.test(a));
+
   const banner = document.createElement('div');
   banner.id = 'clinicalWarningBanner';
   const itens = avisos.map(a => `<li style="margin-bottom:4px">${a}</li>`).join('');
+  const acoesHtml = temBioOrfa ? `
+      <div id="bioOrfaActions" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">
+        <button id="btnInjectBioBlefarite" type="button" style="background:#d97706;color:#fff;border:none;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer">Injetar blefarite</button>
+        <button id="btnInjectBioNormal" type="button" style="background:#475569;color:#fff;border:none;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer">Injetar olho calmo (normal)</button>
+      </div>
+      <div id="bioOrfaActionStatus" style="font-size:11px;margin-top:6px;min-height:14px"></div>` : '';
   banner.innerHTML = `
     <div style="background:#78350f;border:1px solid #f59e0b;border-radius:8px;padding:12px 14px;margin:10px 0;color:#fffbeb">
       <div style="font-weight:700;font-size:13px;margin-bottom:6px">Atenção — revisar antes de fechar</div>
-      <ul style="font-size:12px;opacity:0.95;margin:0;padding-left:18px">${itens}</ul>
+      <ul style="font-size:12px;opacity:0.95;margin:0;padding-left:18px">${itens}</ul>${acoesHtml}
     </div>`;
 
   const container = audioFieldsContainer || document.getElementById('audioFieldsContainer');
@@ -470,6 +479,63 @@ function _showClinicalWarnings(avisos) {
     container.parentNode.insertBefore(banner, container);
   } else {
     document.body.appendChild(banner);
+  }
+
+  if (temBioOrfa) {
+    const snap = _bioOrfaSnapshot || {
+      blefarite: typeof getBiomicroscopiaComLente === 'function' ? getBiomicroscopiaComLente(BIOMICROSCOPIA_BLEFARITE) : BIOMICROSCOPIA_BLEFARITE,
+      normal:    typeof getBiomicroscopiaComLente === 'function' ? getBiomicroscopiaComLente(BIOMICROSCOPIA_NORMAL) : BIOMICROSCOPIA_NORMAL,
+    };
+    const btnBlef = banner.querySelector('#btnInjectBioBlefarite');
+    const btnNorm = banner.querySelector('#btnInjectBioNormal');
+    const statusEl = banner.querySelector('#bioOrfaActionStatus');
+
+    const handleClick = async (clicado, outro, texto, okMsg) => {
+      if (btnBlef) btnBlef.disabled = true;
+      if (btnNorm) btnNorm.disabled = true;
+      if (statusEl) {
+        statusEl.style.color = '#fde68a';
+        statusEl.textContent = 'Injetando biomicroscopia...';
+      }
+      try {
+        const res = typeof injectBiomicroscopiaManual === 'function'
+          ? await injectBiomicroscopiaManual(texto)
+          : { ok: false, error: 'Função de injeção indisponível.' };
+        if (res && res.ok) {
+          if (statusEl) {
+            statusEl.style.color = '#bbf7d0';
+            statusEl.textContent = okMsg;
+          }
+          if (clicado) clicado.disabled = true;
+          if (outro) outro.disabled = false;
+        } else {
+          if (btnBlef) btnBlef.disabled = false;
+          if (btnNorm) btnNorm.disabled = false;
+          if (statusEl) {
+            statusEl.style.color = '#fecaca';
+            statusEl.textContent = res?.error || 'Não foi possível injetar a biomicroscopia.';
+          }
+        }
+      } catch (err) {
+        if (btnBlef) btnBlef.disabled = false;
+        if (btnNorm) btnNorm.disabled = false;
+        if (statusEl) {
+          statusEl.style.color = '#fecaca';
+          statusEl.textContent = err?.message || 'Erro ao injetar a biomicroscopia.';
+        }
+      }
+    };
+
+    if (btnBlef) {
+      btnBlef.addEventListener('click', () => handleClick(
+        btnBlef, btnNorm, snap.blefarite, 'Biomicroscopia de blefarite injetada no SHOSP.'
+      ));
+    }
+    if (btnNorm) {
+      btnNorm.addEventListener('click', () => handleClick(
+        btnNorm, btnBlef, snap.normal, 'Biomicroscopia normal (olho calmo) injetada no SHOSP.'
+      ));
+    }
   }
 }
 
@@ -855,6 +921,7 @@ async function processAudioInBackground(audioBlob, capturedText) {
         if (decision.diagMedicacao) console.log(decision.diagMedicacao);
         console.log('[DecisionEngine] Flags reconciliadas:', decision.injectFlags,
           '| requestId:', decision.metadata.requestId);
+        if (typeof _prepararSnapshotBioOrfa === 'function') _prepararSnapshotBioOrfa(workingData?.dados);
         _showClinicalWarnings(decision.avisos);
         if (decision.injectFlags.dilatacao) SessionFlags.dilatacaoDetectada = true;
       }
@@ -1147,6 +1214,7 @@ async function cancelarDilatacao() {
       // O banner é o ÚNICO sinal visível quando um template é suprimido (ex.: blefarite
       // sem inflamação descrita deixa a biomicroscopia em branco). Sem esta chamada, a
       // fase 2 volta a falhar em silêncio como no log 2026-07-29.
+      if (typeof _prepararSnapshotBioOrfa === 'function') _prepararSnapshotBioOrfa(workingData?.dados);
       _showClinicalWarnings(_de.decision.avisos);
     }
     workingData.dilatacaoDetectada = false; // garante placeholder correto em displayAudioResults

@@ -1406,6 +1406,7 @@ function clearAll(options = { clearAudio: true, clearCamera: true }) {
       // Fronteira de paciente: o aviso clínico da consulta anterior sai de cena.
       const _warnBanner = document.getElementById('clinicalWarningBanner');
       if (_warnBanner) _warnBanner.remove();
+      _bioOrfaSnapshot = null;
     }
 
     console.log('[ClearAll] Limpeza concluída', options);
@@ -1527,6 +1528,70 @@ async function injectBlefariteDirect() {
   } else {
     statusText.textContent = 'Gravando... (exame não injetado)';
   }
+}
+
+/**
+ * Congela os textos de biomicroscopia (blefarite e olho calmo) já resolvidos com a
+ * lente dinâmica (catarata/LIO/opacidade) antes que o clearAll automático zere as flags.
+ */
+function _prepararSnapshotBioOrfa(dados) {
+  const prev = {
+    lioDetectada: SessionFlags.lioDetectada,
+    lioLado: SessionFlags.lioLado,
+    opacidadeCapsulaDetectada: SessionFlags.opacidadeCapsulaDetectada,
+    catarataDetectada: SessionFlags.catarataDetectada,
+    catarataGrau: SessionFlags.catarataGrau,
+  };
+  try {
+    if (!SessionFlags.lioDetectada && !SessionFlags.opacidadeCapsulaDetectada && dados) {
+      const pf = parsePseudofaciaFromDados(dados);
+      if (pf.detected && pf.lado) {
+        SessionFlags.lioDetectada = true;
+        SessionFlags.lioLado = pf.lado;
+      }
+    }
+    if (!SessionFlags.catarataDetectada && !SessionFlags.lioDetectada && !SessionFlags.opacidadeCapsulaDetectada && dados && dados.diagnostico) {
+      const cat = parseCatarataFromDiagnostico(dados.diagnostico);
+      if (cat.detected) {
+        SessionFlags.catarataDetectada = true;
+        if (!SessionFlags.catarataGrau && cat.grau) SessionFlags.catarataGrau = cat.grau;
+      }
+    }
+    _bioOrfaSnapshot = {
+      blefarite: getBiomicroscopiaComLente(BIOMICROSCOPIA_BLEFARITE),
+      normal:    getBiomicroscopiaComLente(BIOMICROSCOPIA_NORMAL),
+    };
+  } finally {
+    SessionFlags.lioDetectada = prev.lioDetectada;
+    SessionFlags.lioLado = prev.lioLado;
+    SessionFlags.opacidadeCapsulaDetectada = prev.opacidadeCapsulaDetectada;
+    SessionFlags.catarataDetectada = prev.catarataDetectada;
+    SessionFlags.catarataGrau = prev.catarataGrau;
+  }
+  return _bioOrfaSnapshot;
+}
+
+/**
+ * Injeta apenas o campo Biomicroscopia no SHOSP a partir do botão de 1 clique
+ * no banner de aviso clínico, sem alterar Fundoscopia nem disparar clearAll.
+ */
+async function injectBiomicroscopiaManual(textoBio) {
+  if (!textoBio) return { ok: false, error: 'Texto de biomicroscopia vazio.' };
+  const tab = await _getShospTab();
+  if (!tab) return { ok: false, error: 'Aba do SHOSP não encontrada.' };
+  const response = await sendToTab(tab.id, {
+    action: 'injectExamesNormais',
+    data: {
+      biomicroscopia: textoBio,
+      fundoscopia: null,
+    },
+  });
+  if (response === 'CONTEXT_INVALIDATED') {
+    return { ok: false, error: 'Extensão recarregada — atualize a aba do SHOSP (F5) e tente novamente.' };
+  }
+  if (!response) return { ok: false, error: 'Sem resposta da aba do SHOSP.' };
+  if (response.success) return { ok: true };
+  return { ok: false, error: response.error || 'Biomicroscopia não foi injetada.' };
 }
 
 async function injectReceitaOlhoIrritadoDirect() {

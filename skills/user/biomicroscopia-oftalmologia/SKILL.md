@@ -195,9 +195,12 @@ O runtime é a rede de segurança, não a decisão principal: a lente correta é
 
 > ⛔ A linha de blefarite ("hiperemia e espessamento da margem palpebral, telangiectasias
 > e disfunção de glândulas de meibômio") aparece nos exemplos de blefarite abaixo, mas
-> **não é frase de rotina** (2026-08-04): só escreva quando o médico descreveu inflamação
-> na pálpebra. Higiene palpebral, shampoo ou compressa prescritos são tratamento, não
-> exame — nesse caso a biomicroscopia fica em branco para o médico redigir.
+> **não é frase de rotina** (2026-08-04, atualizado em 2026-12-10): só entra quando o
+> médico descreveu inflamação ou achado leigo na pálpebra/cílios ("cílios sujinhos",
+> "sujeirinha/gordura/oleosidade nos cílios") ou prescreveu o protocolo ativo completo
+> (cuidado palpebral + colírio da blefarite). Higiene palpebral, shampoo ou compressa
+> isolados (sem descrição nem colírio da blefarite) mantêm a biomicroscopia em branco e
+> exibem aviso no painel com botões de 1 clique ("Injetar blefarite" e "Injetar olho calmo").
 >
 > ⛔ **"com secreção espessa" não faz parte dessa linha** (2026-08-04): secreção espessa é
 > achado à parte (meibum expressível), escrito só quando o médico falou de secreção ou de

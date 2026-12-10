@@ -1890,10 +1890,13 @@ FLAGS DE INJEÇÃO:
   * Se médico prescreve lavar olho com shampoo → injectBlefarite = true
   * Se médico menciona pálpebra inflamada → injectBlefarite = true
   ⚠️ A flag governa CONDUTA e TRATAMENTO de blefarite — não a descrição do exame.
-  Quando a blefarite vem SÓ do tratamento (shampoo, compressa, higiene palpebral) e o médico
-  não descreveu nenhuma inflamação da pálpebra, mantenha injectBlefarite=true e
-  biomicroscopia=null: o sistema deixa o exame em branco e avisa o médico. Não escreva
-  achados palpebrais que ninguém relatou.
+  Quando a blefarite vem SÓ de shampoo/compressa/higiene isolados (sem descrição da
+  pálpebra/cílios e sem protocolo ativo completo com colírio), mantenha injectBlefarite=true
+  e biomicroscopia=null: o sistema deixa o exame em branco e avisa o médico com botões de
+  1 clique. Não escreva achados palpebrais que ninguém relatou.
+  (Nota: quando há achado leigo na base dos cílios/pálpebra — "cílios sujinhos",
+  "sujeirinha/gordura/oleosidade nos cílios" — ou protocolo ativo completo com colírio da
+  blefarite, o sistema autoriza o template automaticamente.)
 - dilatacaoDetectada: true se médico menciona dilatar pupila ou usar colírio de dilatação
   ⚠️ REGRA CRÍTICA: quando dilatacaoDetectada=true, defina SEMPRE conduta=null, tratamento=null,
   biomicroscopia=null, fundoscopia=null, injectExamesNormais=false e injectBlefarite=false.

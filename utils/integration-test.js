@@ -7824,6 +7824,203 @@ test('[BLEF-ROTINA-8] "secreção espessa" saiu do template e dos exemplos do pr
   expect(promptSrc).toContain('"com secreção espessa" NÃO entra nessa frase');
 });
 
+test('[BLEF-ROTINA-9] protocolo ativo completo de blefarite autoriza o template sem palavra literal', () => {
+  const casos = [
+    'faz compressa morna, lava os cílios com shampoo infantil e pinga esse colírio 3 vezes ao dia',
+    'mantém a compressa morna, higiene com shampoo e o colírio até acabar',
+    'faz compressa morna, higiene com shampoo infantil e usa o Tobradex 3 vezes ao dia',
+  ];
+  for (const transcribedText of casos) {
+    const decision = DecisionEngine.buildDecision(
+      {
+        tipo_consulta: 'primeira_consulta',
+        dados: {
+          diagnostico: 'H010 - Blefarite',
+          biomicroscopia: null,
+          tratamento: 'Compressa morna\nHigiene palpebral\nTobramicina + dexametasona 3x/dia',
+        },
+        injectBlefarite: true,
+      },
+      { transcribedText, hookFlags: {} }
+    );
+    expect(decision.injectFlags.injectBlefarite).toBe(true);
+    expect(decision.injectFlags.blefariteDescritaNoExame).toBe(true);
+    expect(decision.avisos.length).toBe(0);
+  }
+});
+
+test('[BLEF-ROTINA-10] colírio suspenso/negado com higiene NÃO conta como protocolo ativo', () => {
+  const decision = DecisionEngine.buildDecision(
+    {
+      tipo_consulta: 'retorno',
+      dados: {
+        diagnostico: 'H010 - Blefarite',
+        biomicroscopia: null,
+        tratamento: 'Higiene palpebral com shampoo infantil\nCarmelose sódica ou hialuronato de sódio',
+      },
+      injectBlefarite: true,
+    },
+    {
+      transcribedText: 'pode parar o Tobradex, mantém só a lavagem dos cílios com shampoo e lubrificante',
+      hookFlags: {},
+    }
+  );
+  expect(decision.injectFlags.injectBlefarite).toBe(true);
+  expect(decision.injectFlags.blefariteDescritaNoExame).toBe(false);
+  expect(decision.avisos[0]).toContain('EM BRANCO');
+});
+
+test('[BLEF-ROTINA-11] calázio/terçol com compressa, higiene e colírio sem blefarite não libera template', () => {
+  const decision = DecisionEngine.buildDecision(
+    {
+      tipo_consulta: 'primeira_consulta',
+      dados: {
+        diagnostico: 'H001 - Calázio OD',
+        biomicroscopia: null,
+        tratamento: 'Compressa morna\nHigiene\nColírio 3x/dia',
+      },
+      injectBlefarite: true,
+    },
+    {
+      transcribedText: 'calázio, faz compressa morna, higiene e pinga colírio',
+      hookFlags: {},
+    }
+  );
+  expect(decision.injectFlags.blefariteDescritaNoExame).toBe(false);
+});
+
+test('[BLEF-ROTINA-12] achados leigos na pálpebra/cílios autorizam template e anatomia geral fica de fora', () => {
+  const positivos = [
+    'tem uma sujeirinha na raiz dos cílios, vou passar shampoo',
+    'os cílios estão bem sujinhos, passa shampoo infantil',
+    'acúmulo de gordura na base dos cílios, faz higiene',
+    'muita oleosidade na pálpebra, usa shampoo',
+  ];
+  for (const transcribedText of positivos) {
+    const d = DecisionEngine.buildDecision(
+      { tipo_consulta: 'primeira_consulta', dados: { biomicroscopia: null }, injectBlefarite: true },
+      { transcribedText, hookFlags: {} }
+    );
+    expect(d.injectFlags.blefariteDescritaNoExame).toBe(true);
+    expect(d.avisos.length).toBe(0);
+  }
+  const negativo = DecisionEngine.buildDecision(
+    {
+      tipo_consulta: 'primeira_consulta',
+      dados: { biomicroscopia: null, tratamento: 'Higiene palpebral com shampoo infantil\nCarmelose sódica ou hialuronato de sódio' },
+      injectBlefarite: true,
+    },
+    {
+      transcribedText: 'as glândulas da pálpebra produzem óleo, vou passar shampoo e lubrificante',
+      hookFlags: {},
+    }
+  );
+  expect(negativo.injectFlags.blefariteDescritaNoExame).toBe(false);
+  expect(negativo.avisos[0]).toContain('EM BRANCO');
+});
+
+test('[BLEF-ROTINA-13] banner de biomicroscopia em branco oferece botões de 1 clique com snapshot de lente', () => {
+  const audioSrc = readSrcNormalized('scripts', 'sidepanel-audio.js');
+  const constantsSrc = readSrcNormalized('scripts', 'sidepanel-constants.js');
+  expect(constantsSrc).toContain('let _bioOrfaSnapshot = null;');
+  expect(audioSrc).toContain('btnInjectBioBlefarite');
+  expect(audioSrc).toContain('btnInjectBioNormal');
+  expect(audioSrc).not.toContain('onclick=');
+
+  // Banner sem aviso de biomicroscopia em branco NÃO renderiza os botões
+  const fakeContainer = { parentNode: { insertBefore: () => {} } };
+  let capturedHtml = '';
+  const listeners = {};
+  const fakeBanner = {
+    id: '',
+    set innerHTML(v) { capturedHtml = v; },
+    get innerHTML() { return capturedHtml; },
+    querySelector(sel) {
+      return {
+        disabled: false,
+        style: {},
+        textContent: '',
+        addEventListener(ev, cb) { listeners[sel + ':' + ev] = cb; },
+      };
+    },
+  };
+  const fakeDoc = {
+    getElementById: () => null,
+    createElement: () => fakeBanner,
+    body: { appendChild: () => {} },
+  };
+  const showFn = new Function(
+    'document', 'audioFieldsContainer', '_bioOrfaSnapshot',
+    'BIOMICROSCOPIA_BLEFARITE', 'BIOMICROSCOPIA_NORMAL', 'getBiomicroscopiaComLente', 'injectBiomicroscopiaManual',
+    _extractFn(audioSrc, '_showClinicalWarnings') + '\nreturn _showClinicalWarnings;'
+  );
+
+  showFn(fakeDoc, fakeContainer, null, 'B_DEF', 'N_DEF', s => s, async () => ({ ok: true }))(['Outro aviso clínico qualquer']);
+  expect(capturedHtml).not.toContain('btnInjectBioBlefarite');
+  expect(capturedHtml).not.toContain('btnInjectBioNormal');
+
+  // Com aviso de biomicroscopia EM BRANCO renderiza os dois botões e usa addEventListener
+  showFn(
+    fakeDoc,
+    fakeContainer,
+    { blefarite: 'B_SNAP', normal: 'N_SNAP' },
+    'B_DEF',
+    'N_DEF',
+    s => s,
+    async () => ({ ok: true })
+  )(['Biomicroscopia ficou EM BRANCO: teste']);
+  expect(capturedHtml).toContain('btnInjectBioBlefarite');
+  expect(capturedHtml).toContain('btnInjectBioNormal');
+  expect(typeof listeners['#btnInjectBioBlefarite:click']).toBe('function');
+  expect(typeof listeners['#btnInjectBioNormal:click']).toBe('function');
+
+  // Snapshot preserva lente dinâmica sem mutar SessionFlags e é limpo apenas na fronteira de paciente
+  const SessionFlagsMock = {
+    lioDetectada: false,
+    lioLado: null,
+    opacidadeCapsulaDetectada: false,
+    catarataDetectada: false,
+    catarataGrau: null,
+  };
+  const prepFn = new Function(
+    'SessionFlags', 'parsePseudofaciaFromDados', 'parseCatarataFromDiagnostico',
+    'getBiomicroscopiaComLente', 'BIOMICROSCOPIA_BLEFARITE', 'BIOMICROSCOPIA_NORMAL', '_bioOrfaSnapshot',
+    _extractFn(injectionJsSource, '_prepararSnapshotBioOrfa') +
+      '\nreturn _prepararSnapshotBioOrfa;'
+  )(
+    SessionFlagsMock,
+    () => ({ detected: false, lado: null }),
+    (dx) => ({ detected: /H25/i.test(dx || ''), grau: null }),
+    (txt) => (SessionFlagsMock.catarataDetectada ? txt.replace('cristalino transparente', 'catarata') : txt),
+    'AO: blefarite, cristalino transparente',
+    'AO: olho calmo, cristalino transparente',
+    null
+  );
+  const snapRes = prepFn({ diagnostico: 'H251 - Catarata nuclear' });
+  expect(snapRes.blefarite).toBe('AO: blefarite, catarata');
+  expect(snapRes.normal).toBe('AO: olho calmo, catarata');
+  expect(SessionFlagsMock.catarataDetectada).toBe(false);
+  const prepSrc = _extractFn(injectionJsSource, '_prepararSnapshotBioOrfa');
+  expect(prepSrc).toContain('} finally {');
+
+  // clearAll automático (clearAudio) NÃO limpa _bioOrfaSnapshot; limpeza manual e startRecording limpam
+  const idxAudio = injectionJsSource.indexOf('if (clearAudio && !isRecording) {');
+  const idxCamera = injectionJsSource.indexOf('if (clearCamera) {', idxAudio);
+  expect(injectionJsSource.slice(idxAudio, idxCamera)).not.toContain('_bioOrfaSnapshot = null');
+  const idxDiscard = injectionJsSource.indexOf('options.discardDilatacao === true');
+  expect(injectionJsSource.slice(idxDiscard, idxDiscard + 600)).toContain('_bioOrfaSnapshot = null');
+  const idxStart = audioSrc.indexOf('StateManager.resetSession();');
+  expect(audioSrc.slice(idxStart, idxStart + 600)).toContain('_bioOrfaSnapshot = null');
+
+  // injectBiomicroscopiaManual envia fundoscopia: null e trata os 3 retornos de sendToTab
+  const injManualSrc = _extractFn(injectionJsSource, 'injectBiomicroscopiaManual');
+  expect(injManualSrc).toContain("action: 'injectExamesNormais'");
+  expect(injManualSrc).toContain('fundoscopia: null');
+  expect(injManualSrc).toContain("'CONTEXT_INVALIDATED'");
+  expect(injManualSrc).toContain('if (!response)');
+  expect(injManualSrc).toContain('if (response.success)');
+});
+
 test('[BIOMICRO-ORFA-1] flag revertida + biomicroscopia null ⇒ aviso ao médico (campo em branco)', () => {
   const raw = {
     tipo_consulta: 'primeira_consulta',

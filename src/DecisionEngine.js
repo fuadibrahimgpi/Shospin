@@ -214,8 +214,16 @@
     const hasPalpebraIrritada =
       /(palpebr\w*|bordo|cilios?)\s+(\w+\s+){0,2}irritad/.test(normText) ||
       /irritad\w*\s+(\w+\s+){0,2}(palpebr|bordo|cilio)/.test(normText);
+    // Achado leigo na base dos cílios / pálpebra ("cílios sujinhos", "sujeirinha na
+    // raiz dos cílios", "gordura/resíduo/oleosidade nos cílios/pálpebra"). Exige
+    // adjacência (<= 3 palavras) à estrutura palpebral para não confundir com anatomia
+    // geral ("glândulas da pálpebra que produzem óleo") nem com "olho irritado".
+    const _ACHADO_LEIGO_PALPEBRA = '(?:sujeir\\w*|suj(?:[oa]|inh[oa])\\w*|residuo\\w*|gordur\\w*|oleosidad\\w*|oleos[oa]\\w*|seborrei\\w*|escama\\w*)';
+    const hasAchadoLeigoPalpebral =
+      new RegExp(`(?:palpebr\\w*|bordo|cilios?)\\s+(?:\\w+\\s+){0,3}${_ACHADO_LEIGO_PALPEBRA}`).test(normText) ||
+      new RegExp(`${_ACHADO_LEIGO_PALPEBRA}\\s+(?:\\w+\\s+){0,3}(?:palpebr\\w*|bordo|cilios?)`).test(normText);
     // Sinal AMPLO (nível de manejo) — mantém o comportamento histórico da flag.
-    const hasSinalOuManejo = hasSinalInflamatorio || hasInflamacaoAsr || /oleos|oleo\b|lipidic|glandul|higiene|vermelhid/.test(normText);
+    const hasSinalOuManejo = hasSinalInflamatorio || hasInflamacaoAsr || hasAchadoLeigoPalpebral || /oleos|oleo\b|lipidic|glandul|higiene|vermelhid/.test(normText);
 
     const exame =
       // (a) palavras-diagnóstico explícitas
@@ -227,7 +235,11 @@
       // (c') "pálpebra irritada" — exige adjacência (ver hasPalpebraIrritada)
       hasPalpebraIrritada ||
       // (c'') "informação na pálpebra" = "inflamação" comida pelo ASR
-      hasInflamacaoAsr;
+      hasInflamacaoAsr ||
+      // (c''') achado leigo na base dos cílios / pálpebra
+      hasAchadoLeigoPalpebral ||
+      // (c'''') protocolo ativo completo (cuidado palpebral + colírio da blefarite)
+      _protocoloAtivoBlefarite(text);
 
     const qualquer =
       exame ||
@@ -467,6 +479,29 @@
         if (_NAO_E_COLIRIO_DA_BLEFARITE_PERTO_RE.test(janela)) continue;
         return true;
       }
+    }
+    return false;
+  }
+
+  // Protocolo ATIVO de blefarite na fala: cuidado palpebral orientado (já exclui
+  // calázio/terçol sem blefarite) COMBINADO a colírio da blefarite (sequência padrão,
+  // menção a colírio/pingar não-lubrificante, ou medicação de associação/ATB/corticoide
+  // do léxico que não esteja sendo negada/suspensa).
+  // Diferencia manejo completo de blefarite ativa de "só shampoo/higiene/compressa" de
+  // manutenção numa consulta de refração.
+  function _protocoloAtivoBlefarite(rawText) {
+    if (!_orientouCuidadoPalpebral(rawText)) return false;
+    if (_sequenciaPadraoBlefarite(rawText)) return true;
+    if (_falaTemColirioDaBlefarite(rawText)) return true;
+    const Lexico = _lexico();
+    if (Lexico && typeof Lexico.encontrarMedicamentos === 'function') {
+      const tLex = Lexico.normalizarLexico(rawText || '');
+      const colirioProtocolo = Lexico.encontrarMedicamentos(rawText || '').some((a) => {
+        if (!['associacao_atb_cortic', 'antibiotico', 'corticoide'].includes(a.classe)) return false;
+        const antes = tLex.slice(Math.max(0, a.indice - 35), a.indice);
+        return !/\b(?:sem|nao\s+(?:usa|usar|pode|precisa(?:\s+de)?)|parar?|pare|suspend\w*|tirar|tirou|acabou)\b/.test(antes);
+      });
+      if (colirioProtocolo) return true;
     }
     return false;
   }
@@ -2465,8 +2500,9 @@
     if (templateSuprimido) {
       _pushAviso(cloned,
         'Biomicroscopia ficou EM BRANCO: a blefarite foi inferida do tratamento ' +
-        '(higiene/shampoo/compressa), mas nenhuma inflamação palpebral foi descrita no ' +
-        'exame — o texto padrão de blefarite não foi injetado. Descreva o exame manualmente.');
+        '(higiene/shampoo/compressa), sem inflamação palpebral descrita nem protocolo ativo ' +
+        'completo — o texto padrão não foi injetado automaticamente. Use um dos botões abaixo ' +
+        'ou descreva o exame manualmente.');
       log.push('Biomicroscopia órfã — blefarite sem descrição de inflamação palpebral; template suprimido (aviso emitido ao médico)');
       return;
     }
@@ -2474,7 +2510,7 @@
     _pushAviso(cloned,
       'Biomicroscopia ficou EM BRANCO: a blefarite sugerida pela IA não foi injetada ' +
       '(sem evidência na transcrição ou template já aplicado) e nenhum outro achado de ' +
-      'segmento anterior foi descrito. Confira e preencha o exame manualmente.');
+      'segmento anterior foi descrito. Use um dos botões abaixo ou preencha o exame manualmente.');
     log.push('Biomicroscopia órfã — injectBlefarite caiu com biomicroscopia=null (aviso emitido ao médico)');
   }
 

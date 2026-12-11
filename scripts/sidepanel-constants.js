@@ -398,6 +398,9 @@ const RECEITA_BLEFARITE_MODELOS = Object.freeze({
   simples: 'RX BFL CRM CMP OMG',
   colirio: 'RX XPM MXT CRM CMP OMG',
 });
+// Depois de inserir a receita da blefarite, já manda imprimir (pedido do médico,
+// 2026-12-11). Só imprime se o texto padrão entrou.
+const RECEITA_BLEFARITE_IMPRIMIR = true;
 
 const RECEITA_OLHO_IRRITADO = `USO OCULAR
 

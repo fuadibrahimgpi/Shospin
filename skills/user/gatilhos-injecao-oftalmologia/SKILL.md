@@ -545,7 +545,7 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > silêncio insere o TEXTO PADRÃO do SHOSP pelo nome exato (`RECEITA_BLEFARITE_MODELOS`):
 > `RX BFL CRM CMP OMG` (simples) ou `RX XPM MXT CRM CMP OMG` (colírio: colírio/pingar 3x
 > ou de 8/8 h, antibiótico E corticoide por palavra ou léxico, ou "associação"; uma classe só
-> ou colírio negado ficam no simples). Ação `injectReceitaTextoPadrao` — NÃO imprime.
+> ou colírio negado ficam no simples). Ação `injectReceitaTextoPadrao`; imprime logo depois de inserir (`RECEITA_BLEFARITE_IMPRIMIR`, 2026-12-11).
 > Um disparo por consulta, compartilhado com o olho irritado; falha libera nova orientação
 > (`receitaBlefariteOffset`). Testes `[BLEF-TRAT-1..7]` e `[DE-COMPRESSA-VOZ-1]`.
 > Seleção do modelo (`_escolherTextoPadraoReceita`, src/content.js): botão VISÍVEL, menu ligado a ele

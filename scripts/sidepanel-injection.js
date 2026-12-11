@@ -1611,7 +1611,8 @@ async function injectReceitaOlhoIrritadoDirect() {
 
 /**
  * Tratamento da blefarite durante a gravação: escolhe no SHOSP o texto padrão
- * da receita (RECEITA_BLEFARITE_MODELOS) pelo nome exato. Não imprime.
+ * da receita (RECEITA_BLEFARITE_MODELOS) pelo nome exato e, se
+ * RECEITA_BLEFARITE_IMPRIMIR, manda imprimir logo depois (só se o texto entrou).
  * @param {'simples'|'colirio'} variante
  * @returns {Promise<boolean>} true se o texto padrão foi inserido
  */
@@ -1623,7 +1624,7 @@ async function injectReceitaBlefariteDirect(variante) {
     statusText.textContent = 'Gravando... (Shosp não encontrado)';
     return false;
   }
-  const response = await sendToTab(tab.id, { action: 'injectReceitaTextoPadrao', data: { modelo } });
+  const response = await sendToTab(tab.id, { action: 'injectReceitaTextoPadrao', data: { modelo, imprimir: RECEITA_BLEFARITE_IMPRIMIR } });
   const voltar = (ms) => setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, ms);
   if (response === 'CONTEXT_INVALIDATED') {
     console.warn('[ReceitaBlefarite] Contexto da extensão invalidado — dê F5 na aba do SHOSP.');
@@ -1638,10 +1639,10 @@ async function injectReceitaBlefariteDirect(variante) {
     return false;
   }
   if (response.success) {
-    console.log(`[ReceitaBlefarite] Texto padrão inserido: "${modelo}" (variante ${variante})`);
+    console.log(`[ReceitaBlefarite] Texto padrão inserido: "${modelo}" (variante ${variante})${response.impresso ? ' e enviado para impressão' : ''}`);
     statusText.textContent = variante === 'colirio'
-      ? 'Gravando... (receita da blefarite com colírio inserida)'
-      : 'Gravando... (receita da blefarite inserida)';
+      ? `Gravando... (receita da blefarite com colírio inserida${response.impresso ? ' e impressa' : ''})`
+      : `Gravando... (receita da blefarite inserida${response.impresso ? ' e impressa' : ''})`;
     voltar(3000);
     return true;
   }

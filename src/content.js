@@ -2740,7 +2740,8 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
 
     case 'injectReceitaTextoPadrao':
       // Texto padrão salvo no SHOSP (aba Receitas → botão "texto padrão"),
-      // escolhido pelo NOME EXATO (espaços e caixa ignorados). Não imprime.
+      // escolhido pelo NOME EXATO (espaços e caixa ignorados). Imprime só com
+      // data.imprimir (botão imprimirAtestado_botao, o mesmo do olho irritado).
       // Usado pelo gatilho do tratamento da blefarite (2026-12-11).
       (async () => {
         try {
@@ -2753,7 +2754,13 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
           await new Promise(r => setTimeout(r, 500));
           const r = await _escolherTextoPadraoReceita(n => n === alvo);
           if (!r.ok) { sendResponse({ success: false, ...r }); return; }
-          sendResponse({ success: true, modelo: alvo });
+          // Impressão só depois de o texto entrar, e só se o painel pedir.
+          let impresso = false;
+          if (message.data && message.data.imprimir) {
+            const btnImprimir = document.getElementById('imprimirAtestado_botao');
+            if (btnImprimir) { btnImprimir.click(); impresso = true; }
+          }
+          sendResponse({ success: true, modelo: alvo, impresso });
         } catch (err) {
           sendResponse({ success: false, reason: 'erro', error: err.message });
         }

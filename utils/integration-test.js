@@ -11317,6 +11317,35 @@ async function _receitaFinalizacaoTests() {
     expect(r7.warns.some(w => w.includes('[ReceitaOculos]') && w.includes('não encontrada'))).toBe(true);
   });
 
+await testAsync('[REC-BLEF-IMPR-1] receita da blefarite pede impressão junto e o content só imprime depois de inserir', async () => {
+    const vm3 = require('vm');
+    const enviados = [];
+    const sb = {
+      statusText: { textContent: '', style: {} }, isRecording: true,
+      console: { log: () => {}, warn: () => {} },
+      RECEITA_BLEFARITE_MODELOS: { simples: 'RX BFL CRM CMP OMG', colirio: 'RX XPM MXT CRM CMP OMG' },
+      RECEITA_BLEFARITE_IMPRIMIR: true,
+      _getShospTab: async () => ({ id: 7 }),
+      sendToTab: async (id, msg) => { enviados.push(msg); return { success: true, modelo: msg.data.modelo, impresso: true }; },
+      setTimeout: () => 0, JSON,
+    };
+    vm3.createContext(sb);
+    vm3.runInContext('async ' + _extractFn(injectionJsSource, 'injectReceitaBlefariteDirect'), sb);
+    const ok = await sb.injectReceitaBlefariteDirect('colirio');
+    expect(ok).toBe(true);
+    expect(enviados[0]).toEqual({ action: 'injectReceitaTextoPadrao', data: { modelo: 'RX XPM MXT CRM CMP OMG', imprimir: true } });
+    expect(sb.statusText.textContent).toContain('impressa');
+    // o constante liga a impressão
+    expect(/const RECEITA_BLEFARITE_IMPRIMIR = true;/.test(readSrcNormalized('scripts', 'sidepanel-constants.js'))).toBe(true);
+    // no content, o clique de imprimir vem DEPOIS do retorno de falha da escolha do modelo
+    const ini = contentJsSource.indexOf("case 'injectReceitaTextoPadrao':");
+    const trecho = contentJsSource.slice(ini, contentJsSource.indexOf("case 'injectReceitaOculos':", ini));
+    const iFalha = trecho.indexOf('if (!r.ok) { sendResponse({ success: false, ...r }); return; }');
+    const iImpr = trecho.indexOf("getElementById('imprimirAtestado_botao')");
+    expect(iFalha > 0 && iImpr > iFalha).toBe(true);
+    expect(trecho.includes('message.data && message.data.imprimir')).toBe(true);
+  });
+
   await testAsync('[TEXTO-PADRAO-1] escolhe o modelo no menu LIGADO ao botão visível, esperando a lista carregar (log 2026-12-11: lia o menu de fontes)', async () => {
     const vm2 = require('vm');
     // DOM mínimo: menus de fonte/tamanho do editor (sempre presentes), um botão

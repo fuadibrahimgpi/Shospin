@@ -58,6 +58,23 @@ Object.defineProperty(HOOK_STATE, 'lastTriggerTime', {
 // o que falta e repetir a despedida. O stop de dilatação NÃO tem o gate
 // (é pausa; conduta/tratamento vêm na fase 2).
 
+/**
+ * Receita de óculos: quando a cópia devolve false (falhou), libera o gatilho
+ * para uma nova frase. Aceita retorno síncrono ou Promise.
+ * @param {boolean|Promise<boolean>|undefined} resultado
+ */
+function _comRetentativaReceitaOculos(resultado) {
+  const liberar = (ok) => {
+    if (ok === false) {
+      SessionFlags.receitaOculosInjetada = false;
+      console.log('[Hook] Receita de óculos não copiada — repita a frase para tentar de novo.');
+    }
+    return ok;
+  };
+  if (resultado && typeof resultado.then === 'function') return resultado.then(liberar);
+  return liberar(resultado);
+}
+
 const VOICE_HOOKS = [
 
   // ── FLAGS DE CRISTALINO ──────────────────────────────────────────────────
@@ -212,11 +229,20 @@ const VOICE_HOOKS = [
     type: 'inject',
     priority: 21,
     commands: RECEITA_OCULOS_COMMANDS,
+    // Regra flexível (verbos, palavras soltas no meio, erros de voz de
+    // "oculos", forma curta "vou fazer sua receita" com contexto refrativo).
+    matcher: (src) => ClinicalTriggers.matchReceitaOculosFlex(src),
+    // Frase que já tentou (e falhou) não conta de novo: só uma frase nova.
+    minOffset: (s) => s.receitaOculosOffset,
     bloqueiaCondicional: true,
     guard: (s) => s.receitaOculosInjetada || s.dilatacaoDetectada,
-    inject: (text) => injectReceitaOculosDirect(text),
+    // Se a cópia falhar (refração vazia, SHOSP sem resposta, F5 pendente), o
+    // gatilho volta a ficar disponível: basta repetir a frase. Antes, a falha
+    // gastava a única chance da consulta.
+    inject: (text) => _comRetentativaReceitaOculos(injectReceitaOculosDirect(text)),
     onMatch: (text, s, matchedCmd) => {
       s.receitaOculosInjetada = true;
+      s.receitaOculosOffset = typeof text === 'string' ? text.length : 0;
       s.lastTriggerTime = Date.now();
       console.log(`[Hook] Receita de óculos disparada — cmd: "${matchedCmd || '?'}"`);
       return { statusMessage: 'Receita de óculos! Copiando refração...', statusColor: '#16a34a' };

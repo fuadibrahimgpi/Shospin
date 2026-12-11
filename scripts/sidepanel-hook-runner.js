@@ -122,6 +122,16 @@ function _hookMatches(hook, normalizedFinal, normalizedCurrent, recentTextBuffer
       ? [normalizedFinal, normalizedCurrent, recentTextBuffer]
       : [normalizedFinal];
 
+  // minOffset: ocorrências que começam antes desse ponto do texto final já
+  // foram consumidas (ex.: receita de óculos que falhou — só uma frase NOVA,
+  // dita depois, tenta de novo). Vale só para a fonte normalizedFinal.
+  const minOff = typeof hook.minOffset === 'function' ? (hook.minOffset(HOOK_STATE) || 0) : 0;
+  const _aceita = (src, idx) => {
+    if (minOff > 0 && src === normalizedFinal && idx < minOff) return false;
+    return _inicioDePalavra(src, idx) && !_negadoAntes(src, idx) &&
+      !(hook.bloqueiaCondicional && _condicionalAntes(src, idx));
+  };
+
   for (const cmd of hook.commands) {
     for (const src of sources) {
       // Varrer TODAS as ocorrências: se a primeira menção está negada mas uma
@@ -129,9 +139,21 @@ function _hookMatches(hook, normalizedFinal, normalizedCurrent, recentTextBuffer
       // a afirmativa deve disparar.
       let idx = src.indexOf(cmd);
       while (idx !== -1) {
-        if (_inicioDePalavra(src, idx) && !_negadoAntes(src, idx) &&
-            !(hook.bloqueiaCondicional && _condicionalAntes(src, idx))) return cmd;
+        if (_aceita(src, idx)) return cmd;
         idx = src.indexOf(cmd, idx + cmd.length);
+      }
+    }
+  }
+
+  // matcher: regra flexível além da lista literal (ex.: receita de óculos).
+  // Devolve [{ idx, label }]; as mesmas proteções (fronteira de palavra,
+  // negação, condicional, minOffset) valem para cada achado.
+  if (typeof hook.matcher === 'function') {
+    for (const src of sources) {
+      let hits = [];
+      try { hits = hook.matcher(src) || []; } catch (e) { hits = []; }
+      for (const h of hits) {
+        if (h && typeof h.idx === 'number' && _aceita(src, h.idx)) return h.label || 'matcher';
       }
     }
   }

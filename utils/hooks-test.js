@@ -46,7 +46,8 @@ var sessionStartTime = Date.now() - 600000;
 function injectExamesNormaisDirect()     { _injectCounts.exames++; }
 function injectBlefariteDirect()          { _injectCounts.blefarite++; }
 function injectReceitaOlhoIrritadoDirect(){ _injectCounts.olhoIrritado++; }
-function injectReceitaOculosDirect(text)  { _injectCounts.receitaOculos++; _lastReceitaOculosText = text; }
+var _receitaOculosRetorno = undefined;
+function injectReceitaOculosDirect(text)  { _injectCounts.receitaOculos++; _lastReceitaOculosText = text; return _receitaOculosRetorno; }
 function stopRecording() { _injectCounts.stop++; isRecording = false; }
 
 `;
@@ -151,6 +152,7 @@ function resetState() {
   ctx._BRIDGE.stopCommandTimeout = null;
   ctx._injectCounts = { exames: 0, blefarite: 0, olhoIrritado: 0, receitaOculos: 0, stop: 0 };
   ctx._lastReceitaOculosText = null;
+  ctx._receitaOculosRetorno = undefined;
   _timeoutCallbackQueue = [];
   // Sincronizar setTimeout no ctx (pode ter sido sobrescrito)
   ctx.setTimeout   = (fn, _d) => { const id = Symbol('t'); _timeoutCallbackQueue.push({ id, fn }); return id; };
@@ -2188,6 +2190,102 @@ test('[REC-VOZ-12] narração em 3ª pessoa, passado ou colírio NÃO dispara re
     expect(ctx._injectCounts.receitaOculos).toBe(0);
     expect(ctx._BRIDGE.HOOK_STATE.receitaOculosInjetada).toBe(false);
   }
+});
+
+// 2026-12-11 — regra flexível: "vou fazer sua receita" e variações naturais
+// falhavam (só 15 de 54 frases simuladas disparavam com a lista literal).
+test('[REC-VOZ-13] variações naturais (palavra no meio, outro verbo, erro de voz) disparam', () => {
+  const frases = [
+    'vou fazer agora a receita dos óculos',
+    'vou já fazer sua receita dos óculos',
+    'vou te passar a receita dos óculos',
+    'vou passar sua receita de óculos',
+    'vou imprimir a receita dos óculos',
+    'vamos fazer a receita dos óculos',
+    'deixa eu preparar sua receita de óculos',
+    'deixa eu fazer a receita aqui dos óculos',
+    'vou fazer sua receita de óculo',
+    'vou fazer sua receita de oclos',
+    'vou fazer sua receita, dos óculos',
+    'vou fazer a receita para o senhor fazer o óculos',
+    'vou prescrever óculos',
+  ];
+  for (const f of frases) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._injectCounts.receitaOculos !== 1) throw new Error(`não disparou: "${f}"`);
+    expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+    expect(ctx._BRIDGE.isRecording).toBe(true);
+  }
+});
+
+test('[REC-VOZ-14] "vou fazer sua receita" sem "óculos" dispara só com grau/óculos/lente dito antes', () => {
+  speakSemCaptura('seu grau mudou pouco vou fazer sua receita ta bom');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+
+  resetState();
+  speakSemCaptura('o senhor tem miopia vou fazer sua receita e o senhor leva na otica');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+
+  // sem contexto refrativo antes: não dispara
+  resetState();
+  speakSemCaptura('pronto vou fazer sua receita ta bom');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
+});
+
+test('[REC-VOZ-15] forma curta espera ouvir o que vem depois de "receita"', () => {
+  speakSemCaptura('seu grau mudou vou fazer sua receita');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
+  speakSemCaptura('seu grau mudou vou fazer sua receita do colirio');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
+
+  resetState();
+  speakSemCaptura('seu grau mudou vou fazer sua receita');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
+  speakSemCaptura('seu grau mudou vou fazer sua receita pode levar na otica');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+});
+
+test('[REC-VOZ-16] colírio/remédio perto, negação e dúvida não disparam a regra flexível', () => {
+  const naoDisparam = [
+    'pinga o colirio tres vezes ao dia vou fazer sua receita ta bom',
+    'seu grau mudou vou fazer sua receita do colirio tambem',
+    'vou fazer a receita do colírio e do óculos',
+    'vamos ver se vou fazer a receita dos óculos',
+    'não vou passar a receita dos óculos hoje',
+    'será que vou imprimir a receita dos óculos',
+    'vou passar seu óculos no aparelho',
+    'trouxe a receita dos óculos antigos',
+    'o médico anterior ia prescrever óculos',
+    'seu grau mudou vou fazer sua receita do olho irritado',
+  ];
+  for (const f of naoDisparam) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._injectCounts.receitaOculos !== 0) throw new Error(`disparou indevidamente: "${f}"`);
+  }
+});
+
+test('[REC-VOZ-17] cópia que falha libera o gatilho; só uma frase NOVA tenta de novo', () => {
+  ctx._receitaOculosRetorno = false;           // simula refração vazia / SHOSP sem resposta
+  const t1 = 'vou fazer sua receita dos oculos';
+  speakSemCaptura(t1);
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+  expect(ctx._BRIDGE.HOOK_STATE.receitaOculosInjetada).toBe(false);
+
+  // a mesma frase continua no texto acumulado: não deve repetir sozinha
+  speakSemCaptura(t1 + ' agora vamos conversar');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+
+  // o médico repete a frase: nova tentativa, agora com sucesso
+  ctx._receitaOculosRetorno = true;
+  speakSemCaptura(t1 + ' agora vamos conversar deixa eu fazer a receita dos oculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(2);
+  expect(ctx._BRIDGE.HOOK_STATE.receitaOculosInjetada).toBe(true);
+
+  // depois do sucesso, não repete
+  speakSemCaptura(t1 + ' agora vamos conversar deixa eu fazer a receita dos oculos vou passar a receita dos oculos');
+  expect(ctx._injectCounts.receitaOculos).toBe(2);
 });
 
 // 2026-09-29 — nervo óptico/H400 fabricado a partir de exemplo do prompt

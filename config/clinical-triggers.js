@@ -914,6 +914,89 @@ const RECEITA_OCULOS_COMMANDS = [
 ];
 
 // ============================================================================
+// RECEITA DE ÓCULOS — regra flexível (complementa a lista acima)
+// ============================================================================
+// A lista literal acima só casava frases exatas: "vou fazer AGORA a receita
+// dos oculos", "vou PASSAR a receita dos oculos", "vamos fazer...", "receita de
+// OCULO" e o simples "vou fazer sua receita" falhavam (simulação 2026-12-11:
+// 15 de 54 frases naturais disparavam). A regra abaixo aceita:
+//   A) intenção em 1ª pessoa (vou/vamos/deixa/deixe) + até 3 palavras soltas +
+//      verbo (fazer/passar/imprimir/preparar/prescrever/escrever/dar) + até 5
+//      palavras + "receita" + até 5 palavras + "oculos" (ou erro de voz
+//      oculo/oclos/ocolos);
+//   B) intenção + "prescrever/receitar" + até 2 artigos/possessivos + oculos;
+//   C) intenção + verbo + "receita" SEM a palavra óculos — só quando óculos,
+//      grau, lente ou refração já foi dito ANTES na consulta, e sem colírio,
+//      pomada, remédio etc. nas redondezas (antes ou depois). Exige pelo menos
+//      2 palavras ouvidas depois de "receita", para ver se não era "receita do
+//      colirio".
+// Palavras de remédio dentro do trecho anulam o disparo (A e C): "vou fazer a
+// receita do colirio e do oculos" não copia a refração por engano.
+// Negação ("nao vou fazer..."), condicional ("sera que vou...") e fronteira
+// de palavra continuam sendo aplicadas pelo runner.
+
+const _RO_SEP = '[\\s,.;:!?]+';
+const _RO_PAL = '[a-z]+';
+const _RO_GAP = (n) => `(?:${_RO_SEP}${_RO_PAL}){0,${n}}?${_RO_SEP}`;
+const _RO_INTENCAO = '\\b(?:vou|vamos|deixa|deixe)';
+const _RO_OCULOS = '(?:oculos|oculo|oclos|ocolos)\\b';
+
+const RECEITA_OCULOS_REGEX_A = new RegExp(
+  `${_RO_INTENCAO}${_RO_GAP(3)}(?:fazer|passar|imprimir|preparar|prescrever|escrever|dar)${_RO_GAP(5)}receitas?${_RO_GAP(5)}${_RO_OCULOS}`, 'g');
+const RECEITA_OCULOS_REGEX_B = new RegExp(
+  `${_RO_INTENCAO}${_RO_GAP(3)}(?:prescrever|receitar)${_RO_SEP}(?:(?:o|os|um|uns|seu|seus|novo|novos|de)${_RO_SEP}){0,2}${_RO_OCULOS}`, 'g');
+const RECEITA_OCULOS_REGEX_C = new RegExp(
+  `${_RO_INTENCAO}${_RO_GAP(3)}(?:fazer|passar|imprimir|preparar|escrever|dar)${_RO_SEP}(?:${_RO_PAL}${_RO_SEP}){0,3}receita\\b`, 'g');
+
+// Negação ou dúvida DENTRO do trecho casado ("vamos ver se vou fazer a receita
+// dos oculos", "vou ver se nao..."): o runner só olha ANTES do início, então
+// o próprio matcher descarta esses casos.
+const RECEITA_OCULOS_DUVIDA_INTERNA_RE = /\b(?:nao|nunca)\b|\b(?:ver|saber|checar|conferir|verificar|confirmar|olhar|examinar)\s+se\b|\bsera\s+que\b/;
+
+// Contexto de remédio: anula o disparo da receita de óculos.
+const RECEITA_OCULOS_CONTEXTO_REMEDIO_RE = /\b(?:colirios?|pomadas?|remedios?|comprimidos?|medicamentos?|medicac(?:ao|oes)|gotas?|lagrima|irritado|alergi[ac]o?)\b/;
+// Contexto refrativo já dito na consulta: libera a forma curta (C).
+const RECEITA_OCULOS_CONTEXTO_REFRATIVO_RE = /\b(?:oculos|oculo|oclos|grau|graus|lentes?|refracao|multifocal|bifocal|miopia|miope|hipermetropia|astigmatismo|presbiopia|vista cansada)\b/;
+
+/**
+ * Procura pedidos de receita de óculos no texto normalizado.
+ * Retorna [{ idx, label }] — idx é o início da frase (para o runner aplicar
+ * negação, condicional e fronteira de palavra); label é o trecho casado.
+ * @param {string} src texto normalizado (minúsculas, sem acento)
+ * @returns {Array<{idx:number,label:string}>}
+ */
+function matchReceitaOculosFlex(src) {
+  const hits = [];
+  if (typeof src !== 'string' || !src) return hits;
+
+  for (const re of [RECEITA_OCULOS_REGEX_A, RECEITA_OCULOS_REGEX_B]) {
+    re.lastIndex = 0;
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      if (!RECEITA_OCULOS_CONTEXTO_REMEDIO_RE.test(m[0]) && !RECEITA_OCULOS_DUVIDA_INTERNA_RE.test(m[0])) hits.push({ idx: m.index, label: m[0] });
+      re.lastIndex = m.index + 1;
+    }
+  }
+
+  RECEITA_OCULOS_REGEX_C.lastIndex = 0;
+  let c;
+  while ((c = RECEITA_OCULOS_REGEX_C.exec(src)) !== null) {
+    const fim = c.index + c[0].length;
+    RECEITA_OCULOS_REGEX_C.lastIndex = c.index + 1;
+    const antes = src.slice(0, c.index);
+    const depois = src.slice(fim).trim().split(/[\s,.;:!?]+/).filter(Boolean);
+    if (depois.length < 2) continue;                       // ainda não dá para ver o que vem depois
+    const vizinhanca = antes.slice(-100) + ' ' + c[0] + ' ' + depois.slice(0, 6).join(' ');
+    if (RECEITA_OCULOS_CONTEXTO_REMEDIO_RE.test(vizinhanca)) continue;
+    if (RECEITA_OCULOS_DUVIDA_INTERNA_RE.test(c[0])) continue;
+    if (!RECEITA_OCULOS_CONTEXTO_REFRATIVO_RE.test(antes)) continue;
+    hits.push({ idx: c.index, label: c[0] });
+  }
+
+  return hits.sort((a, b) => a.idx - b.idx);
+}
+
+// ============================================================================
 // STOP GATE — condicionante de encerramento (conduta + tratamento captados)
 // ============================================================================
 // Os hooks de stop de FIM DE CONSULTA (stop, stop_curto, stop_saudacao) só
@@ -1421,6 +1504,10 @@ const ClinicalTriggers = {
   LENTE_LIMPA_COMMANDS,
   OLHO_IRRITADO_COMMANDS,
   RECEITA_OCULOS_COMMANDS,
+  RECEITA_OCULOS_REGEX_A,
+  RECEITA_OCULOS_REGEX_B,
+  RECEITA_OCULOS_REGEX_C,
+  matchReceitaOculosFlex,
   STOP_GATE,
   CONDUTA_FALA_MARKERS,
   CONDUTA_FALA_REGEXES,

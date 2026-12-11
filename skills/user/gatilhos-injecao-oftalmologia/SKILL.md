@@ -524,6 +524,18 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > condicional (`bloqueiaCondicional: true`) e não dispara após `dilatacaoDetectada`.
 > Registra no console o comando que disparou (`[Hook] Receita de óculos disparada`)
 > e o resultado da cópia/recusa/erro (`[ReceitaOculos]`).
+>
+> **Regra flexível (2026-12-11, `matchReceitaOculosFlex`)** — além da lista literal,
+> o hook usa `matcher`: (A) vou/vamos/deixa/deixe + até 3 palavras + fazer/passar/
+> imprimir/preparar/prescrever/escrever/dar + até 5 palavras + "receita" + até 5
+> palavras + oculos/oculo/oclos/ocolos; (B) intenção + prescrever/receitar + oculos;
+> (C) forma curta "vou fazer sua receita" **sem** óculos, só se óculos/grau/lente/
+> refração/miopia etc. já foi dito antes, sem colírio/pomada/remédio/gotas/olho
+> irritado num raio de ~100 caracteres antes e 6 palavras depois, e só depois de
+> ouvir ≥2 palavras após "receita". Negação ou dúvida dentro do trecho também anulam.
+> **Retentativa:** se a cópia falha (refração vazia, SHOSP sem resposta, F5
+> pendente), `receitaOculosInjetada` volta a false e só uma frase NOVA (depois de
+> `receitaOculosOffset`) tenta de novo. Testes `[REC-VOZ-13..17]` em utils/hooks-test.js.
 
 ### LENTE_LIMPA_COMMANDS
 ```

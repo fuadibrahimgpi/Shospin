@@ -2185,10 +2185,10 @@
 
   // Vocabulário mínimo para o médico ter falado do nervo/pressão/glaucoma ou colírios hipotensores. ASR-tolerante.
   // "pressão tá boa / normal / 12" (PIO normal) NÃO sustenta H400 vazado (D30).
-  const _NERVO_EVIDENCIA_RE = /nervo|papila|disc[oa]\s*optic|escava[cç]|excava[cç]|glaucom|pressa[oõ](?!\s+(?:ocular\s+|do\s+olho\s+|dos\s+olhos\s+)?(?:(?:ta|esta|e|bem|muito|tudo)\s+)*(?:boa|boas|normal|normais|otima|otimas|tranquila|tranquilas|certinha|ok\b|\d+))|tens[aã]o\s+ocular|\bpio\b/;
-  const _NERVO_AFIRMADO_RE = /nervo|papila|disco\s*[óo]ptic|escava[cç]|excava[cç]|glaucom|\bH40\d?\b/i;
+  const _NERVO_EVIDENCIA_RE = /nervo|papila|disc[oa]\s*optic|macrodisc|escava[cç]|excava[cç]|glaucom|pressa[oõ](?!\s+(?:ocular\s+|do\s+olho\s+|dos\s+olhos\s+)?(?:(?:ta|esta|e|bem|muito|tudo)\s+)*(?:boa|boas|normal|normais|otima|otimas|tranquila|tranquilas|certinha|ok\b|\d+))|tens[aã]o\s+ocular|\bpio\b/;
+  const _NERVO_AFIRMADO_RE = /nervo|papila|disco\s*[óo]ptic|macrodisc|escava[cç]|excava[cç]|glaucom|\bH40\d?\b|\bH47\d?\b/i;
   // Na fundoscopia, só sai o trecho de nervo que afirma DOENÇA; descrição normal fica.
-  const _NERVO_DOENCA_RE = /altera[cç]|alterad|suspeit|sugestiv|aumentad|glaucom|assimetr|fora\s+do\s+padr|\bH40|0[,.][5-9]|escavad|p[aá]lid|edema|atrofi|entalhe|notch|hemorrag/i;
+  const _NERVO_DOENCA_RE = /altera[cç]|alterad|suspeit|sugestiv|aumentad|glaucom|assimetr|fora\s+do\s+padr|\bH40|0[,.][5-9]|escavad|p[aá]lid|edema|atrofi|entalhe|notch|hemorrag|macrodisc|megalopapil|tamanho|ampl[oa]|grande|pequen|reduzid/i;
 
   /**
    * Guard 5c: alteração de nervo óptico / suspeita de glaucoma sem que a consulta
@@ -2240,6 +2240,66 @@
     }
     if (!alterados.length) return;
     log.push(`Nervo óptico/glaucoma removido de ${alterados.join(', ')} — a consulta não falou de nervo, papila, escavação, glaucoma nem pressão`);
+  }
+
+  const _NERVO_ESTRUTURA_FALA_RE = /nervo|papila|disc[oa]\s*optic|macrodisc|escava[cç]|excava[cç]/;
+  const _LADO_OU_ASSIMETRIA_FALA_RE = /\b(?:od|oe)\b|(?:olho|lado|nervo)\s+(?:direit[oa]|esquerd[oa])|\b(?:no|do|pro|para\s+o)\s+(?:direit[oa]|esquerd[oa])\b|\bdireit[oa]\s+(?:ta|esta|e|tem|com)\b|\besquerd[oa]\s+(?:ta|esta|e|tem|com)\b|assimetr|diferen[cç]a\s+entre\s+os\s+(?:dois\s+)?(?:olhos|nervos)|(?:so|apenas|somente)\s+(?:em\s+)?um(?:\s+dos)?\s+(?:olho|nervo)|um\s+(?:olho|nervo)\s+so/;
+  const _FUNDO_UNILATERAL_RE = /descolamento\s+de\s+retina|hemorragia\s+v[íi]trea|nevo\s+de\s+coroide|membrana\s+epirretiniana|oclus[aã]o\s+(?:vascular|arterial|venosa|da\s+art[ée]ria|da\s+veia)|buraco\s+macular/i;
+
+  /**
+   * Guard: alteração no aspecto ou no tamanho do nervo óptico sem menção de
+   * lateralidade (nem assimetria) assume ambos os olhos (AO) na fundoscopia
+   * e no diagnóstico (regra do médico, 2026-12-11).
+   */
+  function _guardNervoSemLateralidadeAO(cloned, ctx, log) {
+    if (!cloned.dados) return;
+    const fala = _normalizeForGuard(ctx.transcribedText || '');
+    if (!fala || !_NERVO_ESTRUTURA_FALA_RE.test(fala) || _LADO_OU_ASSIMETRIA_FALA_RE.test(fala)) return;
+
+    const d = cloned.dados;
+    const alterados = [];
+
+    if (
+      typeof d.fundoscopia === 'string' &&
+      /\[CONFIRMAR OLHO AFETADO\]/i.test(d.fundoscopia) &&
+      _NERVO_AFIRMADO_RE.test(d.fundoscopia) &&
+      !_FUNDO_UNILATERAL_RE.test(d.fundoscopia) &&
+      !/(?:^|\n)\s*(?:\[[^\]]*\]\s*)?(?:OD|OE)\s*:/i.test(d.fundoscopia)
+    ) {
+      let limpo = d.fundoscopia
+        .replace(/\[CONFIRMAR OLHO AFETADO\]\s*/gi, '')
+        .replace(/^\s*FUNDOSCOPIA INDIRETA\s*:\s*/i, '')
+        .replace(/^\s*AO\s*:\s*/i, '')
+        .replace(/^\s*AO\s+/, '');
+      const linhas = limpo.split('\n').map(l => l.trim()).filter(Boolean);
+      if (linhas.length === 1) {
+        const novoFundo = `FUNDOSCOPIA INDIRETA: AO ${linhas[0]}`;
+        if (novoFundo !== d.fundoscopia) {
+          d.fundoscopia = novoFundo;
+          alterados.push('fundoscopia');
+        }
+      }
+    }
+
+    if (typeof d.diagnostico === 'string' && /-\s*confirmar\s+olho\b/i.test(d.diagnostico)) {
+      const novoDiag = d.diagnostico
+        .split('\n')
+        .map((linha) => {
+          if (_NERVO_AFIRMADO_RE.test(linha) && /\s*-\s*confirmar\s+olho\s*$/i.test(linha)) {
+            const semMarcador = linha.replace(/\s*-\s*confirmar\s+olho\s*$/i, '').trim();
+            return /\bAO\s*$/i.test(semMarcador) ? semMarcador : `${semMarcador} AO`;
+          }
+          return linha;
+        })
+        .join('\n');
+      if (novoDiag !== d.diagnostico) {
+        d.diagnostico = novoDiag;
+        alterados.push('diagnostico');
+      }
+    }
+
+    if (!alterados.length) return;
+    log.push(`Alteração de aspecto/tamanho do nervo óptico sem lateralidade normalizada para AO em ${alterados.join(', ')}`);
   }
 
   /**
@@ -2993,6 +3053,7 @@
       // pseudofacia que já não existe (log 2026-09-02).
       rodar('_guardPseudofaciaSemEvidencia', () => _guardPseudofaciaSemEvidencia(cloned, ctx, guardsApplied));
       rodar('_guardNervoOpticoSemEvidencia', () => _guardNervoOpticoSemEvidencia(cloned, ctx, guardsApplied));
+      rodar('_guardNervoSemLateralidadeAO', () => _guardNervoSemLateralidadeAO(cloned, ctx, guardsApplied));
       // Guard de óculos e presbiopia só se não há dilatação
       const flags = ctx.hookFlags || {};
       const dilatacao = !!(cloned.dilatacaoDetectada || flags.dilatacaoDetectada);

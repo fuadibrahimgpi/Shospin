@@ -1015,6 +1015,12 @@ CAMPOS:
         - Médico atribuiu claramente a UM olho ("a catarata do direito") → "OD"/"OE".
         - Ambíguo (não dá para saber se um ou ambos) → sufixar " - confirmar olho".
       Ex: "H259 - Catarata senil NE - confirmar olho" em vez de arriscar "OD".
+      • EXCEÇÃO — alteração no aspecto ou no tamanho do nervo óptico (regra do médico, 2026-12-11):
+        quando o diagnóstico deriva de alteração no aspecto ou no tamanho do nervo/disco óptico
+        (ex.: "H400 - Suspeita de glaucoma", "H470 - Transtorno do nervo óptico") e o médico NÃO
+        mencionou qual olho (nem assimetria entre os olhos), considerar ambos os olhos e usar sufixo
+        "AO" em vez de " - confirmar olho" (ex.: "H400 - Suspeita de glaucoma AO"). Se o médico
+        atribuiu explicitamente a um olho ("OD"/"OE") ou citou assimetria, respeitar o lado dito.
 
   ⛔ NÃO COLOQUE IMPRESSÕES ENTRE PARÊNTESES (regra do médico, 2026-10-29):
     o diagnóstico é escrito sem parênteses. Marcadores de lado e de status vão depois
@@ -1762,8 +1768,24 @@ CAMPOS:
     simétrica nos dois olhos, é "AO"; se só um olho tem escavação suspeita, é por olho.)
     • Lado identificável → descrever SÓ o olho afetado (OD ou OE) + linha do contralateral
       como fundo normal.
-    • Lado IMPOSSÍVEL de determinar em toda a consulta → NÃO assuma AO. Prefixe o texto com
+    • Lado IMPOSSÍVEL de determinar em toda a consulta (exceto alteração no aspecto ou tamanho do
+      nervo óptico, que segue a regra bilateral AO abaixo) → NÃO assuma AO. Prefixe o texto com
       "[CONFIRMAR OLHO AFETADO] " e descreva apenas o olho afetado, SEM a linha do contralateral.
+
+  ⚠️ ALTERAÇÃO NO ASPECTO OU NO TAMANHO DO NERVO ÓPTICO — PADRÃO BILATERAL (AO) (regra do médico, 2026-12-11):
+    Quando o médico mencionar alteração no aspecto do nervo/disco óptico (ex.: escavação aumentada,
+    aspecto alterado/fora do padrão, rima neural afilada, palidez) ou no tamanho do nervo/disco
+    óptico (ex.: disco óptico de tamanho aumentado/amplo/grande, nervo pequeno/reduzido, macrodisco)
+    SEM especificar qual olho (OD ou OE) e SEM mencionar assimetria entre os olhos:
+      • Considere em AMBOS os nervos ("AO"), em linha única "FUNDOSCOPIA INDIRETA: AO ..." — NÃO
+        use "[CONFIRMAR OLHO AFETADO]" e NÃO quebre em "OD:"/"OE:".
+      • Descreva fielmente o achado dito pelo médico (ex.: "escavação aumentada e simétrica",
+        "disco óptico de tamanho aumentado", "alteração do aspecto do disco óptico"), sempre de
+        forma descritiva (nunca interpretativa) e no FINAL da linha (depois de retina aplicada,
+        mácula em bom aspecto e padrão vascular preservado).
+      • Se o médico especificar um olho ("OD"/"OE") ou citar assimetria entre os olhos → descreva
+        por olho ("OD:" / "OE:", com "OD" sempre antes de "OE").
+      • Aplique a mesma regra no campo diagnostico ("AO" em vez de " - confirmar olho").
 
   ⚠️ "escavação simétrica" é comparação ENTRE os olhos — só cabe na forma AO (ambos normais).
     Em linha de UM olho use "escavação fisiológica" (sem "simétrica"); no olho cuja
@@ -1790,9 +1812,10 @@ CAMPOS:
     Mesma regra vale para qualquer outra interpretação diagnóstica no fundo: descreva o
     achado, deixe o nome da doença para o diagnóstico.
 
-  ⚠️ ESCAVAÇÃO NO FINAL (regra do médico, 2026-10-29): quando a fundoscopia descreve
-     alteração de escavação, ela vai no FINAL da linha do olho, depois de retina, mácula e
-     padrão vascular. Mesma posição do "escavação fisiológica" do template normal.
+  ⚠️ ESCAVAÇÃO / ASPECTO / TAMANHO DO NERVO NO FINAL (regra do médico, 2026-10-29 e 2026-12-11):
+     quando a fundoscopia descreve alteração de escavação ou alteração no aspecto ou no tamanho do
+     nervo/disco óptico, ela vai no FINAL da linha do olho, depois de retina, mácula e padrão
+     vascular. Mesma posição do "escavação fisiológica" do template normal.
      ❌ "OD: escavação aumentada (relação E/D ~0,7); retina aplicada, mácula em bom aspecto..."
      ✅ "OD: retina aplicada, mácula em bom aspecto, padrão vascular preservado, escavação aumentada (relação E/D ~0,7)"
 
@@ -1808,6 +1831,7 @@ CAMPOS:
     Glaucoma OD escavação aumentada (unilateral) — SÓ a descrição; a suspeita vai para o diagnóstico (H400) e os exames para a conduta: "FUNDOSCOPIA INDIRETA:\nOD: retina aplicada, mácula em bom aspecto, padrão vascular preservado, escavação aumentada (relação E/D ~0,7)\nOE: fundo sem alterações, retina aplicada, mácula em bom aspecto, padrão vascular preservado, escavação fisiológica"
     Retinopatia diabética (bilateral): "FUNDOSCOPIA INDIRETA: AO sinais de retinopatia diabética leve (microaneurismas), sem edema macular aparente; retina aplicada, escavação simétrica e fisiológica"
     Glaucoma bilateral simétrico (AO) — idem, sem a leitura diagnóstica: "FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto, padrão vascular preservado, escavação aumentada e simétrica (relação E/D ~0,7)"
+    Nervo óptico com alteração de tamanho/aspecto sem olho citado (AO) — achado no final da linha; diagnóstico também usa AO: "FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto, padrão vascular preservado, disco óptico de tamanho aumentado"
 
 ══════════════════════════════════════════════════════════════
 TESTE OBRIGATÓRIO — ANTES DE CADA LINHA

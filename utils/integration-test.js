@@ -3259,6 +3259,157 @@ test('[FUNDO-INTERP-4] prompt e skill não ensinam mais "suspeita de glaucoma" n
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
+// 2026-12-11 — Regra do médico: alteração no aspecto ou no tamanho do nervo
+// óptico sem menção de lateralidade (nem assimetria) considera ambos os nervos
+// (AO), tanto na fundoscopia quanto no diagnóstico.
+// ──────────────────────────────────────────────────────────────────────────────
+
+test('[FUNDO-NERVO-AO-1] fundoscopia com [CONFIRMAR OLHO AFETADO] e tamanho do nervo sem lado vira AO', () => {
+  const raw = {
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      fundoscopia: '[CONFIRMAR OLHO AFETADO] retina aplicada, mácula em bom aspecto, padrão vascular preservado, disco óptico de tamanho aumentado'
+    },
+    injectExamesNormais: false
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'o tamanho do nervo esta aumentado',
+    hookFlags: {}
+  });
+  expect(decision.clonedAIResponse.dados.fundoscopia).toBe(
+    'FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto, padrão vascular preservado, disco óptico de tamanho aumentado'
+  );
+  expect(decision.guardsApplied.some(g => /nervo óptico sem lateralidade normalizada para AO/i.test(g))).toBe(true);
+});
+
+test('[FUNDO-NERVO-AO-2] cabeçalho em 2 linhas e diagnóstico de nervo com - confirmar olho viram AO sem tocar outros CIDs', () => {
+  const raw = {
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      fundoscopia: 'FUNDOSCOPIA INDIRETA:\n[CONFIRMAR OLHO AFETADO] retina aplicada, mácula em bom aspecto, padrão vascular preservado, alteração do aspecto do disco óptico',
+      diagnostico: 'H400 - Suspeita de glaucoma - confirmar olho\nH259 - Catarata senil NE - confirmar olho'
+    },
+    injectExamesNormais: false
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'o aspecto do nervo esta fora do padrao e tem uma cataratinha',
+    hookFlags: {}
+  });
+  expect(decision.clonedAIResponse.dados.fundoscopia).toBe(
+    'FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto, padrão vascular preservado, alteração do aspecto do disco óptico'
+  );
+  expect(decision.clonedAIResponse.dados.diagnostico).toBe(
+    'H400 - Suspeita de glaucoma AO\nH259 - Catarata senil NE - confirmar olho'
+  );
+});
+
+test('[FUNDO-NERVO-AO-3] menção a olho específico ou assimetria impede conversão para AO', () => {
+  const rawUnilateral = {
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      fundoscopia: '[CONFIRMAR OLHO AFETADO] retina aplicada, disco óptico de tamanho aumentado',
+      diagnostico: 'H470 - Transtorno do nervo óptico - confirmar olho'
+    },
+    injectExamesNormais: false
+  };
+  const dLado = DecisionEngine.buildDecision(rawUnilateral, {
+    transcribedText: 'o nervo do olho direito esta aumentado',
+    hookFlags: {}
+  });
+  expect(dLado.clonedAIResponse.dados.fundoscopia).toContain('[CONFIRMAR OLHO AFETADO]');
+  expect(dLado.clonedAIResponse.dados.diagnostico).toContain('- confirmar olho');
+
+  const dAssim = DecisionEngine.buildDecision(rawUnilateral, {
+    transcribedText: 'tem assimetria na escavacao dos nervos',
+    hookFlags: {}
+  });
+  expect(dAssim.clonedAIResponse.dados.fundoscopia).toContain('[CONFIRMAR OLHO AFETADO]');
+  expect(dAssim.clonedAIResponse.dados.diagnostico).toContain('- confirmar olho');
+});
+
+test('[FUNDO-NERVO-AO-4] achado unilateral por natureza na fundoscopia nunca vira AO', () => {
+  const raw = {
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      fundoscopia: '[CONFIRMAR OLHO AFETADO] nevo de coroide estável, disco óptico amplo'
+    },
+    injectExamesNormais: false
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'o disco optico tem tamanho amplo e tem uma pintinha no fundo',
+    hookFlags: {}
+  });
+  expect(decision.clonedAIResponse.dados.fundoscopia).toContain('[CONFIRMAR OLHO AFETADO]');
+  expect(decision.clonedAIResponse.dados.fundoscopia).not.toContain('FUNDOSCOPIA INDIRETA: AO');
+});
+
+test('[FUNDO-NERVO-AO-5] sem menção de nervo na fala, Guard 5c remove alucinação e nada vira AO', () => {
+  const raw = {
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      fundoscopia: '[CONFIRMAR OLHO AFETADO] retina aplicada, disco óptico de tamanho aumentado',
+      diagnostico: 'H400 - Suspeita de glaucoma - confirmar olho'
+    },
+    injectExamesNormais: false
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'miopia simples, grau de longe',
+    hookFlags: {}
+  });
+  expect(decision.clonedAIResponse.dados.fundoscopia || '').not.toContain('disco óptico de tamanho aumentado');
+  expect(decision.clonedAIResponse.dados.fundoscopia || '').not.toContain('FUNDOSCOPIA INDIRETA: AO');
+  expect(decision.clonedAIResponse.dados.diagnostico).toBe('');
+});
+
+test('[FUNDO-NERVO-AO-6] saída já em AO ou já com OD/OE explícito é preservada sem duplicar AO', () => {
+  const rawAO = {
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      fundoscopia: 'FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto, padrão vascular preservado, disco óptico de tamanho aumentado',
+      diagnostico: 'H400 - Suspeita de glaucoma AO'
+    },
+    injectExamesNormais: false
+  };
+  const dAO = DecisionEngine.buildDecision(rawAO, {
+    transcribedText: 'o tamanho do nervo esta aumentado',
+    hookFlags: {}
+  });
+  expect(dAO.clonedAIResponse.dados.fundoscopia).toBe(rawAO.dados.fundoscopia);
+  expect(dAO.clonedAIResponse.dados.diagnostico).toBe('H400 - Suspeita de glaucoma AO');
+
+  const rawODOE = {
+    tipo_consulta: 'primeira_consulta',
+    dados: {
+      fundoscopia: 'FUNDOSCOPIA INDIRETA:\nOD: retina aplicada, escavação aumentada\nOE: fundo sem alterações, escavação fisiológica',
+      diagnostico: 'H400 - Suspeita de glaucoma OD'
+    },
+    injectExamesNormais: false
+  };
+  const dODOE = DecisionEngine.buildDecision(rawODOE, {
+    transcribedText: 'aspecto do nervo alterado no olho direito',
+    hookFlags: {}
+  });
+  expect(dODOE.clonedAIResponse.dados.fundoscopia).toBe(rawODOE.dados.fundoscopia);
+  expect(dODOE.clonedAIResponse.dados.diagnostico).toBe('H400 - Suspeita de glaucoma OD');
+});
+
+test('[FUNDO-NERVO-AO-7] sincronia prompt ↔ skills: aspecto/tamanho do nervo sem lateralidade → AO e _guardNervoSemLateralidadeAO', () => {
+  const prompt = readSrcNormalized('src', 'gemini-interview-agent.js');
+  const secDiag = prompt.slice(prompt.indexOf('- diagnostico:'), prompt.indexOf('- conduta:'));
+  const secFundo = prompt.slice(prompt.indexOf('- fundoscopia:'), prompt.indexOf('TESTE OBRIGATÓRIO'));
+  expect(secDiag).toContain('aspecto ou no tamanho do nervo');
+  expect(secDiag).toContain('"AO"');
+  expect(secFundo).toContain('ALTERAÇÃO NO ASPECTO OU NO TAMANHO DO NERVO ÓPTICO');
+  expect(secFundo).toContain('AO');
+
+  const skillFundo = readSrcNormalized('skills', 'user', 'fundoscopia-oftalmologia', 'SKILL.md');
+  const skillTransc = readSrcNormalized('skills', 'user', 'transcricao-consulta-oftalmologia', 'SKILL.md');
+  expect(skillFundo).toContain('_guardNervoSemLateralidadeAO');
+  expect(skillFundo).toContain('aspecto ou no tamanho do nervo');
+  expect(skillTransc).toContain('aspecto ou no tamanho do nervo óptico');
+});
+
+// ──────────────────────────────────────────────────────────────────────────────
 // 2026-08-13 — Normalidade não é conduta. Consulta das 12:06: o médico disse
 // "os outros exames estão todos tranquilos, pressão boa, fundo de olho normal"
 // e a conduta saiu com a normalidade agrupada na linha "Explicado ...". Resultado

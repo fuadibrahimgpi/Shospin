@@ -562,7 +562,7 @@ canônica são as skills e o prompt):
 
 - **Normal nos dois olhos** → campo `null` + `injectExamesNormais=true` (template `AO` automático).
 - **Achado em um olho** → olho afetado detalhado + contralateral normal (`olho calmo` na biomicroscopia, `fundo sem alterações` na fundoscopia); `injectExamesNormais=false`.
-- **Lateralidade** sai de TODA a consulta; `AO` PROIBIDO em achado unilateral por natureza; lado indeterminável → `[CONFIRMAR OLHO AFETADO]`.
+- **Lateralidade** sai de TODA a consulta; `AO` PROIBIDO em achado unilateral por natureza; lado indeterminável → `[CONFIRMAR OLHO AFETADO]` (exceto alteração no aspecto ou no tamanho do nervo óptico sem olho citado nem assimetria, que assume `AO` tanto na `fundoscopia` quanto no `diagnostico` — ver `fundoscopia-oftalmologia`).
 - **Fonte** = exame do médico, nunca relato do paciente nem histórico.
 - **Exclusão mútua**: `injectBlefarite` e `injectExamesNormais` nunca são ambos `true`.
 

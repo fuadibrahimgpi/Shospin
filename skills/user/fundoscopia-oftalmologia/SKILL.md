@@ -44,7 +44,7 @@ Se o fundo é normal nos dois olhos → `dados.fundoscopia: null` (o sistema inj
 2. **Normal nos dois olhos → não escrever texto por olho**; deixar `injectExamesNormais=true` cuidar do template `AO`.
 3. **Achado em um olho → descrever o olho afetado em detalhe E o contralateral como `fundo sem alterações`.**
 4. **Nunca `AO` em achado unilateral por natureza** (descolamento, hemorragia vítrea, nevo, membrana epirretiniana, oclusão vascular, buraco macular).
-5. **Lateralidade sai de TODA a consulta** (queixa/HDA + fala do exame).
+5. **Lateralidade sai de TODA a consulta** (queixa/HDA + fala do exame). Exceção: alteração no aspecto ou no tamanho do nervo óptico sem menção de lado (nem assimetria) considera ambos os nervos (`AO`).
 6. **`escavação simétrica` é comparação entre olhos** — só na forma `AO`; em linha de um olho, `escavação fisiológica`.
 
 ## Decisão central — normal vs. alterado
@@ -81,16 +81,19 @@ A lateralidade sai de **toda a consulta** (queixa/HDA + fala do exame).
 
 | Situação | O que fazer |
 |---|---|
-| Achado bilateral real (retinopatia diabética/hipertensiva, papiledema, escavação aumentada simétrica) | Linha única `AO:` com `escavação simétrica e fisiológica`. |
+| Achado bilateral real (retinopatia diabética/hipertensiva, papiledema, escavação aumentada simétrica) | Linha única `AO:` com `escavação simétrica e fisiológica` (ou a própria alteração de escavação/nervo em `AO`). |
+| Alteração no aspecto ou no tamanho do nervo óptico sem olho citado (nem assimetria) | Considerar ambos os nervos (`AO`): linha única `FUNDOSCOPIA INDIRETA: AO ...` com o achado no final da linha (sem `[CONFIRMAR OLHO AFETADO]`), e sufixo `AO` no `diagnostico`. |
 | Achado unilateral, lado identificável | Linha do olho afetado (`OD:`/`OE:`) + linha do contralateral como `fundo sem alterações`. **Nunca `AO:`**. |
-| Lado impossível de determinar | Prefixar `[CONFIRMAR OLHO AFETADO] `, descrever **só** o olho afetado, **sem** linha do contralateral. |
+| Lado impossível de determinar (exceto aspecto/tamanho do nervo óptico) | Prefixar `[CONFIRMAR OLHO AFETADO] `, descrever **só** o olho afetado, **sem** linha do contralateral. |
 
 > Descrever `AO` num achado unilateral inventa a lesão no olho são — mesma classe de erro do log 2026-07-27 (abrasão), agora no fundo. Um descolamento fabricado no olho bom é pior que a abrasão que originou aquela regra.
 
-### Glaucoma NÃO entra na lista de "unilaterais por natureza"
-A escavação aumentada costuma ser **bilateral**:
-- Simétrica nos dois olhos → `AO` (`escavação aumentada e simétrica`).
-- Só um olho com escavação suspeita → por olho (a escavação **é** o achado; a linha do olho afetado descreve a escavação e **omite** o termo `escavação fisiológica`).
+### Glaucoma e alterações do aspecto/tamanho do nervo NÃO entram na lista de "unilaterais por natureza"
+Alterações de escavação, aspecto ou tamanho do nervo/disco óptico costumam ser **bilaterais**:
+- **Sem olho citado nem assimetria (regra do médico, 2026-12-11):** quando o médico menciona alteração no **aspecto** do nervo/disco óptico (ex.: escavação aumentada, aspecto alterado/fora do padrão, rima afilada, palidez) ou no **tamanho** do nervo/disco óptico (ex.: disco óptico de tamanho aumentado/amplo/grande, nervo pequeno/reduzido, macrodisco) **sem especificar qual olho (`OD` ou `OE`)** e **sem mencionar assimetria**, considerar **ambos os nervos (`AO`)** — tanto na `fundoscopia` (linha única `AO`, descritiva, achado no final da linha, sem `[CONFIRMAR OLHO AFETADO]`) quanto no `diagnostico` (`AO` em vez de ` - confirmar olho`).
+- **Lado citado ou assimetria mencionada:** se o médico especificar um olho (`OD`/`OE`) ou citar assimetria entre os olhos, descrever por olho (`OD:` / `OE:`, com `OD` sempre antes de `OE`). A linha do olho afetado descreve a alteração e **omite** o termo `escavação fisiológica`.
+
+> 🛡️ **Rede de segurança no runtime:** `_guardNervoSemLateralidadeAO` em `src/DecisionEngine.js` converte automaticamente para `AO` a fundoscopia marcada com `[CONFIRMAR OLHO AFETADO]` e o diagnóstico de nervo/glaucoma com ` - confirmar olho` quando a consulta falou de nervo/disco/escavação sem citar olho específico nem assimetria (testes `[FUNDO-NERVO-AO-1]` a `[FUNDO-NERVO-AO-7]`).
 
 ## Descritiva, nunca interpretativa (regra do médico, 2026-08-04)
 
@@ -112,9 +115,9 @@ A escavação aumentada costuma ser **bilateral**:
 > "escavação glaucomatosa (0,8)" a interpretação e o achado são a mesma oração;
 > recortar apagaria o achado. Quem corrige a frase é o médico.
 
-## Escavação alterada vai no FINAL da linha (regra do médico, 2026-10-29)
+## Escavação, aspecto e tamanho do nervo vão no FINAL da linha (regras do médico, 2026-10-29 e 2026-12-11)
 
-> Quando a fundoscopia descreve alteração de escavação, ela fica no **fim** da linha do olho,
+> Quando a fundoscopia descreve alteração de escavação, aspecto ou tamanho do nervo/disco óptico, ela fica no **fim** da linha do olho,
 > depois de retina, mácula e padrão vascular.
 > ❌ `OD: escavação aumentada (relação E/D ~0,7); retina aplicada, mácula em bom aspecto, padrão vascular preservado`
 > ✅ `OD: retina aplicada, mácula em bom aspecto, padrão vascular preservado, escavação aumentada (relação E/D ~0,7)`
@@ -171,6 +174,9 @@ Retinopatia diabética (bilateral real):
 
 Glaucoma bilateral simétrico (AO) — idem, sem a leitura diagnóstica:
 "FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto, padrão vascular preservado, escavação aumentada e simétrica (relação E/D ~0,7)"
+
+Nervo óptico com alteração de tamanho/aspecto sem olho citado (AO) — achado no final da linha; diagnóstico também usa AO:
+"FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto, padrão vascular preservado, disco óptico de tamanho aumentado"
 ```
 
 ## Lista de checagem final
@@ -184,7 +190,7 @@ Antes de finalizar a fundoscopia, confirme:
 - Glaucoma: simétrico → `AO`; assimétrico → por olho (não está na lista de "unilaterais por natureza").
 - `escavação simétrica` só em linha `AO`; `escavação fisiológica` em linha de um olho.
 - Nenhuma interpretação diagnóstica no texto (`suspeita/sugestivo/compatível com glaucoma`, `glaucomatosa`) — só a descrição do achado; a suspeita vai para o diagnóstico e os exames para a conduta.
-- Lado veio de TODA a consulta; lado indeterminável → `[CONFIRMAR OLHO AFETADO]`, sem linha do contralateral.
+- Lado veio de TODA a consulta; lado indeterminável → `[CONFIRMAR OLHO AFETADO]`, sem linha do contralateral — **exceto** alteração no aspecto ou tamanho do nervo óptico sem olho citado (nem assimetria), que assume `AO` tanto na fundoscopia quanto no diagnóstico.
 
 ## Histórico de erros cobertos
 

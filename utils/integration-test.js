@@ -11172,15 +11172,21 @@ async function _receitaFinalizacaoTests() {
     expect(tipoLenteNaFala('')).toBe(null);
   });
 
-  await testAsync('[REC-FINAL-11] injectReceitaOculosDirect envia injectReceitaOculos com tipoLente e trata respostas e erros de transporte', async () => {
+  await testAsync('[REC-FINAL-11] injectReceitaOculosDirect envia injectReceitaOculos com tipoLente, registra logs e trata respostas e erros de transporte', async () => {
     const triggersSrc = readSrcNormalized('config', 'clinical-triggers.js');
 
     async function rodarDirect({ fala, sendResp, tab = { id: 10 } }) {
       const enviados = [];
+      const logs = [];
+      const warns = [];
       const sb = {
         statusText: { textContent: '', style: {} },
         isRecording: true,
         recognizedText: fala || '',
+        console: {
+          log: (...a) => logs.push(a.join(' ')),
+          warn: (...a) => warns.push(a.join(' ')),
+        },
         _getShospTab: async () => tab,
         sendToTab: async (tabId, msg) => {
           enviados.push({ tabId, msg });
@@ -11196,7 +11202,7 @@ async function _receitaFinalizacaoTests() {
         sb
       );
       const ok = await sb.injectReceitaOculosDirect(fala);
-      return { ok, enviados, status: sb.statusText.textContent };
+      return { ok, enviados, status: sb.statusText.textContent, logs, warns };
     }
 
     const r1 = await rodarDirect({
@@ -11207,6 +11213,7 @@ async function _receitaFinalizacaoTests() {
     expect(r1.enviados[0].tabId).toBe(10);
     expect(r1.enviados[0].msg).toEqual({ action: 'injectReceitaOculos', data: { tipoLente: 'multifocal' } });
     expect(r1.status).toContain('receita de óculos copiada');
+    expect(r1.logs.some(l => l.includes('[ReceitaOculos]') && l.includes('Receita copiada'))).toBe(true);
 
     const r2 = await rodarDirect({
       fala: 'vou fazer a receita dos oculos',
@@ -11214,6 +11221,7 @@ async function _receitaFinalizacaoTests() {
     });
     expect(r2.ok).toBe(true);
     expect(r2.status).toContain('receita de óculos completada');
+    expect(r2.logs.some(l => l.includes('[ReceitaOculos]') && l.includes('parcialmente'))).toBe(true);
 
     const r3 = await rodarDirect({
       fala: 'vou fazer a receita dos oculos',
@@ -11221,6 +11229,7 @@ async function _receitaFinalizacaoTests() {
     });
     expect(r3.ok).toBe(false);
     expect(r3.status).toContain('Refração Dinâmica vazia');
+    expect(r3.warns.some(w => w.includes('[ReceitaOculos]') && w.includes('refracao_vazia'))).toBe(true);
 
     const r4 = await rodarDirect({
       fala: 'vou fazer a receita dos oculos',
@@ -11228,6 +11237,7 @@ async function _receitaFinalizacaoTests() {
     });
     expect(r4.ok).toBe(false);
     expect(r4.status).toContain('já preenchida');
+    expect(r4.warns.some(w => w.includes('[ReceitaOculos]') && w.includes('receita_ja_preenchida'))).toBe(true);
 
     const r5 = await rodarDirect({
       fala: 'vou fazer a receita dos oculos',
@@ -11235,6 +11245,7 @@ async function _receitaFinalizacaoTests() {
     });
     expect(r5.ok).toBe(false);
     expect(r5.status).toContain('não respondeu');
+    expect(r5.warns.some(w => w.includes('[ReceitaOculos]') && w.includes('não respondeu'))).toBe(true);
 
     const r6 = await rodarDirect({
       fala: 'vou fazer a receita dos oculos',
@@ -11242,6 +11253,15 @@ async function _receitaFinalizacaoTests() {
     });
     expect(r6.ok).toBe(false);
     expect(r6.status).toContain('F5');
+    expect(r6.warns.some(w => w.includes('[ReceitaOculos]') && w.includes('invalidado'))).toBe(true);
+
+    const r7 = await rodarDirect({
+      fala: 'vou prescrever seu oculos',
+      tab: null,
+    });
+    expect(r7.ok).toBe(false);
+    expect(r7.status).toContain('Shosp não encontrado');
+    expect(r7.warns.some(w => w.includes('[ReceitaOculos]') && w.includes('não encontrada'))).toBe(true);
   });
 }
 

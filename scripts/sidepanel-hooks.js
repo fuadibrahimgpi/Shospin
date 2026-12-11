@@ -215,9 +215,10 @@ const VOICE_HOOKS = [
     bloqueiaCondicional: true,
     guard: (s) => s.receitaOculosInjetada || s.dilatacaoDetectada,
     inject: (text) => injectReceitaOculosDirect(text),
-    onMatch: (text, s) => {
+    onMatch: (text, s, matchedCmd) => {
       s.receitaOculosInjetada = true;
       s.lastTriggerTime = Date.now();
+      console.log(`[Hook] Receita de óculos disparada — cmd: "${matchedCmd || '?'}"`);
       return { statusMessage: 'Receita de óculos! Copiando refração...', statusColor: '#16a34a' };
     },
   },

@@ -508,15 +508,21 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 'vou fazer sua receita dos oculos', 'vou fazer sua receita de oculos',
 'vou fazer so a receita dos oculos', 'vou fazer a receita dos oculos',
 'vou fazer aqui a receita dos oculos',
+'vou fazer a receita do seu oculos', 'vou fazer a receita nova do oculos',
 'deixa eu fazer sua receita dos oculos', 'deixa eu fazer a receita dos oculos',
-'deixe eu fazer sua receita dos oculos', 'deixe eu fazer a receita dos oculos'
-(+ variações com "a sua", "so a", "de oculos", "do oculos" — ver config/clinical-triggers.js)
+'deixe eu fazer sua receita dos oculos', 'deixe eu fazer a receita dos oculos',
+'vou prescrever seu oculos', 'vou prescrever o seu oculos',
+'deixa eu prescrever seu oculos', 'vamos prescrever os oculos'
+(+ variações com "a sua", "so a", "de oculos", "do oculos", "dos seus oculos",
+"receita nova" e "prescrever [a/sua receita de/do/dos] oculos" — ver config/clinical-triggers.js)
 ```
 > Frase cativa dita após terminar de preencher a Refração Dinâmica: copia o grau
 > (OD/OE + Adição + observação de multifocal/bifocal inferida por `tipoLenteNaFala`
 > ou pelos checkboxes da Refração) para a aba `Receita de óculos`, **sem parar
 > a gravação** e preenchendo apenas campos em branco. Bloqueia negação e frase
 > condicional (`bloqueiaCondicional: true`) e não dispara após `dilatacaoDetectada`.
+> Registra no console o comando que disparou (`[Hook] Receita de óculos disparada`)
+> e o resultado da cópia/recusa/erro (`[ReceitaOculos]`).
 
 ### LENTE_LIMPA_COMMANDS
 ```

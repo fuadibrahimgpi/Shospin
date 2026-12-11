@@ -1615,7 +1615,11 @@ async function injectReceitaOlhoIrritadoDirect() {
  */
 async function injectReceitaOculosDirect(textoFala) {
   const tab = await _getShospTab();
-  if (!tab) { statusText.textContent = 'Gravando... (Shosp não encontrado)'; return false; }
+  if (!tab) {
+    console.warn('[ReceitaOculos] Aba do SHOSP não encontrada — cópia não executada.');
+    statusText.textContent = 'Gravando... (Shosp não encontrado)';
+    return false;
+  }
 
   const fala = (typeof textoFala === 'string' && textoFala)
     ? textoFala
@@ -1628,17 +1632,20 @@ async function injectReceitaOculosDirect(textoFala) {
   });
 
   if (response === 'CONTEXT_INVALIDATED') {
+    console.warn('[ReceitaOculos] Contexto da extensão invalidado — dê F5 na aba do SHOSP.');
     statusText.textContent = 'Gravando... (dê F5 no SHOSP para copiar receita)';
     setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, 4000);
     return false;
   }
   if (!response) {
+    console.warn('[ReceitaOculos] SHOSP não respondeu à mensagem injectReceitaOculos.');
     statusText.textContent = 'Gravando... (SHOSP não respondeu — receita não copiada)';
     setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, 4000);
     return false;
   }
 
   if (response.success) {
+    console.log(`[ReceitaOculos] ${response.reason === 'copied_partial' ? 'Receita completada parcialmente' : 'Receita copiada da Refração Dinâmica'} (tipoLente=${tipoLente || 'nenhum'})`);
     statusText.textContent = response.reason === 'copied_partial'
       ? 'Gravando... (receita de óculos completada)'
       : 'Gravando... (receita de óculos copiada)';
@@ -1646,6 +1653,7 @@ async function injectReceitaOculosDirect(textoFala) {
     return true;
   }
 
+  console.warn(`[ReceitaOculos] Receita não copiada — motivo: ${response.reason || 'desconhecido'}${response.error ? ' (' + response.error + ')' : ''}`);
   if (response.reason === 'receita_ja_preenchida') {
     statusText.textContent = 'Gravando... (receita de óculos já preenchida)';
   } else if (response.reason === 'refracao_vazia') {

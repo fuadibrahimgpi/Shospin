@@ -2142,6 +2142,54 @@ test('[REC-VOZ-9] injectReceitaOculosDirect recebe o texto acumulado da fala', (
   expect(ctx._lastReceitaOculosText).toBe('vai ser um oculos multifocal vou fazer sua receita dos oculos');
 });
 
+test('[REC-VOZ-10] novas variantes naturais ("prescrever", "receita do seu oculos", "receita nova") disparam sem parar gravação', () => {
+  const frases = [
+    'vou prescrever seu óculos',
+    'vou prescrever o seu óculos',
+    'vamos prescrever os óculos',
+    'deixa eu prescrever seu óculos',
+    'vou fazer a receita do seu óculos',
+    'vou fazer a receita nova do óculos',
+    'deixa eu fazer a receita nova dos óculos',
+  ];
+  for (const f of frases) {
+    resetState();
+    speakSemCaptura(f);
+    expect(ctx._injectCounts.receitaOculos).toBe(1);
+    expect(ctx._BRIDGE.HOOK_STATE.receitaOculosInjetada).toBe(true);
+    expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+    expect(ctx._BRIDGE.isRecording).toBe(true);
+  }
+});
+
+test('[REC-VOZ-11] negação e condicional continuam bloqueando as novas variantes', () => {
+  const bloqueadas = [
+    'não vou prescrever seu óculos',
+    'vamos ver se vou prescrever seu óculos',
+    'não vou fazer a receita nova do óculos',
+  ];
+  for (const f of bloqueadas) {
+    resetState();
+    speakSemCaptura(f);
+    expect(ctx._injectCounts.receitaOculos).toBe(0);
+    expect(ctx._BRIDGE.HOOK_STATE.receitaOculosInjetada).toBe(false);
+  }
+});
+
+test('[REC-VOZ-12] narração em 3ª pessoa, passado ou colírio NÃO dispara receita de óculos', () => {
+  const naoDisparam = [
+    'o médico anterior ia prescrever óculos',
+    'trouxe a receita nova dos óculos antigos',
+    'vou prescrever um colírio',
+  ];
+  for (const f of naoDisparam) {
+    resetState();
+    speakSemCaptura(f);
+    expect(ctx._injectCounts.receitaOculos).toBe(0);
+    expect(ctx._BRIDGE.HOOK_STATE.receitaOculosInjetada).toBe(false);
+  }
+});
+
 // 2026-09-29 — nervo óptico/H400 fabricado a partir de exemplo do prompt
 noiseTest('[NERVO-1] sem fala de nervo/glaucoma/pressão → H400 e fundoscopia de nervo removidos', () => {
   const raw = { tipo_consulta: 'retorno', dados: {

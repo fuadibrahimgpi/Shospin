@@ -816,8 +816,10 @@ const OLHO_IRRITADO_COMMANDS = [
 // ============================================================================
 // Frases cativas ditas pelo médico após digitar a Refração Dinâmica, para gerar
 // a Receita de óculos antes de encerrar a consulta (sem parar a gravação).
-// Cobre "sua", "a sua", "a", "aqui a", "aqui sua" e a corrupção frequente do STT
-// "so a" (de "sua"), sempre exigindo verbo de ação + "receita" + "oculos".
+// Cobre "fazer" ("sua", "a sua", "a", "aqui a", "aqui sua", "do seu oculos",
+// "receita nova" e a corrupção frequente do STT "so a" de "sua") e também
+// "prescrever" ("vou/deixa eu/deixe eu/vamos prescrever ... oculos"), sempre
+// ancorando em "oculos" com verbo de prescrição em 1ª pessoa.
 const RECEITA_OCULOS_COMMANDS = [
   'vou fazer sua receita dos oculos',
   'vou fazer sua receita de oculos',
@@ -858,6 +860,57 @@ const RECEITA_OCULOS_COMMANDS = [
   'deixe eu fazer a receita dos oculos',
   'deixe eu fazer a receita de oculos',
   'deixe eu fazer a receita do oculos',
+  // Com "do seu óculos" / "dos seus óculos"
+  'vou fazer a receita do seu oculos',
+  'vou fazer a receita dos seus oculos',
+  'vou fazer aqui a receita do seu oculos',
+  'vou fazer aqui a receita dos seus oculos',
+  'deixa eu fazer a receita do seu oculos',
+  'deixa eu fazer a receita dos seus oculos',
+  'deixe eu fazer a receita do seu oculos',
+  'deixe eu fazer a receita dos seus oculos',
+  // Com "receita nova"
+  'vou fazer a receita nova do oculos',
+  'vou fazer a receita nova dos oculos',
+  'vou fazer a receita nova de oculos',
+  'deixa eu fazer a receita nova do oculos',
+  'deixa eu fazer a receita nova dos oculos',
+  'deixa eu fazer a receita nova de oculos',
+  'deixe eu fazer a receita nova do oculos',
+  'deixe eu fazer a receita nova dos oculos',
+  'deixe eu fazer a receita nova de oculos',
+  // Com o verbo "prescrever"
+  'vou prescrever seu oculos',
+  'vou prescrever o seu oculos',
+  'vou prescrever seus oculos',
+  'vou prescrever os seus oculos',
+  'vou prescrever o oculos',
+  'vou prescrever os oculos',
+  'vou prescrever um oculos',
+  'vou prescrever a receita do oculos',
+  'vou prescrever a receita dos oculos',
+  'vou prescrever a receita de oculos',
+  'vou prescrever sua receita do oculos',
+  'vou prescrever sua receita dos oculos',
+  'vou prescrever sua receita de oculos',
+  'deixa eu prescrever seu oculos',
+  'deixa eu prescrever o seu oculos',
+  'deixa eu prescrever seus oculos',
+  'deixa eu prescrever os seus oculos',
+  'deixa eu prescrever o oculos',
+  'deixa eu prescrever os oculos',
+  'deixe eu prescrever seu oculos',
+  'deixe eu prescrever o seu oculos',
+  'deixe eu prescrever seus oculos',
+  'deixe eu prescrever os seus oculos',
+  'deixe eu prescrever o oculos',
+  'deixe eu prescrever os oculos',
+  'vamos prescrever seu oculos',
+  'vamos prescrever o seu oculos',
+  'vamos prescrever seus oculos',
+  'vamos prescrever os seus oculos',
+  'vamos prescrever o oculos',
+  'vamos prescrever os oculos',
 ];
 
 // ============================================================================

@@ -436,7 +436,7 @@ function runHooks(normalizedFinal, normalizedCurrent, recentTextBuffer) {
     let hookResult = null;
     if (hook.onMatch) {
       try {
-        hookResult = hook.onMatch(normalizedFinal, state);
+        hookResult = hook.onMatch(normalizedFinal, state, matchedCmd);
       } catch (e) {
         console.error(`[HookRunner] Erro em onMatch do hook "${hook.id}":`, e);
       }

@@ -1170,7 +1170,7 @@ class ShospInjector {
     }
 
     const recuo = '     ';
-    let observacao = null;
+    let observacao = `\n${recuo}Medir distância interpupilar`;
     if (tipoLente === 'multifocal') {
       observacao = `\n${recuo}Lentes multifocais\n\n${recuo}Medir distância interpupilar`;
     } else if (tipoLente === 'bifocal') {

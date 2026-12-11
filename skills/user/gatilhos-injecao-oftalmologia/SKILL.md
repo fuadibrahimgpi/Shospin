@@ -517,7 +517,8 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 "receita nova" e "prescrever [a/sua receita de/do/dos] oculos" — ver config/clinical-triggers.js)
 ```
 > Frase cativa dita após terminar de preencher a Refração Dinâmica: copia o grau
-> (OD/OE + Adição + observação de multifocal/bifocal inferida por `tipoLenteNaFala`
+> (OD/OE + Adição + observação com `Medir distância interpupilar`, precedida de
+> `Lentes multifocais`/`Lentes bifocais` quando inferido por `tipoLenteNaFala`
 > ou pelos checkboxes da Refração) para a aba `Receita de óculos`, **sem parar
 > a gravação** e preenchendo apenas campos em branco. Bloqueia negação e frase
 > condicional (`bloqueiaCondicional: true`) e não dispara após `dilatacaoDetectada`.

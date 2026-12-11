@@ -10864,8 +10864,8 @@ async function _receitaFinalizacaoTests() {
     expect(tabClicks).toEqual(['tdCadastro-78074']);
   });
 
-  await testAsync('[REC-FINAL-3] encerramento com prescrição copia Refração Dinâmica editada, limpa eixo de cil zerado, ignora Estática e mantém Adição vazia', async () => {
-    const { inj, inputs, obsFrElement, tabClicks } = criarInjectorSandbox({
+  await testAsync('[REC-FINAL-3] encerramento com prescrição copia Refração Dinâmica editada, limpa eixo de cil zerado, ignora Estática, mantém Adição vazia e escreve distância interpupilar', async () => {
+    const { inj, inputs, obsFrElement, obsTextarea, tabClicks } = criarInjectorSandbox({
       'refracao.od.esf': '+1,50',
       'refracao.od.cil': '0,00',
       'refracao.od.eixo': '90',
@@ -10901,7 +10901,8 @@ async function _receitaFinalizacaoTests() {
     expect(inputs['receitaOculos.oe.cil'].value).toBe('-0,75');
     expect(inputs['receitaOculos.oe.eixo'].value).toBe('175');
     expect(inputs['receitaOculos.adicao'].value).toBe('');
-    expect(obsFrElement.innerHTML).toBe('');
+    expect(obsFrElement.innerHTML).toBe('<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Medir distância interpupilar');
+    expect(obsTextarea.value).toBe('<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Medir distância interpupilar');
   });
 
   await testAsync('[REC-FINAL-4] Adição preenchida é copiada e multifocal escreve observação em 2 linhas', async () => {
@@ -10997,10 +10998,29 @@ async function _receitaFinalizacaoTests() {
     expect(cheio.inputs['receitaOculos.oe.esf'].value).toBe('+1,75');
     expect(cheio.inputs['receitaOculos.adicao'].value).toBe('+2,25');
     expect(cheio.obsFrElement.innerHTML).toBe('Observação prévia');
+
+    // Cenário C: tipoLente null — preserva observação existente, e preenche "Medir distância interpupilar" se apenas Observação estiver vazia
+    const resCheioSimples = await cheio.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null });
+    expect(resCheioSimples.copied).toBe(false);
+    expect(resCheioSimples.reason).toBe('receita_ja_preenchida');
+    expect(cheio.obsFrElement.innerHTML).toBe('Observação prévia');
+
+    const soObsVazia = criarInjectorSandbox({
+      'refracao.od.esf': '+1,00',
+      'refracao.oe.esf': '+1,50',
+      'receitaOculos.od.esf': '+1,25',
+      'receitaOculos.oe.esf': '+1,75',
+    });
+    const resSoObs = await soObsVazia.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null });
+    expect(resSoObs.copied).toBe(true);
+    expect(resSoObs.reason).toBe('copied_partial');
+    expect(soObsVazia.inputs['receitaOculos.od.esf'].value).toBe('+1,25');
+    expect(soObsVazia.inputs['receitaOculos.oe.esf'].value).toBe('+1,75');
+    expect(soObsVazia.obsFrElement.innerHTML).toBe('<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Medir distância interpupilar');
   });
 
   await testAsync('[REC-FINAL-7] Refração Dinâmica vazia (mesmo com Estática preenchida) não copia nada', async () => {
-    const { inj, inputs, tabClicks } = criarInjectorSandbox({
+    const { inj, inputs, obsFrElement, tabClicks } = criarInjectorSandbox({
       'refracaoEstatica.od.esf': '+2,50',
       'refracaoEstatica.oe.esf': '+2,50',
     });
@@ -11009,6 +11029,7 @@ async function _receitaFinalizacaoTests() {
     expect(res.copied).toBe(false);
     expect(res.reason).toBe('refracao_vazia');
     expect(inputs['receitaOculos.od.esf'].value).toBe('');
+    expect(obsFrElement.innerHTML).toBe('');
     expect(tabClicks.includes('tdCadastro-oculos')).toBe(false);
   });
 

@@ -25,6 +25,7 @@ function normalizeText(text) {
     .normalize('NFD')
     .replace(/[̀-ͯ]/g, '')  // remove diacríticos
     .replace(/\bpra\b/g, 'para')  // contração PT-BR: "pra" → "para"
+    .replace(/\bblefalit(e|es)\b/g, 'blefarit$1')  // erro de voz (log 2026-12-11: "controle do tratamento de blefalite")
     .replace(/\s+/g, ' ')
     .trim();
 }

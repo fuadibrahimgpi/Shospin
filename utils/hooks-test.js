@@ -2375,6 +2375,11 @@ test('[BLEF-TRAT-6] um só disparo por consulta, compartilhado com olho irritado
   expect(ctx._BRIDGE.HOOK_STATE.receitaBlefariteInjetada).toBe(true);
 });
 
+test('[BLEF-VOZ-1] "blefalite" (erro de voz) dispara o exame com blefarite', () => {
+  speakSemCaptura('paciente vem para controle do tratamento de blefalite');
+  expect(ctx._injectCounts.blefarite).toBe(1);
+});
+
 test('[BLEF-TRAT-7] olho irritado não insere de novo depois do tratamento da blefarite', () => {
   speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
   flushTimeouts();

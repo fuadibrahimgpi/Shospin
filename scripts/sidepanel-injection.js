@@ -1648,6 +1648,7 @@ async function injectReceitaBlefariteDirect(variante) {
   console.warn(`[ReceitaBlefarite] Não inserida — motivo: ${response.reason || 'desconhecido'}` +
     (response.disponiveis ? ` | textos padrão vistos: ${JSON.stringify(response.disponiveis)}` : '') +
     (response.error ? ` (${response.error})` : ''));
+  if (response.diag) console.warn('[ReceitaBlefarite] Diagnóstico do menu de texto padrão:', JSON.stringify(response.diag));
   statusText.textContent = response.reason === 'modelo_nao_encontrado'
     ? `Gravando... (texto padrão "${modelo}" não achado no SHOSP)`
     : 'Gravando... (receita da blefarite não inserida)';

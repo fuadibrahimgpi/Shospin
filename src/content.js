@@ -1877,6 +1877,97 @@ if (!window.__shospInjectedCids || window.__shospInjectedCidsUrl !== location.hr
 }
 
 /** Normaliza um código de CID para a chave do Set (maiúsculo, sem ponto). */
+/**
+ * Abre o menu "texto padrão" da aba Receitas e clica no item escolhido.
+ *
+ * Log 2026-12-11 (consulta real): o seletor antigo varria TODOS os menus do
+ * editor ('.fr-dropdown-content a') no instante do clique e só achou fonte,
+ * tamanho, parágrafo e alinhamento — a lista dos textos padrão ainda não
+ * estava lá (ou era de outro editor, oculto). Agora: (1) usa o botão VISÍVEL,
+ * (2) lê o menu LIGADO a esse botão (aria-controls / dropdown-menu-<id>),
+ * (3) espera até 4 s a lista carregar, (4) se nada casar, procura o nome em
+ * qualquer elemento visível da página; (5) sem achar, fecha o menu e devolve
+ * um diagnóstico (botão, menu e trecho do HTML) para o console do painel.
+ *
+ * @param {(nome:string)=>boolean} casa recebe o nome em MAIÚSCULAS e sem espaços extras
+ * @returns {Promise<{ok:boolean, nome?:string, reason?:string, disponiveis?:string[], diag?:object}>}
+ */
+async function _escolherTextoPadraoReceita(casa) {
+  const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toUpperCase();
+  const nomesDe = (el) => [el.textContent, el.getAttribute && el.getAttribute('title'), el.getAttribute && el.getAttribute('data-param1')].map(norm).filter(Boolean);
+  const visivel = (el) => !!el && el.offsetParent !== null;
+
+  const botoes = Array.from(document.querySelectorAll('button[id^="texto_padrao-"]'));
+  const btn = botoes.find(visivel) || botoes[0];
+  if (!btn) return { ok: false, reason: 'botao_texto_padrao_nao_encontrado', diag: { botoes: 0 } };
+
+  const menuDoBotao = () => {
+    const ctrl = btn.getAttribute('aria-controls');
+    return (ctrl && document.getElementById(ctrl)) ||
+      document.getElementById('dropdown-menu-' + btn.id) ||
+      (btn.nextElementSibling && /fr-dropdown-menu/.test(btn.nextElementSibling.className || '') ? btn.nextElementSibling : null);
+  };
+  const clicar = (el) => {
+    if (el.tagName === 'OPTION' && el.parentElement) {
+      el.parentElement.value = el.value;
+      el.parentElement.dispatchEvent(new Event('change', { bubbles: true }));
+    } else {
+      el.click();
+    }
+  };
+
+  btn.click();
+  let menu = null;
+  let disponiveis = [];
+  const prazo = Date.now() + 4000;
+  while (Date.now() < prazo) {
+    menu = menuDoBotao();
+    // Comando do Froala (a / [data-cmd]) antes do li que o embrulha: o clique vale no comando.
+    const itens = menu ? Array.from(new Set([...menu.querySelectorAll('[data-cmd], a'), ...menu.querySelectorAll('li, [data-param1]')])) : [];
+    disponiveis = Array.from(new Set(itens.map(el => nomesDe(el)[0]).filter(Boolean)));
+    const item = itens.find(el => nomesDe(el).some(casa));
+    if (item) {
+      clicar(item);
+      await new Promise(r => setTimeout(r, 500));
+      return { ok: true, nome: nomesDe(item).find(casa) };
+    }
+    await new Promise(r => setTimeout(r, 150));
+  }
+
+  // Plano B: o nome em qualquer menu/lista visível da página (outro editor, menu
+  // montado fora do botão).
+  const folhas = Array.from(document.querySelectorAll('a, li, option, span, td, div, button'))
+    .filter(el => (el.tagName === 'OPTION' || visivel(el)) && el.children.length === 0)
+    // Só dentro de MENUS/listas de escolha: nunca um item do histórico de receitas
+    // ou o próprio texto do editor que por acaso tenha o mesmo nome.
+    .filter(el => el.closest && el.closest('.fr-dropdown-menu, .dropdown-menu, [role="menu"], [role="listbox"], select, .fr-popup'));
+  const achado = folhas.find(el => nomesDe(el).some(casa));
+  if (achado) {
+    clicar(achado);
+    await new Promise(r => setTimeout(r, 500));
+    return { ok: true, nome: nomesDe(achado).find(casa), via: 'pagina' };
+  }
+
+  // Não achou: fecha o menu para não deixar a ficha com um menu aberto.
+  try {
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true }));
+    if (menu && /fr-active/.test(menu.className || '') || /fr-active/.test(btn.className || '')) btn.click();
+  } catch (e) { /* ignorar */ }
+  return {
+    ok: false,
+    reason: 'modelo_nao_encontrado',
+    disponiveis: disponiveis.slice(0, 40),
+    diag: {
+      botao: btn.id,
+      botoes: botoes.length,
+      botoesVisiveis: botoes.filter(visivel).length,
+      ariaControls: btn.getAttribute('aria-controls') || null,
+      menuAchado: !!menu,
+      menuHtml: menu ? String(menu.outerHTML || '').slice(0, 800) : null,
+    },
+  };
+}
+
 function _normalizeCidCode(code) {
   return String(code || '').toUpperCase().replace(/\./g, '').trim();
 }
@@ -2632,35 +2723,15 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
       (async () => {
         try {
           const tabId = fieldDetector.getTabId('receitas');
-          if (!tabId) { sendResponse({ success: false }); return; }
-          
-          const tab = document.getElementById(tabId);
-          if (tab) {
-            tab.click();
-            await new Promise(r => setTimeout(r, 500));
-            
-            const btnTextoPadrao = document.querySelector('button[id^="texto_padrao-"]');
-            if (btnTextoPadrao) {
-              btnTextoPadrao.click();
-              await new Promise(r => setTimeout(r, 300));
-              
-              const dropdownItems = document.querySelectorAll('.fr-dropdown-content a, .fr-dropdown-menu a');
-              for (const item of dropdownItems) {
-                const text = item.textContent || '';
-                if (text.includes('RX BFL') || text.includes('BFL CRM')) {
-                  item.click();
-                  await new Promise(r => setTimeout(r, 500));
-                  
-                  const btnImprimir = document.getElementById('imprimirAtestado_botao');
-                  if (btnImprimir) btnImprimir.click();
-                  
-                  sendResponse({ success: true });
-                  return;
-                }
-              }
-            }
-          }
-          sendResponse({ success: false });
+          const tab = tabId ? document.getElementById(tabId) : null;
+          if (!tab) { sendResponse({ success: false, reason: 'tab_not_found' }); return; }
+          tab.click();
+          await new Promise(r => setTimeout(r, 500));
+          const r = await _escolherTextoPadraoReceita(n => n.includes('RX BFL') || n.includes('BFL CRM'));
+          if (!r.ok) { sendResponse({ success: false, ...r }); return; }
+          const btnImprimir = document.getElementById('imprimirAtestado_botao');
+          if (btnImprimir) btnImprimir.click();
+          sendResponse({ success: true, modelo: r.nome });
         } catch (err) {
           sendResponse({ success: false, error: err.message });
         }
@@ -2680,21 +2751,8 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
           if (!tab) { sendResponse({ success: false, reason: 'tab_not_found' }); return; }
           tab.click();
           await new Promise(r => setTimeout(r, 500));
-          const btnTextoPadrao = document.querySelector('button[id^="texto_padrao-"]');
-          if (!btnTextoPadrao) { sendResponse({ success: false, reason: 'botao_texto_padrao_nao_encontrado' }); return; }
-          btnTextoPadrao.click();
-          await new Promise(r => setTimeout(r, 300));
-          const itens = Array.from(document.querySelectorAll('.fr-dropdown-content a, .fr-dropdown-menu a'));
-          const nomeDe = (el) => String(el.textContent || '').replace(/\s+/g, ' ').trim().toUpperCase();
-          const item = itens.find(el => nomeDe(el) === alvo);
-          if (!item) {
-            // Fecha o menu aberto para não deixar a tela suja.
-            try { btnTextoPadrao.click(); } catch (e) { /* ignorar */ }
-            sendResponse({ success: false, reason: 'modelo_nao_encontrado', disponiveis: itens.map(nomeDe).filter(Boolean).slice(0, 40) });
-            return;
-          }
-          item.click();
-          await new Promise(r => setTimeout(r, 500));
+          const r = await _escolherTextoPadraoReceita(n => n === alvo);
+          if (!r.ok) { sendResponse({ success: false, ...r }); return; }
           sendResponse({ success: true, modelo: alvo });
         } catch (err) {
           sendResponse({ success: false, reason: 'erro', error: err.message });

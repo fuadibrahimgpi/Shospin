@@ -118,6 +118,9 @@
     // compressa; singular só com cuidado de pálpebra por perto ("com pressa" comum).
     // Mesma regra de ClinicalTriggers.corrigirCompressaVoz.
     return t
+      // "blefalite": erro de voz de blefarite (log 2026-12-11, retorno de blefarite
+      // com a flag e o diagnóstico desfeitos).
+      .replace(/\bblefalit(e|es)\b/g, 'blefarit$1')
       .replace(/\bcom\s+pressas\b/g, 'compressas')
       .replace(/\bcom\s+pressa\b/g, (m, off, all) => (
         /higiene|xampu|shampoo|shampu|lubrific|morna|morno|agua|cilio|palpebr/.test(all.slice(Math.max(0, off - 60), off + m.length + 60))
@@ -237,6 +240,7 @@
     const exame =
       // (a) palavras-diagnóstico explícitas
       /blefarite|meibomite|disfun[çc][ãa]o\s+de\s+meibom/i.test(text) ||
+      /blefarite|meibomite|disfuncao\s+de\s+meibom/.test(normText) ||
       // (b) descritores clínicos da pálpebra (sem acentos, já normalizados)
       /inflamacao\s+(da\s+|na\s+)?palpebra|palpebra\s+inflamada|inflamacao\s+palpebral|bordo\s+palpebral|margem\s+palpebral/.test(normText) ||
       // (c) descrição leiga COM sinal observável (log 2026-07-29)

@@ -588,6 +588,20 @@ test('[DE-COMPRESSA-VOZ-1] log 2026-12-11 17:52: "com pressas" é compressa e a 
   expect(d2.injectFlags.injectBlefarite).toBe(false);
 });
 
+test('[DE-BLEFALITE-1] "blefalite" (erro de voz) é blefarite: flag e diagnóstico não são desfeitos', () => {
+  const raw = {
+    tipo_consulta: 'retorno',
+    dados: { hda: 'controle do tratamento', diagnostico: 'H010 - Blefarite', conduta: 'Retorno para controle', tratamento: 'Compressa morna' },
+    injectBlefarite: true,
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'paciente vem para controle do tratamento de blefalite',
+    hookFlags: {},
+  });
+  expect(decision.injectFlags.injectBlefarite).toBe(true);
+  expect(String(decision.clonedAIResponse.dados.diagnostico || '').includes('Blefarite')).toBe(true);
+});
+
 test('[DE-3] Guard rebaixa linha "Associação ATB+corticoide" para genérico se não mencionada', () => {
   const raw = {
     tipo_consulta: 'primeira_consulta',
@@ -11301,6 +11315,72 @@ async function _receitaFinalizacaoTests() {
     expect(r7.ok).toBe(false);
     expect(r7.status).toContain('Shosp não encontrado');
     expect(r7.warns.some(w => w.includes('[ReceitaOculos]') && w.includes('não encontrada'))).toBe(true);
+  });
+
+  await testAsync('[TEXTO-PADRAO-1] escolhe o modelo no menu LIGADO ao botão visível, esperando a lista carregar (log 2026-12-11: lia o menu de fontes)', async () => {
+    const vm2 = require('vm');
+    // DOM mínimo: menus de fonte/tamanho do editor (sempre presentes), um botão
+    // "texto padrão" oculto de outro editor e o visível da Receita, cujo menu
+    // só ganha os itens 300 ms depois do clique.
+    function el(tag, opts = {}) {
+      const e = {
+        tagName: tag.toUpperCase(), id: opts.id || '', className: opts.className || '',
+        textContent: opts.text || '', children: [], parent: null, attrs: opts.attrs || {},
+        offsetParent: opts.hidden ? null : {}, clicks: 0,
+        getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; },
+        click() { this.clicks++; if (opts.onClick) opts.onClick(this); },
+        closest(sel) { let p = this; while (p) { if (sel.split(',').some(s => p.matches(s.trim()))) return p; p = p.parent; } return null; },
+        matches(s) { return s.startsWith('.') ? (' ' + this.className + ' ').includes(' ' + s.slice(1) + ' ') : this.tagName === s.toUpperCase(); },
+        append(...cs) { for (const c of cs) { c.parent = this; this.children.push(c); } return this; },
+        querySelectorAll(sel) { const out = []; const walk = (n) => { for (const c of n.children) { if (sel.split(',').some(s => _sel(c, s.trim()))) out.push(c); walk(c); } }; walk(this); return out; },
+      };
+      return e;
+    }
+    function _sel(e, s) {
+      if (s === '[data-cmd]') return e.getAttribute('data-cmd') !== null;
+      if (s === '[data-param1]') return e.getAttribute('data-param1') !== null;
+      if (s === 'button[id^="texto_padrao-"]') return e.tagName === 'BUTTON' && e.id.startsWith('texto_padrao-');
+      if (s.startsWith('[')) return false;
+      return e.matches(s);
+    }
+    const root = el('body');
+    const menuFontes = el('div', { className: 'fr-dropdown-menu' }).append(
+      el('a', { text: 'Arial', attrs: { 'data-cmd': 'fontFamily' } }), el('a', { text: 'Verdana', attrs: { 'data-cmd': 'fontFamily' } }));
+    const menuOculto = el('div', { id: 'dropdown-menu-texto_padrao-1', className: 'fr-dropdown-menu' });
+    const btnOculto = el('button', { id: 'texto_padrao-1', hidden: true, attrs: { 'aria-controls': 'dropdown-menu-texto_padrao-1' } });
+    const menuReceita = el('div', { id: 'dropdown-menu-texto_padrao-2', className: 'fr-dropdown-menu' });
+    const nomes = ['RX BFL CRM CMP OMG', 'RX XPM MXT CRM CMP OMG', 'RX OLHO SECO'];
+    const itens = {};
+    const btnReceita = el('button', { id: 'texto_padrao-2', attrs: { 'aria-controls': 'dropdown-menu-texto_padrao-2' },
+      onClick: () => setTimeout(() => {
+        const ul = el('ul');
+        for (const n of nomes) { itens[n] = el('a', { text: '  ' + n + ' ', attrs: { 'data-cmd': 'texto_padrao', 'data-param1': n } }); ul.append(el('li').append(itens[n])); }
+        menuReceita.append(ul);
+      }, 300) });
+    root.append(menuFontes, btnOculto, menuOculto, btnReceita, menuReceita);
+    const byId = {};
+    (function idx(n) { for (const c of n.children) { if (c.id) byId[c.id] = c; idx(c); } })(root);
+    const sb = {
+      document: { querySelectorAll: (s) => root.querySelectorAll(s), getElementById: (id) => byId[id] || null, dispatchEvent: () => {} },
+      KeyboardEvent: function () {}, Event: function () {}, setTimeout, Date, Set, Array, String,
+    };
+    vm2.createContext(sb);
+    vm2.runInContext('async ' + _extractFn(contentJsSource, '_escolherTextoPadraoReceita'), sb);
+
+    const r = await sb._escolherTextoPadraoReceita(n => n === 'RX XPM MXT CRM CMP OMG');
+    expect(r.ok).toBe(true);
+    expect(r.nome).toBe('RX XPM MXT CRM CMP OMG');
+    expect(itens['RX XPM MXT CRM CMP OMG'].clicks).toBe(1);
+    expect(itens['RX BFL CRM CMP OMG'].clicks).toBe(0);
+    expect(btnOculto.clicks).toBe(0);                 // o botão do editor oculto não é usado
+
+    // Nome que não existe: não clica em nada da lista e devolve o diagnóstico do menu certo.
+    const r2 = await sb._escolherTextoPadraoReceita(n => n === 'NAO EXISTE');
+    expect(r2.ok).toBe(false);
+    expect(r2.reason).toBe('modelo_nao_encontrado');
+    expect(r2.diag.botao).toBe('texto_padrao-2');
+    expect(r2.disponiveis.includes('RX BFL CRM CMP OMG')).toBe(true);
+    expect(r2.disponiveis.includes('ARIAL')).toBe(false);
   });
 }
 

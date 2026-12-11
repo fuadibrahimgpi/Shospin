@@ -570,6 +570,24 @@ test('[DE-2] Guard preserva injectBlefarite quando palavra ESTÁ na transcriçã
   expect(decision.injectFlags.injectBlefarite).toBe(true);
 });
 
+test('[DE-COMPRESSA-VOZ-1] log 2026-12-11 17:52: "com pressas" é compressa e a blefarite não é desfeita', () => {
+  const raw = {
+    tipo_consulta: 'retorno',
+    dados: { hda: 'persiste desconforto', conduta: 'Retorno para controle', tratamento: 'Tobramicina + dexametasona' },
+    injectBlefarite: true,
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'paciente retorno refere que persiste desconforto está usando higiene lubrificante com pressas tendo em vista que não houve melhora significativa é feita a opção de adicionar o uso de associação de tropa do ensino com corticoide retorno para controle',
+    hookFlags: {},
+  });
+  expect(decision.injectFlags.injectBlefarite).toBe(true);
+  // "com pressa" comum (sem cuidado de pálpebra perto) continua não sendo compressa
+  const d2 = DecisionEngine.buildDecision(
+    { tipo_consulta: 'retorno', dados: { hda: 'olho seco', tratamento: 'Compressa morna' }, injectBlefarite: true },
+    { transcribedText: 'paciente esta com pressa hoje refere olho seco', hookFlags: {} });
+  expect(d2.injectFlags.injectBlefarite).toBe(false);
+});
+
 test('[DE-3] Guard rebaixa linha "Associação ATB+corticoide" para genérico se não mencionada', () => {
   const raw = {
     tipo_consulta: 'primeira_consulta',

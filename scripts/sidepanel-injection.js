@@ -1610,6 +1610,52 @@ async function injectReceitaOlhoIrritadoDirect() {
 }
 
 /**
+ * Tratamento da blefarite durante a gravação: escolhe no SHOSP o texto padrão
+ * da receita (RECEITA_BLEFARITE_MODELOS) pelo nome exato. Não imprime.
+ * @param {'simples'|'colirio'} variante
+ * @returns {Promise<boolean>} true se o texto padrão foi inserido
+ */
+async function injectReceitaBlefariteDirect(variante) {
+  const modelo = RECEITA_BLEFARITE_MODELOS[variante] || RECEITA_BLEFARITE_MODELOS.simples;
+  const tab = await _getShospTab();
+  if (!tab) {
+    console.warn('[ReceitaBlefarite] Aba do SHOSP não encontrada.');
+    statusText.textContent = 'Gravando... (Shosp não encontrado)';
+    return false;
+  }
+  const response = await sendToTab(tab.id, { action: 'injectReceitaTextoPadrao', data: { modelo } });
+  const voltar = (ms) => setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, ms);
+  if (response === 'CONTEXT_INVALIDATED') {
+    console.warn('[ReceitaBlefarite] Contexto da extensão invalidado — dê F5 na aba do SHOSP.');
+    statusText.textContent = 'Gravando... (dê F5 no SHOSP para a receita da blefarite)';
+    voltar(4000);
+    return false;
+  }
+  if (!response) {
+    console.warn('[ReceitaBlefarite] SHOSP não respondeu.');
+    statusText.textContent = 'Gravando... (SHOSP não respondeu — receita da blefarite não inserida)';
+    voltar(4000);
+    return false;
+  }
+  if (response.success) {
+    console.log(`[ReceitaBlefarite] Texto padrão inserido: "${modelo}" (variante ${variante})`);
+    statusText.textContent = variante === 'colirio'
+      ? 'Gravando... (receita da blefarite com colírio inserida)'
+      : 'Gravando... (receita da blefarite inserida)';
+    voltar(3000);
+    return true;
+  }
+  console.warn(`[ReceitaBlefarite] Não inserida — motivo: ${response.reason || 'desconhecido'}` +
+    (response.disponiveis ? ` | textos padrão vistos: ${JSON.stringify(response.disponiveis)}` : '') +
+    (response.error ? ` (${response.error})` : ''));
+  statusText.textContent = response.reason === 'modelo_nao_encontrado'
+    ? `Gravando... (texto padrão "${modelo}" não achado no SHOSP)`
+    : 'Gravando... (receita da blefarite não inserida)';
+  voltar(4000);
+  return false;
+}
+
+/**
  * Copia a Refração Dinâmica atual do SHOSP para a aba Receita de óculos durante
  * a gravação (sem parar a gravação e respeitando a proteção campo a campo).
  */

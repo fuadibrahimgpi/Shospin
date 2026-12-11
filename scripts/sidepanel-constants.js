@@ -153,6 +153,8 @@ const SESSION_FLAG_DEFAULTS = Object.freeze({
   receitaOlhoIrritadoInjetada: false,
   receitaOculosInjetada: false,
   receitaOculosOffset: 0,
+  receitaBlefariteInjetada: false,
+  receitaBlefariteOffset: 0,
   catarataDetectada: false,
   catarataGrau: null,
   lioDetectada: false,
@@ -387,6 +389,15 @@ function tipoLenteNaFala(text) {
 const LENTE_CATARATA = 'catarata';
 const LENTE_LIO = 'pseudofacia, LIO transparente e bem posicionada';
 const LENTE_OPACIDADE_CAPSULA = 'pseudofacia, opacidade de cápsula posterior';
+
+// Textos padrão de receita da blefarite SALVOS NO SHOSP (aba Receitas → texto
+// padrão), escolhidos pelo nome exato. O conteúdo é do médico, editado no SHOSP.
+// simples: compressa + xampu + lubrificante + ômega 3; colirio: + antibiótico com
+// corticoide. Informados pelo médico em 2026-12-11.
+const RECEITA_BLEFARITE_MODELOS = Object.freeze({
+  simples: 'RX BFL CRM CMP OMG',
+  colirio: 'RX XPM MXT CRM CMP OMG',
+});
 
 const RECEITA_OLHO_IRRITADO = `USO OCULAR
 

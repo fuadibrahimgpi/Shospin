@@ -75,6 +75,46 @@ function _comRetentativaReceitaOculos(resultado) {
   return liberar(resultado);
 }
 
+// Espera de silêncio antes de inserir a receita da blefarite (ms).
+const BLEF_TRAT_ESPERA_MS = 5000;
+let _receitaBlefariteTimer = null;
+
+/**
+ * (Re)arma a inserção da receita da blefarite. Cada fala nova que ainda casa
+ * o tratamento chama de novo, então o disparo acontece BLEF_TRAT_ESPERA_MS
+ * depois da última fala, com a variante mais recente.
+ */
+function _armarReceitaBlefarite(text, variante) {
+  if (_receitaBlefariteTimer) clearTimeout(_receitaBlefariteTimer);
+  const fimDoTexto = typeof text === 'string' ? text.length : 0;
+  _receitaBlefariteTimer = setTimeout(() => {
+    _receitaBlefariteTimer = null;
+    if (SessionFlags.receitaBlefariteInjetada || SessionFlags.receitaOlhoIrritadoInjetada) return;
+    if (!isRecording) {
+      console.log('[Hook] Tratamento da blefarite: gravação já parou — receita não inserida pelo gatilho.');
+      return;
+    }
+    SessionFlags.receitaBlefariteInjetada = true;
+    SessionFlags.receitaBlefariteOffset = fimDoTexto;
+    console.log(`[Hook] Tratamento da blefarite disparado — variante: ${variante}`);
+    statusText.textContent = variante === 'colirio'
+      ? 'Blefarite! Inserindo receita com colírio...'
+      : 'Blefarite! Inserindo receita...';
+    statusText.style.color = '#eab308';
+    let r;
+    try { r = injectReceitaBlefariteDirect(variante); } catch (e) { r = false; }
+    const liberar = (ok) => {
+      if (ok === false) {
+        SessionFlags.receitaBlefariteInjetada = false;
+        console.log('[Hook] Receita da blefarite não inserida — repita a orientação para tentar de novo.');
+      }
+      return ok;
+    };
+    if (r && typeof r.then === 'function') r.then(liberar, () => liberar(false));
+    else liberar(r);
+  }, BLEF_TRAT_ESPERA_MS);
+}
+
 const VOICE_HOOKS = [
 
   // ── FLAGS DE CRISTALINO ──────────────────────────────────────────────────
@@ -215,7 +255,8 @@ const VOICE_HOOKS = [
     type: 'inject',
     priority: 20,
     commands: OLHO_IRRITADO_COMMANDS,
-    guard: (s) => s.receitaOlhoIrritadoInjetada,
+    // Mesma receita do tratamento da blefarite: um só disparo por consulta.
+    guard: (s) => s.receitaOlhoIrritadoInjetada || s.receitaBlefariteInjetada,
     inject: () => injectReceitaOlhoIrritadoDirect(),
     onMatch: (text, s) => {
       s.receitaOlhoIrritadoInjetada = true;
@@ -246,6 +287,27 @@ const VOICE_HOOKS = [
       s.lastTriggerTime = Date.now();
       console.log(`[Hook] Receita de óculos disparada — cmd: "${matchedCmd || '?'}"`);
       return { statusMessage: 'Receita de óculos! Copiando refração...', statusColor: '#16a34a' };
+    },
+  },
+
+  {
+    // Tratamento da blefarite pelas orientações dadas (compressa + xampu/
+    // higiene; com colírio 3x/dia ou antibiótico + corticoide → modelo com
+    // colírio). Tipo 'flag': cada fala nova re-arma uma espera de
+    // BLEF_TRAT_ESPERA_MS; só depois desse silêncio o texto padrão do SHOSP é
+    // inserido — dá tempo de o médico ditar o colírio. Um só disparo por
+    // consulta, compartilhado com o olho irritado (mesma receita). Se falhar,
+    // uma orientação NOVA (depois de receitaBlefariteOffset) tenta de novo.
+    id: 'tratamento_blefarite',
+    type: 'flag',
+    priority: 22,
+    commands: [],
+    matcher: (src) => ClinicalTriggers.detectaTratamentoBlefariteNaFala(src),
+    minOffset: (s) => s.receitaBlefariteOffset,
+    guard: (s) => s.receitaBlefariteInjetada || s.receitaOlhoIrritadoInjetada,
+    onMatch: (text, s, variante) => {
+      _armarReceitaBlefarite(text, variante === 'colirio' ? 'colirio' : 'simples');
+      return null;
     },
   },
 

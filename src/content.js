@@ -2667,6 +2667,41 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
       })();
       return true;
 
+    case 'injectReceitaTextoPadrao':
+      // Texto padrão salvo no SHOSP (aba Receitas → botão "texto padrão"),
+      // escolhido pelo NOME EXATO (espaços e caixa ignorados). Não imprime.
+      // Usado pelo gatilho do tratamento da blefarite (2026-12-11).
+      (async () => {
+        try {
+          const alvo = String((message.data && message.data.modelo) || '').replace(/\s+/g, ' ').trim().toUpperCase();
+          if (!alvo) { sendResponse({ success: false, reason: 'modelo_vazio' }); return; }
+          const tabId = fieldDetector.getTabId('receitas');
+          const tab = tabId ? document.getElementById(tabId) : null;
+          if (!tab) { sendResponse({ success: false, reason: 'tab_not_found' }); return; }
+          tab.click();
+          await new Promise(r => setTimeout(r, 500));
+          const btnTextoPadrao = document.querySelector('button[id^="texto_padrao-"]');
+          if (!btnTextoPadrao) { sendResponse({ success: false, reason: 'botao_texto_padrao_nao_encontrado' }); return; }
+          btnTextoPadrao.click();
+          await new Promise(r => setTimeout(r, 300));
+          const itens = Array.from(document.querySelectorAll('.fr-dropdown-content a, .fr-dropdown-menu a'));
+          const nomeDe = (el) => String(el.textContent || '').replace(/\s+/g, ' ').trim().toUpperCase();
+          const item = itens.find(el => nomeDe(el) === alvo);
+          if (!item) {
+            // Fecha o menu aberto para não deixar a tela suja.
+            try { btnTextoPadrao.click(); } catch (e) { /* ignorar */ }
+            sendResponse({ success: false, reason: 'modelo_nao_encontrado', disponiveis: itens.map(nomeDe).filter(Boolean).slice(0, 40) });
+            return;
+          }
+          item.click();
+          await new Promise(r => setTimeout(r, 500));
+          sendResponse({ success: true, modelo: alvo });
+        } catch (err) {
+          sendResponse({ success: false, reason: 'erro', error: err.message });
+        }
+      })();
+      return true;
+
     case 'injectReceitaOculos':
       (async () => {
         try {

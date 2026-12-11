@@ -997,6 +997,95 @@ function matchReceitaOculosFlex(src) {
 }
 
 // ============================================================================
+// TRATAMENTO DA BLEFARITE — gatilho pelas orientações dadas (2026-12-11)
+// ============================================================================
+// Não é frase decorada: o tratamento é reconhecido pelas próprias orientações
+// do médico — COMPRESSA + cuidado da pálpebra (xampu/shampoo/higiene/lavar ou
+// limpar os cílios). O painel espera uns segundos de silêncio depois da última
+// fala (para ouvir o colírio, se houver) e injeta o TEXTO PADRÃO salvo no
+// SHOSP, escolhido pelo nome exato (RECEITA_BLEFARITE_MODELOS).
+//   • 'colirio' — na mesma orientação: colírio/pingar/gota 3x ao dia (ou de 8
+//     em 8 horas), ou antibiótico E corticoide, ou associação, ou remédio do
+//     léxico da classe associação/antibiótico/corticoide (quando o léxico
+//     está carregado).
+//   • 'simples' — o resto. Colírio negado ("sem corticoide") ou só UMA classe
+//     dita ("só antibiótico") também ficam no simples: o modelo com colírio
+//     traz antibiótico + corticoide, e não se completa uma classe com a outra.
+// Calázio/terçol sem a palavra blefarite não usam o pacote (mesma regra do
+// DecisionEngine). Compressa negada/suspensa ("nao precisa de compressa",
+// "pode parar a compressa") não conta.
+
+// Erro de voz frequente: "compressas" vira "com pressas" (log 2026-12-11
+// 17:52, retorno de blefarite). O plural é sempre a compressa; o singular
+// "com pressa" só quando há cuidado de pálpebra/lubrificante por perto, para
+// não ler "estou com pressa".
+function corrigirCompressaVoz(norm) {
+  if (typeof norm !== 'string' || !norm) return norm || '';
+  let t = norm.replace(/\bcom\s+pressas\b/g, 'compressas');
+  t = t.replace(/\bcom\s+pressa\b/g, (m, off, all) => {
+    const viz = all.slice(Math.max(0, off - 60), off + m.length + 60);
+    return /higiene|xampu|shampoo|shampu|lubrific|morna|morno|agua|cilio|palpebr/.test(viz) ? 'compressa' : m;
+  });
+  return t;
+}
+
+const BLEF_TRAT_CUIDADO_RE = /\b(?:xampu|shampoo|shampu|higiene|sabonete|blephagel|blefagel|hialurop)\b|\b(?:lav|limp)\w*\s+(?:\w+\s+){0,3}(?:cilios?|palpebras?|bordo)\b/;
+const BLEF_TRAT_COMPRESSA_RE = /\bcompressas?\b/g;
+const BLEF_TRAT_COMPRESSA_NEGADA_RE = /\b(?:nao|sem|parar?|pare|suspend\w*|tirar)\b(?:\s+\w+){0,3}\s*$/;
+const BLEF_TRAT_COLIRIO_3X_RE = /\b(?:colirios?|ping\w*|gotas?)\b[^.?!]{0,60}?(?:\b(?:3|tres)\s*(?:x|vezes)\b|\b(?:de\s+)?(?:8|oito)\s+em\s+(?:8|oito)\b|\b(?:a\s+)?cada\s+(?:8|oito)\s+horas\b)|(?:\b(?:3|tres)\s*(?:x|vezes)\b|\b(?:8|oito)\s+em\s+(?:8|oito)\b)[^.?!]{0,40}?\b(?:colirios?|ping\w*|gotas?)\b/;
+const BLEF_TRAT_NAO_E_COLIRIO_RE = /lubrific|lagrima|hidrat|dilat|pressao|glaucoma|alergi/;
+const BLEF_TRAT_COLIRIO_NEGADO_RE = /\b(?:sem|nada\s+de|nao\s+(?:vai\s+)?(?:pode|usa|usar|quero|precisa(?:\s+de)?))\s+(?:\w+\s+){0,2}(?:corticoid|cortison|antibiotic|colirio)/;
+
+/**
+ * Reconhece, no texto da fala, as orientações do tratamento da blefarite.
+ * @param {string} text fala (crua ou normalizada)
+ * @returns {Array<{idx:number,label:'simples'|'colirio'}>} um achado por compressa válida
+ *   (idx = início da compressa que valeu; label = variante da receita)
+ */
+function detectaTratamentoBlefariteNaFala(text) {
+  if (typeof text !== 'string' || !text) return [];
+  const t = corrigirCompressaVoz(normalizeText(text));
+  if (/calazio|tercol|hordeolo/.test(t) && !/blefarit|meibomit/.test(t)) return [];
+
+  // Todas as compressas válidas: o runner descarta as já consumidas (minOffset)
+  // e fica com a primeira que sobrar.
+  const achados = [];
+  BLEF_TRAT_COMPRESSA_RE.lastIndex = 0;
+  let m;
+  while ((m = BLEF_TRAT_COMPRESSA_RE.exec(t)) !== null) {
+    const idx = m.index;
+    if (BLEF_TRAT_COMPRESSA_NEGADA_RE.test(t.slice(Math.max(0, idx - 30), idx))) continue;
+    // Cuidado da pálpebra na mesma orientação (até ~300 chars antes, 400 depois).
+    const janela = t.slice(Math.max(0, idx - 300), idx + 400);
+    if (!BLEF_TRAT_CUIDADO_RE.test(janela)) continue;
+    achados.push({ idx, label: _varianteTratamentoBlefarite(t.slice(Math.max(0, idx - 200))) });
+  }
+  return achados;
+}
+
+function _varianteTratamentoBlefarite(trecho) {
+  if (BLEF_TRAT_COLIRIO_NEGADO_RE.test(trecho)) return 'simples';
+  // Classes ditas: por palavra ("antibiotico", "corticoide") ou por remédio do
+  // léxico (quando carregado) — "associacao de tropa do ensino com corticoide".
+  let atb = /antibiotic/.test(trecho);
+  let cort = /corticoid|cortison/.test(trecho);
+  const Lex = typeof globalThis !== 'undefined' ? globalThis.MedicamentosLexico : null;
+  if (Lex && typeof Lex.encontrarMedicamentos === 'function') {
+    for (const a of Lex.encontrarMedicamentos(trecho)) {
+      if (a.classe === 'associacao_atb_cortic') { atb = true; cort = true; }
+      else if (a.classe === 'antibiotico') atb = true;
+      else if (a.classe === 'corticoide') cort = true;
+    }
+  }
+  if (atb && cort) return 'colirio';
+  if (atb || cort) return 'simples';                    // só uma classe dita
+  if (/\bassociacao\b/.test(trecho)) return 'colirio';
+  const c = trecho.match(BLEF_TRAT_COLIRIO_3X_RE);
+  if (c && !BLEF_TRAT_NAO_E_COLIRIO_RE.test(c[0])) return 'colirio';
+  return 'simples';
+}
+
+// ============================================================================
 // STOP GATE — condicionante de encerramento (conduta + tratamento captados)
 // ============================================================================
 // Os hooks de stop de FIM DE CONSULTA (stop, stop_curto, stop_saudacao) só
@@ -1508,6 +1597,8 @@ const ClinicalTriggers = {
   RECEITA_OCULOS_REGEX_B,
   RECEITA_OCULOS_REGEX_C,
   matchReceitaOculosFlex,
+  corrigirCompressaVoz,
+  detectaTratamentoBlefariteNaFala,
   STOP_GATE,
   CONDUTA_FALA_MARKERS,
   CONDUTA_FALA_REGEXES,

@@ -537,6 +537,18 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > pendente), `receitaOculosInjetada` volta a false e só uma frase NOVA (depois de
 > `receitaOculosOffset`) tenta de novo. Testes `[REC-VOZ-13..17]` em utils/hooks-test.js.
 
+### Tratamento da blefarite (hook `tratamento_blefarite`, 2026-12-11)
+> Sem frase decorada: `ClinicalTriggers.detectaTratamentoBlefariteNaFala` reconhece as
+> ORIENTAÇÕES — compressa + xampu/shampoo/higiene/lavar ou limpar os cílios (calázio/terçol
+> sem blefarite e compressa negada não contam; "com pressas" é corrigido para compressa).
+> Hook tipo flag: cada fala re-arma uma espera de 5 s (`BLEF_TRAT_ESPERA_MS`); após o
+> silêncio insere o TEXTO PADRÃO do SHOSP pelo nome exato (`RECEITA_BLEFARITE_MODELOS`):
+> `RX BFL CRM CMP OMG` (simples) ou `RX XPM MXT CRM CMP OMG` (colírio: colírio/pingar 3x
+> ou de 8/8 h, antibiótico E corticoide por palavra ou léxico, ou "associação"; uma classe só
+> ou colírio negado ficam no simples). Ação `injectReceitaTextoPadrao` — NÃO imprime.
+> Um disparo por consulta, compartilhado com o olho irritado; falha libera nova orientação
+> (`receitaBlefariteOffset`). Testes `[BLEF-TRAT-1..7]` e `[DE-COMPRESSA-VOZ-1]`.
+
 ### LENTE_LIMPA_COMMANDS
 ```
 'lente esta limpa', 'lente ta limpa', 'lente limpa', 'lentes estao limpas',

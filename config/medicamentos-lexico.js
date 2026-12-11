@@ -84,7 +84,7 @@ const MEDICAMENTOS_LEXICO = [
   // ── Antibióticos ──
   { id: 'gatifloxacino',  principio: 'Gatifloxacino',  classe: 'antibiotico', nomes: ['gatifloxacino', 'zymar'], marcas: ['Zymar'], asr: [], radicais: ['gatiflox'] },
   { id: 'moxifloxacino',  principio: 'Moxifloxacino',  classe: 'antibiotico', nomes: ['moxifloxacino', 'vigamox'], marcas: ['Vigamox'], asr: [], radicais: ['moxifl'] },
-  { id: 'tobramicina',    principio: 'Tobramicina',    classe: 'antibiotico', nomes: ['tobramicina', 'tobrex'], marcas: ['Tobrex'], asr: [], radicais: ['tobra'] },
+  { id: 'tobramicina',    principio: 'Tobramicina',    classe: 'antibiotico', nomes: ['tobramicina', 'tobrex'], marcas: ['Tobrex'], asr: ['tropa\\s+d[oa]\\s+ensino'] /* log 2026-12-11: 'associacao de tropa do ensino com corticoide' */, radicais: ['tobra'] },
   { id: 'ciprofloxacino', principio: 'Ciprofloxacino', classe: 'antibiotico', nomes: ['ciprofloxacino', 'ciloxan'], marcas: ['Ciloxan'], asr: [], radicais: ['cipro'] },
   { id: 'ofloxacino',     principio: 'Ofloxacino',     classe: 'antibiotico', nomes: ['ofloxacino', 'oflox'], marcas: ['Oflox'], asr: [] },
   { id: 'vancomicina',    principio: 'Vancomicina',    classe: 'antibiotico', nomes: ['vancomicina', 'vancocin'], marcas: ['Vancocin'], asr: [] },

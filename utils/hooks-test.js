@@ -24,6 +24,7 @@ function readSrc(rel) {
 }
 
 const triggersSrc     = readSrc('config/clinical-triggers.js');
+const lexicoSrc      = readSrc('config/medicamentos-lexico.js');
 const constantsSrc    = readSrc('scripts/sidepanel-constants.js');
 const stateManagerSrc = readSrc('scripts/state-manager.js');
 const hooksSrc        = readSrc('scripts/sidepanel-hooks.js');
@@ -47,6 +48,9 @@ function injectExamesNormaisDirect()     { _injectCounts.exames++; }
 function injectBlefariteDirect()          { _injectCounts.blefarite++; }
 function injectReceitaOlhoIrritadoDirect(){ _injectCounts.olhoIrritado++; }
 var _receitaOculosRetorno = undefined;
+var _blefTrat = [];
+var _blefTratRetorno = undefined;
+function injectReceitaBlefariteDirect(v) { _blefTrat.push(v); return _blefTratRetorno; }
 function injectReceitaOculosDirect(text)  { _injectCounts.receitaOculos++; _lastReceitaOculosText = text; return _receitaOculosRetorno; }
 function stopRecording() { _injectCounts.stop++; isRecording = false; }
 
@@ -136,7 +140,7 @@ const ctx = vm.createContext({
 });
 
 // Rodar tudo em um único script para compartilhar escopo léxico
-const fullSrc = [MOCK_SRC, triggersSrc, constantsSrc, stateManagerSrc, hooksSrc, runnerSrc, BRIDGE_SRC].join('\n\n// ───────\n\n');
+const fullSrc = [MOCK_SRC, triggersSrc, lexicoSrc, constantsSrc, stateManagerSrc, hooksSrc, runnerSrc, BRIDGE_SRC].join('\n\n// ───────\n\n');
 vm.runInContext(fullSrc, ctx);
 
 // ──────────────────────────────────────────────────────────────────────────────
@@ -153,6 +157,8 @@ function resetState() {
   ctx._injectCounts = { exames: 0, blefarite: 0, olhoIrritado: 0, receitaOculos: 0, stop: 0 };
   ctx._lastReceitaOculosText = null;
   ctx._receitaOculosRetorno = undefined;
+  ctx._blefTrat = [];
+  ctx._blefTratRetorno = undefined;
   _timeoutCallbackQueue = [];
   // Sincronizar setTimeout no ctx (pode ter sido sobrescrito)
   ctx.setTimeout   = (fn, _d) => { const id = Symbol('t'); _timeoutCallbackQueue.push({ id, fn }); return id; };
@@ -2286,6 +2292,94 @@ test('[REC-VOZ-17] cópia que falha libera o gatilho; só uma frase NOVA tenta d
   // depois do sucesso, não repete
   speakSemCaptura(t1 + ' agora vamos conversar deixa eu fazer a receita dos oculos vou passar a receita dos oculos');
   expect(ctx._injectCounts.receitaOculos).toBe(2);
+});
+
+// ──────────────────────────────────────────────────────────────────────────────
+// TRATAMENTO DA BLEFARITE POR VOZ (2026-12-11) — orientações → texto padrão do SHOSP
+// ──────────────────────────────────────────────────────────────────────────────
+
+test('[BLEF-TRAT-1] compressa + shampoo: espera o silêncio e insere o modelo simples, sem parar a gravação', () => {
+  speakSemCaptura('vai fazer compressa morna dois minutos e depois lava os cilios com shampoo de nenem');
+  expect(ctx._blefTrat.length).toBe(0);           // ainda esperando o silêncio
+  flushTimeouts();
+  expect(ctx._blefTrat.join(',')).toBe('simples');
+  expect(ctx._BRIDGE.HOOK_STATE.receitaBlefariteInjetada).toBe(true);
+  expect(ctx._BRIDGE.isRecording).toBe(true);
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+});
+
+test('[BLEF-TRAT-2] compressa → higiene → colírio 3x/dia: modelo com colírio', () => {
+  speakSemCaptura('faz a compressa depois a higiene com shampoo e pinga esse colirio tres vezes ao dia');
+  flushTimeouts();
+  expect(ctx._blefTrat.join(',')).toBe('colirio');
+});
+
+test('[BLEF-TRAT-3] log 17:52: "com pressas" e "tropa do ensino com corticoide" → modelo com colírio', () => {
+  speakSemCaptura('paciente retorno refere que persiste desconforto esta usando higiene lubrificante com pressas tendo em vista que nao houve melhora significativa e feita a opcao de adicionar o uso de associacao de tropa do ensino com corticoide retorno para controle');
+  flushTimeouts();
+  expect(ctx._blefTrat.join(',')).toBe('colirio');
+});
+
+test('[BLEF-TRAT-4] fala que continua re-arma a espera e o colírio ditado depois vale', () => {
+  const t1 = 'faz compressa morna e lava os cilios com shampoo';
+  speakSemCaptura(t1);
+  speakSemCaptura(t1 + ' e pinga esse colirio tres vezes ao dia');
+  flushTimeouts();
+  expect(ctx._blefTrat.join(',')).toBe('colirio');   // uma inserção só, já com colírio
+});
+
+test('[BLEF-TRAT-5] não dispara: pressa, calázio, compressa negada; lubrificante ou uma classe só ficam no simples', () => {
+  for (const f of [
+    'estou com pressa hoje vamos ver o grau',
+    'faz compressa morna no calazio tres vezes ao dia',
+    'nao precisa fazer compressa so lavar com shampoo',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    flushTimeouts();
+    if (ctx._blefTrat.length !== 0) throw new Error(`disparou indevidamente: "${f}"`);
+  }
+  for (const f of [
+    'faz compressa e lava com xampu e pinga o lubrificante tres vezes ao dia',
+    'compressa e shampoo e um colirio de antibiotico sem corticoide',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    flushTimeouts();
+    if (ctx._blefTrat.join(',') !== 'simples') throw new Error(`variante errada: "${f}" → ${ctx._blefTrat}`);
+  }
+});
+
+test('[BLEF-TRAT-6] um só disparo por consulta, compartilhado com olho irritado; falha libera nova orientação', () => {
+  // olho irritado já inseriu a mesma receita → tratamento não insere de novo
+  ctx._BRIDGE.HOOK_STATE.receitaOlhoIrritadoInjetada = true;
+  speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
+  flushTimeouts();
+  expect(ctx._blefTrat.length).toBe(0);
+
+  // falha → só uma orientação NOVA tenta de novo
+  resetState();
+  ctx._blefTratRetorno = false;
+  const t1 = 'faz compressa morna e lava os cilios com shampoo';
+  speakSemCaptura(t1);
+  flushTimeouts();
+  expect(ctx._blefTrat.length).toBe(1);
+  expect(ctx._BRIDGE.HOOK_STATE.receitaBlefariteInjetada).toBe(false);
+  speakSemCaptura(t1 + ' qualquer duvida me liga');
+  flushTimeouts();
+  expect(ctx._blefTrat.length).toBe(1);
+  ctx._blefTratRetorno = true;
+  speakSemCaptura(t1 + ' qualquer duvida me liga entao repetindo compressa e depois o shampoo nos cilios');
+  flushTimeouts();
+  expect(ctx._blefTrat.length).toBe(2);
+  expect(ctx._BRIDGE.HOOK_STATE.receitaBlefariteInjetada).toBe(true);
+});
+
+test('[BLEF-TRAT-7] olho irritado não insere de novo depois do tratamento da blefarite', () => {
+  speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
+  flushTimeouts();
+  speakSemCaptura('faz compressa morna e lava os cilios com shampoo seu olho esta irritado');
+  expect(ctx._injectCounts.olhoIrritado).toBe(0);
 });
 
 // 2026-09-29 — nervo óptico/H400 fabricado a partir de exemplo do prompt

@@ -110,9 +110,18 @@
 
   function _normalizeForGuard(text) {
     if (!text) return '';
-    return text
+    const t = text
       .toLowerCase()
       .normalize('NFD').replace(/[̀-ͯ]/g, '');
+    // Erro de voz: "compressas" vira "com pressas" (log 2026-12-11 17:52 — a
+    // blefarite foi desfeita porque a compressa sumiu da fala). Plural: sempre
+    // compressa; singular só com cuidado de pálpebra por perto ("com pressa" comum).
+    // Mesma regra de ClinicalTriggers.corrigirCompressaVoz.
+    return t
+      .replace(/\bcom\s+pressas\b/g, 'compressas')
+      .replace(/\bcom\s+pressa\b/g, (m, off, all) => (
+        /higiene|xampu|shampoo|shampu|lubrific|morna|morno|agua|cilio|palpebr/.test(all.slice(Math.max(0, off - 60), off + m.length + 60))
+          ? 'compressa' : m));
   }
 
   // Vocabulário clínico oftalmológico mínimo esperado em uma transcrição real.

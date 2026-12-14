@@ -556,8 +556,11 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > Um disparo por consulta, compartilhado com o olho irritado; falha libera nova orientação
 > (`receitaBlefariteOffset`). Testes `[BLEF-TRAT-1..10]`, `[REC-BLEF-IMPR-1]`, `[REC-BLEF-ONSTOP-1]` e `[DE-COMPRESSA-VOZ-1]`.
 > Seleção do modelo (`_escolherTextoPadraoReceita`, src/content.js): botão VISÍVEL, menu ligado a ele
-> (aria-controls), espera até 4 s a lista carregar; sem achar, fecha o menu e o painel loga o
-> diagnóstico. O seletor antigo lia os menus de fonte/tamanho do editor (log 2026-12-11).
+> (aria-controls) ou **menu flutuante** novo (`position: fixed`, visibilidade por bounding box e
+> comparação antes/depois do clique, com `mousedown`/`mouseup` se `.click()` não abrir), espera
+> até 4 s a lista carregar; sem achar, fecha o menu e o painel loga o diagnóstico. O seletor
+> antigo lia os menus de fonte/tamanho do editor (log 2026-12-11) e ignorava menus flutuantes
+> sem `aria-controls` (log 2026-12-14). Testes `[TEXTO-PADRAO-1..2]`.
 > "blefalite" (erro de voz) é lido como blefarite (normalizeText e DecisionEngine).
 
 ### LENTE_LIMPA_COMMANDS

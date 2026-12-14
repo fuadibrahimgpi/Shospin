@@ -11528,6 +11528,108 @@ await testAsync('[REC-BLEF-ONSTOP-1] receita da blefarite no encerramento usa pr
     expect(r2.disponiveis.includes('RX BFL CRM CMP OMG')).toBe(true);
     expect(r2.disponiveis.includes('ARIAL')).toBe(false);
   });
+
+  await testAsync('[TEXTO-PADRAO-2] abre menu flutuante (position: fixed, sem aria-controls) via mousedown/mouseup (log 2026-12-14)', async () => {
+    const vm2 = require('vm');
+    function el(tag, opts = {}) {
+      const e = {
+        tagName: tag.toUpperCase(), id: opts.id || '', className: opts.className || '',
+        textContent: opts.text || '', children: [], parent: null, attrs: opts.attrs || {},
+        style: opts.style || {}, offsetParent: opts.fixed || opts.hidden ? null : {},
+        clicks: 0, mouseEvents: [],
+        getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; },
+        getBoundingClientRect() {
+          return opts.hidden ? { width: 0, height: 0 } : { width: opts.w ?? 200, height: opts.h ?? 30 };
+        },
+        contains(other) {
+          let p = other && (other.parentNode || other.parent);
+          while (p) { if (p === this) return true; p = p.parentNode || p.parent; }
+          return false;
+        },
+        dispatchEvent(ev) {
+          const tipo = ev && ev.type;
+          if (tipo) this.mouseEvents.push(tipo);
+          if (opts.onMouse && tipo) opts.onMouse(tipo, this);
+          return true;
+        },
+        click() { this.clicks++; if (opts.onClick) opts.onClick(this); },
+        closest(sel) { let p = this; while (p) { if (sel.split(',').some(s => _sel(p, s.trim()))) return p; p = p.parent; } return null; },
+        matches(s) { return s.startsWith('.') ? (' ' + this.className + ' ').includes(' ' + s.slice(1) + ' ') : this.tagName === s.toUpperCase(); },
+        append(...cs) { for (const c of cs) { c.parent = this; this.children.push(c); } return this; },
+        querySelectorAll(sel) { const out = []; const walk = (n) => { for (const c of n.children) { if (sel.split(',').some(s => _sel(c, s.trim()))) out.push(c); walk(c); } }; walk(this); return out; },
+      };
+      return e;
+    }
+    function _sel(e, s) {
+      if (s === '[data-cmd]') return e.getAttribute('data-cmd') !== null;
+      if (s === '[data-param1]') return e.getAttribute('data-param1') !== null;
+      if (s === 'button[id^="texto_padrao-"]') return e.tagName === 'BUTTON' && e.id.startsWith('texto_padrao-');
+      if (s.startsWith('[')) return false;
+      return e.matches(s);
+    }
+
+    const body = el('body');
+    let menuAberto = false;
+    const fecharMenu = () => {
+      menuAberto = false;
+      if (flutuante) flutuante._hidden = true;
+    };
+    const itemBfl = el('a', { text: ' RX BFL CRM CMP OMG ', attrs: { 'data-cmd': 'texto_padrao' }, onClick: fecharMenu }).append(el('i'));
+    const itemXpm = el('a', { text: ' RX XPM MXT CRM CMP OMG ', attrs: { 'data-cmd': 'texto_padrao' }, onClick: fecharMenu }).append(el('i'));
+    let flutuante = null;
+    const btnReceita = el('button', {
+      id: 'texto_padrao-26',
+      // Simula botão real do log 2026-12-14: ignora .click() e só abre no mouseup
+      onMouse: (tipo) => {
+        if (tipo === 'mouseup' && !menuAberto) {
+          menuAberto = true;
+          if (!flutuante) {
+            flutuante = el('div', { className: 'menu-flutuante-shosp', fixed: true, style: { position: 'fixed' }, h: 180 }).append(
+              el('ul').append(el('li').append(itemBfl), el('li').append(itemXpm))
+            );
+            flutuante.getBoundingClientRect = () => flutuante._hidden ? { width: 0, height: 0 } : { width: 200, height: 180 };
+            body.append(flutuante);
+          }
+          flutuante._hidden = false;
+        }
+      },
+    });
+    body.append(btnReceita);
+
+    const sb = {
+      document: {
+        body,
+        querySelectorAll: (s) => body.querySelectorAll(s),
+        getElementById: () => null,
+        dispatchEvent: () => {},
+      },
+      getComputedStyle: (e) => ({
+        display: e._hidden ? 'none' : 'block',
+        visibility: 'visible',
+        opacity: '1',
+        position: (e.style && e.style.position) || 'static',
+      }),
+      MouseEvent: function (type) { this.type = type; },
+      KeyboardEvent: function () {},
+      Event: function (type) { this.type = type; },
+      setTimeout, Date, Set, Array, String,
+    };
+    vm2.createContext(sb);
+    vm2.runInContext('async ' + _extractFn(contentJsSource, '_escolherTextoPadraoReceita'), sb);
+
+    const r = await sb._escolherTextoPadraoReceita(n => n === 'RX BFL CRM CMP OMG');
+    expect(r.ok).toBe(true);
+    expect(r.nome).toBe('RX BFL CRM CMP OMG');
+    expect(itemBfl.clicks).toBe(1);
+    expect(itemXpm.clicks).toBe(0);
+
+    const r2 = await sb._escolherTextoPadraoReceita(n => n === 'NAO EXISTE');
+    expect(r2.ok).toBe(false);
+    expect(r2.reason).toBe('modelo_nao_encontrado');
+    expect(r2.diag.usouMouseEvents).toBe(true);
+    expect(r2.diag.novosFlutuantes.length >= 1).toBe(true);
+    expect(r2.disponiveis.includes('RX BFL CRM CMP OMG')).toBe(true);
+  });
 }
 
 (async () => {

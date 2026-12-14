@@ -1908,7 +1908,26 @@ if (!window.__shospInjectedCids || window.__shospInjectedCidsUrl !== location.hr
 async function _escolherTextoPadraoReceita(casa) {
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toUpperCase();
   const nomesDe = (el) => [el.textContent, el.getAttribute && el.getAttribute('title'), el.getAttribute && el.getAttribute('data-param1')].map(norm).filter(Boolean);
-  const visivel = (el) => !!el && el.offsetParent !== null;
+  const visivel = (el) => {
+    if (!el) return false;
+    if (typeof getComputedStyle === 'function') {
+      const st = getComputedStyle(el);
+      if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) return false;
+    }
+    if (typeof el.getBoundingClientRect === 'function') {
+      const r = el.getBoundingClientRect();
+      return r.width > 0 || r.height > 0;
+    }
+    return el.offsetParent !== null;
+  };
+  const ehDescendente = (pai, filho) => {
+    if (!pai || !filho || pai === filho) return false;
+    if (typeof pai.contains === 'function') return pai.contains(filho);
+    let p = filho.parentNode || filho.parent;
+    while (p) { if (p === pai) return true; p = p.parentNode || p.parent; }
+    return false;
+  };
+  const maisEspecifico = (lista) => lista.find(el => !lista.some(outro => ehDescendente(el, outro)));
 
   const botoes = Array.from(document.querySelectorAll('button[id^="texto_padrao-"]'));
   const btn = botoes.find(visivel) || botoes[0];
@@ -1920,29 +1939,97 @@ async function _escolherTextoPadraoReceita(casa) {
       document.getElementById('dropdown-menu-' + btn.id) ||
       (btn.nextElementSibling && /fr-dropdown-menu/.test(btn.nextElementSibling.className || '') ? btn.nextElementSibling : null);
   };
+  const FLUTUANTE_SEL = '.fr-dropdown-menu, .fr-popup, .dropdown-menu, .modal, .popover, .ui-menu, .ui-dialog, .select2-dropdown, [role="menu"], [role="listbox"], [role="dialog"]';
+  const coletarFlutuantesVisiveis = () => {
+    const out = new Set();
+    for (const el of document.querySelectorAll(FLUTUANTE_SEL)) {
+      if (visivel(el)) out.add(el);
+    }
+    if (typeof document !== 'undefined' && document.body && document.body.children) {
+      for (const el of Array.from(document.body.children)) {
+        if (visivel(el)) out.add(el);
+      }
+    }
+    const box = typeof btn.closest === 'function' ? btn.closest('.fr-box') : null;
+    if (box && typeof box.querySelectorAll === 'function') {
+      for (const el of box.querySelectorAll('.fr-popup, .fr-dropdown-menu')) {
+        if (visivel(el)) out.add(el);
+      }
+    }
+    if (typeof getComputedStyle === 'function') {
+      for (const el of document.querySelectorAll('div, ul, nav, section')) {
+        if (!visivel(el)) continue;
+        const st = getComputedStyle(el);
+        if (st && (st.position === 'fixed' || st.position === 'absolute')) out.add(el);
+      }
+    }
+    return Array.from(out);
+  };
+  const dispararMouse = (el) => {
+    if (!el || typeof el.dispatchEvent !== 'function') return;
+    const Ctor = typeof MouseEvent === 'function' ? MouseEvent : (typeof Event === 'function' ? Event : null);
+    if (!Ctor) return;
+    for (const tipo of ['pointerdown', 'mousedown', 'pointerup', 'mouseup']) {
+      try { el.dispatchEvent(new Ctor(tipo, { bubbles: true, cancelable: true })); } catch (_e) { /* ignorar */ }
+    }
+  };
   const clicar = (el) => {
     if (el.tagName === 'OPTION' && el.parentElement) {
       el.parentElement.value = el.value;
       el.parentElement.dispatchEvent(new Event('change', { bubbles: true }));
     } else {
-      el.click();
+      dispararMouse(el);
+      if (typeof el.click === 'function') el.click();
     }
   };
 
+  const antesVisiveis = new Set(coletarFlutuantesVisiveis());
   btn.click();
   let menu = null;
   let disponiveis = [];
-  const prazo = Date.now() + 4000;
+  let ultimosNovos = [];
+  let usouMouseEvents = false;
+  const inicio = Date.now();
+  const prazo = inicio + 4000;
+  const ITEM_SEL = '[data-cmd], a, li, [data-param1], option, button, td, [role="menuitem"], [role="option"], span, div';
+  const LABEL_SEL = '[data-cmd], a, li, [data-param1], option, button, [role="menuitem"], [role="option"]';
+
   while (Date.now() < prazo) {
     menu = menuDoBotao();
-    // Comando do Froala (a / [data-cmd]) antes do li que o embrulha: o clique vale no comando.
-    const itens = menu ? Array.from(new Set([...menu.querySelectorAll('[data-cmd], a'), ...menu.querySelectorAll('li, [data-param1]')])) : [];
-    disponiveis = Array.from(new Set(itens.map(el => nomesDe(el)[0]).filter(Boolean)));
-    const item = itens.find(el => nomesDe(el).some(casa));
-    if (item) {
-      clicar(item);
+    const novosFlutuantes = coletarFlutuantesVisiveis().filter(el => !antesVisiveis.has(el));
+    ultimosNovos = novosFlutuantes;
+
+    const containers = [];
+    if (menu) containers.push(menu);
+    for (const f of novosFlutuantes) {
+      if (!containers.includes(f)) containers.push(f);
+    }
+
+    const todosRotulos = [];
+    let match = null;
+    for (const cont of containers) {
+      const rotulos = Array.from(cont.querySelectorAll(LABEL_SEL)).map(el => nomesDe(el)[0]).filter(Boolean);
+      for (const r of rotulos) todosRotulos.push(r);
+      const candidatos = Array.from(new Set([
+        ...cont.querySelectorAll(LABEL_SEL),
+        ...cont.querySelectorAll(ITEM_SEL),
+      ]));
+      const casados = candidatos.filter(el => nomesDe(el).some(casa));
+      const esp = maisEspecifico(casados);
+      if (esp) { match = { item: esp, via: cont === menu ? 'menu' : 'flutuante' }; break; }
+    }
+    if (todosRotulos.length) disponiveis = Array.from(new Set(todosRotulos));
+
+    if (match) {
+      clicar(match.item);
       await new Promise(r => setTimeout(r, 500));
-      return { ok: true, nome: nomesDe(item).find(casa) };
+      return { ok: true, nome: nomesDe(match.item).find(casa), via: match.via };
+    }
+
+    // Alguns botões Froala ignoram .click() sintético e exigem mousedown/mouseup.
+    if (!usouMouseEvents && Date.now() - inicio >= 350 && !todosRotulos.length && !novosFlutuantes.length) {
+      usouMouseEvents = true;
+      dispararMouse(btn);
     }
     await new Promise(r => setTimeout(r, 150));
   }
@@ -1950,11 +2037,11 @@ async function _escolherTextoPadraoReceita(casa) {
   // Plano B: o nome em qualquer menu/lista visível da página (outro editor, menu
   // montado fora do botão).
   const folhas = Array.from(document.querySelectorAll('a, li, option, span, td, div, button'))
-    .filter(el => (el.tagName === 'OPTION' || visivel(el)) && el.children.length === 0)
+    .filter(el => el.tagName === 'OPTION' || visivel(el))
     // Só dentro de MENUS/listas de escolha: nunca um item do histórico de receitas
     // ou o próprio texto do editor que por acaso tenha o mesmo nome.
-    .filter(el => el.closest && el.closest('.fr-dropdown-menu, .dropdown-menu, [role="menu"], [role="listbox"], select, .fr-popup'));
-  const achado = folhas.find(el => nomesDe(el).some(casa));
+    .filter(el => el.closest && el.closest(FLUTUANTE_SEL + ', select'));
+  const achado = maisEspecifico(folhas.filter(el => nomesDe(el).some(casa)));
   if (achado) {
     clicar(achado);
     await new Promise(r => setTimeout(r, 500));
@@ -1972,11 +2059,19 @@ async function _escolherTextoPadraoReceita(casa) {
     disponiveis: disponiveis.slice(0, 40),
     diag: {
       botao: btn.id,
+      botaoHtml: btn.outerHTML ? String(btn.outerHTML).slice(0, 250) : null,
       botoes: botoes.length,
       botoesVisiveis: botoes.filter(visivel).length,
       ariaControls: btn.getAttribute('aria-controls') || null,
+      usouMouseEvents,
       menuAchado: !!menu,
       menuHtml: menu ? String(menu.outerHTML || '').slice(0, 800) : null,
+      novosFlutuantes: ultimosNovos.slice(0, 5).map(el => ({
+        tag: el.tagName,
+        id: el.id || null,
+        cls: el.className ? String(el.className).slice(0, 80) : null,
+        texto: norm(el.textContent).slice(0, 120),
+      })),
     },
   };
 }

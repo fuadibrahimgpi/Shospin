@@ -536,6 +536,7 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > refração/miopia etc. já foi dito antes, sem colírio/pomada/remédio/gotas/olho
 > irritado num raio de ~100 caracteres antes e 6 palavras depois, e só depois de
 > ouvir ≥2 palavras após "receita". Negação ou dúvida dentro do trecho também anulam.
+> **Impressão automática (2026-12-14):** quando `RECEITA_OCULOS_IMPRIMIR = true`, após copiar ao menos um campo da Refração Dinâmica, a extensão clica automaticamente no botão de imprimir dentro de `#divCadastro-oculos` e confirma eventual modal do SHOSP (`[REC-FINAL-13]`).
 > **Retentativa:** se a cópia falha (refração vazia, SHOSP sem resposta, F5
 > pendente), `receitaOculosInjetada` volta a false e só uma frase NOVA (depois de
 > `receitaOculosOffset`) tenta de novo. Testes `[REC-VOZ-13..17]` em utils/hooks-test.js.

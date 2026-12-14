@@ -951,6 +951,7 @@ async function injectAll(force = false) {
   if (combinedData.audio && !audioData?.dilatacaoDetectada && condutaPrescreveuOculos(combinedData.audio.conduta)) {
     combinedData.copiarRefracaoParaReceita = {
       tipoLente: tipoLentePrescritaNaConduta(combinedData.audio.conduta),
+      imprimir: typeof RECEITA_OCULOS_IMPRIMIR === 'undefined' ? true : RECEITA_OCULOS_IMPRIMIR,
     };
   }
 
@@ -1054,12 +1055,17 @@ async function injectAll(force = false) {
     }
 
     if (injectResp.receitaOculosCopied === true) {
+      const impSuffix = injectResp.receitaOculosImpresso === true ? ' e impressa' : '';
       if (injectResp.receitaOculosCopyReason === 'copied_partial') {
-        console.log('[InjectAll] Receita de óculos preenchida parcialmente — campos já ocupados foram preservados.');
-        showSuccess('Dados injetados! Campos em branco da Receita de óculos preenchidos.');
+        console.log(`[InjectAll] Receita de óculos preenchida parcialmente${impSuffix ? ' e enviada para impressão' : ''} — campos já ocupados foram preservados.`);
+        showSuccess(`Dados injetados! Campos em branco da Receita de óculos preenchidos${impSuffix}.`);
       } else {
-        console.log('[InjectAll] Receita de óculos preenchida a partir da Refração Dinâmica.');
-        showSuccess('Dados injetados! Receita de óculos copiada da Refração.');
+        console.log(`[InjectAll] Receita de óculos preenchida a partir da Refração Dinâmica${impSuffix ? ' e enviada para impressão' : ''}.`);
+        showSuccess(`Dados injetados! Receita de óculos copiada da Refração${impSuffix}.`);
+      }
+      const queriaImprimir = typeof RECEITA_OCULOS_IMPRIMIR === 'undefined' ? true : RECEITA_OCULOS_IMPRIMIR;
+      if (queriaImprimir && !injectResp.receitaOculosImpresso && injectResp.receitaOculosPrintDiag) {
+        console.warn('[InjectAll] Receita de óculos copiada, mas botão de imprimir não foi encontrado:', JSON.stringify(injectResp.receitaOculosPrintDiag));
       }
     } else {
       if (injectResp.receitaOculosCopyReason === 'receita_ja_preenchida') {
@@ -1674,10 +1680,11 @@ async function injectReceitaOculosDirect(textoFala) {
     ? textoFala
     : (typeof recognizedText === 'string' ? recognizedText : '');
   const tipoLente = tipoLenteNaFala(fala);
+  const imprimir = typeof RECEITA_OCULOS_IMPRIMIR === 'undefined' ? true : RECEITA_OCULOS_IMPRIMIR;
 
   const response = await sendToTab(tab.id, {
     action: 'injectReceitaOculos',
-    data: { tipoLente },
+    data: { tipoLente, imprimir },
   });
 
   if (response === 'CONTEXT_INVALIDATED') {
@@ -1695,10 +1702,13 @@ async function injectReceitaOculosDirect(textoFala) {
 
   if (response.success) {
     const tipoLenteEfetivo = 'tipoLente' in response ? response.tipoLente : tipoLente;
-    console.log(`[ReceitaOculos] ${response.reason === 'copied_partial' ? 'Receita completada parcialmente' : 'Receita copiada da Refração Dinâmica'} (tipoLente=${tipoLenteEfetivo || 'nenhum'})`);
+    console.log(`[ReceitaOculos] ${response.reason === 'copied_partial' ? 'Receita completada parcialmente' : 'Receita copiada da Refração Dinâmica'} (tipoLente=${tipoLenteEfetivo || 'nenhum'})${response.impresso ? ' e enviada para impressão' : ''}`);
+    if (imprimir && !response.impresso) {
+      console.warn('[ReceitaOculos] Botão de imprimir não acionado — motivo:', response.printReason || 'desconhecido', response.printDiag ? JSON.stringify(response.printDiag) : '');
+    }
     statusText.textContent = response.reason === 'copied_partial'
-      ? 'Gravando... (receita de óculos completada)'
-      : 'Gravando... (receita de óculos copiada)';
+      ? `Gravando... (receita de óculos completada${response.impresso ? ' e impressa' : ''})`
+      : `Gravando... (receita de óculos copiada${response.impresso ? ' e impressa' : ''})`;
     setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, 3000);
     return true;
   }

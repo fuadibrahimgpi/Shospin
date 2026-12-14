@@ -1159,6 +1159,180 @@ class ShospInjector {
     return !!taText;
   }
 
+  _isElementoVisivelImpressao(el) {
+    if (!el || el.disabled) return false;
+    if (typeof getComputedStyle === 'function') {
+      try {
+        const st = getComputedStyle(el);
+        if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) return false;
+      } catch (_e) { /* ambiente sem CSSOM completo */ }
+    }
+    if ('offsetParent' in el && el.offsetParent === null) return false;
+    if (typeof el.getBoundingClientRect === 'function') {
+      const r = el.getBoundingClientRect();
+      if (r && r.width === 0 && r.height === 0) return false;
+    }
+    return true;
+  }
+
+  _normalizarRotuloImpressao(s) {
+    return String(s || '')
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  _rotuloDeElementoImpressao(el) {
+    if (!el) return '';
+    const isInput = String(el.tagName || '').toUpperCase() === 'INPUT';
+    const raw = isInput ? (el.value || el.textContent || '') : (el.textContent || el.value || '');
+    return this._normalizarRotuloImpressao(raw);
+  }
+
+  _encontrarBotaoImprimirOculos() {
+    const container =
+      document.getElementById('divCadastro-oculos') ||
+      document.querySelector?.('#divCadastro-oculos') ||
+      null;
+    if (!container || typeof container.querySelectorAll !== 'function') {
+      return { button: null, diag: { containerEncontrado: false, botoes: [] } };
+    }
+
+    const candidatos = Array.from(
+      container.querySelectorAll('button, a, input[type="button"], input[type="submit"], [role="button"]')
+    );
+    const botoesDiag = [];
+    let melhor = null;
+    let melhorScore = 0;
+
+    for (const el of candidatos) {
+      if (!this._isElementoVisivelImpressao(el)) continue;
+
+      const id = String(el.id || '');
+      const texto = this._rotuloDeElementoImpressao(el);
+      const titleRaw = (el.getAttribute && (el.getAttribute('title') || el.getAttribute('aria-label'))) || el.title || '';
+      const title = this._normalizarRotuloImpressao(titleRaw);
+      const onclickRaw = (el.getAttribute && el.getAttribute('onclick')) || el.onclick || '';
+      const onclick = this._normalizarRotuloImpressao(typeof onclickRaw === 'function' ? '' : onclickRaw);
+      const temIconePrint = !!(
+        el.querySelector?.('.fa-print, .glyphicon-print, .icon-print, [class*="print"]') ||
+        /\bprint\b/i.test(String(el.className || ''))
+      );
+
+      if (botoesDiag.length < 20) {
+        botoesDiag.push({
+          id,
+          tag: String(el.tagName || '').toLowerCase(),
+          texto,
+          title,
+          temIconePrint,
+        });
+      }
+
+      const combinado = `${texto} ${title}`.trim();
+      if (/\b(?:nao\s+imprimir|cancelar|excluir|apagar|remover|fechar)\b/.test(combinado)) continue;
+
+      // Ignora botões de linhas do histórico de receitas antigas (tr com data DD/MM/AAAA e sem campos editáveis)
+      const tr = typeof el.closest === 'function' ? el.closest('tr') : null;
+      if (tr) {
+        const trTexto = String(tr.textContent || '');
+        const temData = /\b\d{2}\/\d{2}\/\d{4}\b/.test(trTexto);
+        const temInputsEdicao = typeof tr.querySelector === 'function' && !!tr.querySelector('input[type="text"], textarea');
+        if (temData && !temInputsEdicao) continue;
+      }
+
+      let score = 0;
+      if (/imprimir/i.test(id)) score = Math.max(score, 10);
+      if (/^(?:imprimir|salvar e imprimir|imprimir receita|imprimir oculos|imprimir receita de oculos)$/.test(texto)) {
+        score = Math.max(score, 8);
+      }
+      if (/\bimprimir\b/.test(texto) || /\bimprimir\b/.test(title)) {
+        score = Math.max(score, 6);
+      }
+      if (/\b(?:imprimir|print)\b/.test(onclick) || temIconePrint) {
+        score = Math.max(score, 4);
+      }
+
+      if (score > 0) {
+        const emTabela = typeof el.closest === 'function' && !!el.closest('tbody tr');
+        if (!emTabela) score += 1;
+        if (score > melhorScore) {
+          melhorScore = score;
+          melhor = el;
+        }
+      }
+    }
+
+    return {
+      button: melhor,
+      diag: { containerEncontrado: true, botoes: botoesDiag },
+    };
+  }
+
+  async _confirmarModalImpressaoSeHouver(modaisAntes) {
+    const MODAL_SEL = '.modal.in, .modal.show, .modal[style*="display: block"], .swal2-container, .sweet-alert.visible, .ui-dialog, [role="dialog"], [role="alertdialog"]';
+    const antes = modaisAntes instanceof Set ? modaisAntes : new Set();
+    const coletarModaisVisiveis = () => {
+      if (typeof document.querySelectorAll !== 'function') return [];
+      return Array.from(document.querySelectorAll(MODAL_SEL)).filter(m => this._isElementoVisivelImpressao(m));
+    };
+
+    const prazo = Date.now() + 600;
+    while (Date.now() <= prazo) {
+      const modaisNovos = coletarModaisVisiveis().filter(m => !antes.has(m));
+      for (const modal of modaisNovos) {
+        if (typeof modal.querySelectorAll !== 'function') continue;
+        const btns = Array.from(modal.querySelectorAll('button, a, input[type="button"], input[type="submit"], [role="button"]'));
+        for (const b of btns) {
+          if (!this._isElementoVisivelImpressao(b)) continue;
+          const texto = this._rotuloDeElementoImpressao(b);
+          const titleRaw = (b.getAttribute && (b.getAttribute('title') || b.getAttribute('aria-label'))) || b.title || '';
+          const title = this._normalizarRotuloImpressao(titleRaw);
+          const rotulo = texto || title;
+          if (!rotulo) continue;
+          if (/\b(?:cancelar|nao|fechar|voltar|sair)\b/.test(rotulo)) continue;
+          if (/^(?:confirmar|sim|imprimir|ok|sim,?\s*imprimir|confirmar\s+impressao|salvar\s+e\s+imprimir)$/.test(rotulo)) {
+            b.click();
+            contentLogger.success(`[ReceitaOculos] Modal de impressão confirmado via "${rotulo}"`);
+            return { modalConfirmado: true, modalBotao: rotulo };
+          }
+        }
+      }
+      if (Date.now() >= prazo) break;
+      await new Promise(r => setTimeout(r, 100));
+    }
+    return { modalConfirmado: false };
+  }
+
+  async _imprimirReceitaOculos() {
+    const MODAL_SEL = '.modal.in, .modal.show, .modal[style*="display: block"], .swal2-container, .sweet-alert.visible, .ui-dialog, [role="dialog"], [role="alertdialog"]';
+    const modaisAntes = new Set(
+      (typeof document.querySelectorAll === 'function' ? Array.from(document.querySelectorAll(MODAL_SEL)) : [])
+        .filter(m => this._isElementoVisivelImpressao(m))
+    );
+
+    const { button, diag } = this._encontrarBotaoImprimirOculos();
+    if (!button) {
+      contentLogger.warn('[ReceitaOculos] Botão de imprimir não encontrado em #divCadastro-oculos:', JSON.stringify(diag));
+      return { impresso: false, modalConfirmado: false, reason: 'botao_imprimir_nao_encontrado', diag };
+    }
+
+    const rotulo = this._rotuloDeElementoImpressao(button) || button.id || 'imprimir';
+    button.click();
+    contentLogger.info(`[ReceitaOculos] Botão de imprimir acionado ("${rotulo}")`);
+
+    const modalRes = await this._confirmarModalImpressaoSeHouver(modaisAntes);
+    return {
+      impresso: true,
+      modalConfirmado: !!modalRes.modalConfirmado,
+      modalBotao: modalRes.modalBotao || null,
+      reason: null,
+      diag: null,
+    };
+  }
+
   async copyRefracaoDinamicaParaReceitaOculos(options) {
     const ref = await this._readRefracaoDinamicaFromDom();
     if (ref.foundCount === 0) {
@@ -1275,12 +1449,37 @@ class ShospInjector {
       return { copied: false, reason: 'refracao_vazia', writtenCount: 0, skippedCount: 0 };
     }
 
+    let impresso = false;
+    let modalConfirmado = false;
+    let printReason = null;
+    let printDiag = null;
+    if (options && options.imprimir) {
+      await new Promise(r => setTimeout(r, 150));
+      const printRes = await this._imprimirReceitaOculos();
+      impresso = !!printRes.impresso;
+      modalConfirmado = !!printRes.modalConfirmado;
+      printReason = printRes.reason || null;
+      printDiag = printRes.diag || null;
+    }
+
     const reason = skippedCount > 0 ? 'copied_partial' : 'copied';
     contentLogger.success(
       `[ReceitaOculos] Receita preenchida (${writtenCount} campo(s) copiado(s)` +
-      `${skippedCount > 0 ? `, ${skippedCount} já ocupado(s) preservado(s)` : ''})`
+      `${skippedCount > 0 ? `, ${skippedCount} já ocupado(s) preservado(s)` : ''})` +
+      `${impresso ? ' — impressão acionada' : ''}`
     );
-    return { copied: true, reason, writtenCount, skippedCount, hasAdicao: temAdicao, tipoLente };
+    return {
+      copied: true,
+      reason,
+      writtenCount,
+      skippedCount,
+      hasAdicao: temAdicao,
+      tipoLente,
+      impresso,
+      modalConfirmado,
+      printReason,
+      printDiag,
+    };
   }
 
   async injectExamesNormais(data) {
@@ -1781,10 +1980,16 @@ class ShospInjector {
     // ao encerrar a consulta com prescrição positiva de óculos.
     let receitaOculosCopied = false;
     let receitaOculosCopyReason = null;
+    let receitaOculosImpresso = false;
+    let receitaOculosPrintReason = null;
+    let receitaOculosPrintDiag = null;
     if (data.copiarRefracaoParaReceita) {
       const copyRes = await this.copyRefracaoDinamicaParaReceitaOculos(data.copiarRefracaoParaReceita);
       receitaOculosCopied = !!copyRes.copied;
       receitaOculosCopyReason = copyRes.reason || null;
+      receitaOculosImpresso = !!copyRes.impresso;
+      receitaOculosPrintReason = copyRes.printReason || null;
+      receitaOculosPrintDiag = copyRes.printDiag || null;
       if (receitaOculosCopied) fieldsInjected++;
     }
 
@@ -1844,7 +2049,17 @@ class ShospInjector {
     }
 
     contentLogger.success(`Injeção concluída: ${fieldsInjected} campos`);
-    return { success: fieldsInjected > 0, fieldsInjected, warnings, readback, receitaOculosCopied, receitaOculosCopyReason };
+    return {
+      success: fieldsInjected > 0,
+      fieldsInjected,
+      warnings,
+      readback,
+      receitaOculosCopied,
+      receitaOculosCopyReason,
+      receitaOculosImpresso,
+      receitaOculosPrintReason,
+      receitaOculosPrintDiag,
+    };
   }
 }
 

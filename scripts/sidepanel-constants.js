@@ -402,6 +402,11 @@ const RECEITA_BLEFARITE_MODELOS = Object.freeze({
 // 2026-12-11). Só imprime se o texto padrão entrou.
 const RECEITA_BLEFARITE_IMPRIMIR = true;
 
+// Depois de copiar a Refração Dinâmica para a Receita de óculos, já manda
+// imprimir (pedido do médico, 2026-12-14). Só imprime se ao menos um campo
+// foi preenchido (nunca quando vazia ou já preenchida antes).
+const RECEITA_OCULOS_IMPRIMIR = true;
+
 const RECEITA_OLHO_IRRITADO = `USO OCULAR
 
 1 - Carmelose Sódica 5ml/mg                                      1 frasco

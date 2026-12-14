@@ -2111,7 +2111,7 @@ test('[V51-2] Fallback Y-position é desativado por padrão', () => {
 });
 
 test('[V51-3] injectAll retorna warnings array', () => {
-  expect(contentJsSource).toContain('return { success: fieldsInjected > 0, fieldsInjected, warnings, readback, receitaOculosCopied, receitaOculosCopyReason };');
+  expect(contentJsSource).toContain('return {\n      success: fieldsInjected > 0,\n      fieldsInjected,\n      warnings,\n      readback,\n      receitaOculosCopied,\n      receitaOculosCopyReason,\n      receitaOculosImpresso,\n      receitaOculosPrintReason,\n      receitaOculosPrintDiag,\n    };');
 });
 
 test('[RECHECK-1] recheck de fidelidade roda após a injeção, com o readback do content script', () => {
@@ -11161,7 +11161,7 @@ async function _receitaFinalizacaoTests() {
     }
 
     await rodarInjectAll({ conduta: 'Prescrição de óculos multifocais', dilatacaoDetectada: false, comCamera: false });
-    expect(payloadsEnviados[0].copiarRefracaoParaReceita).toEqual({ tipoLente: 'multifocal' });
+    expect(payloadsEnviados[0].copiarRefracaoParaReceita).toEqual({ tipoLente: 'multifocal', imprimir: true });
     expect(mensagensSucesso[0]).toContain('Receita de óculos copiada');
 
     await rodarInjectAll({ conduta: 'Manutenção do óculos atual', dilatacaoDetectada: false, comCamera: true });
@@ -11260,21 +11260,23 @@ async function _receitaFinalizacaoTests() {
 
     const r1 = await rodarDirect({
       fala: 'vai ser multifocal vou fazer sua receita dos oculos',
-      sendResp: { success: true, reason: 'copied' },
+      sendResp: { success: true, reason: 'copied', impresso: true },
     });
     expect(r1.ok).toBe(true);
     expect(r1.enviados[0].tabId).toBe(10);
-    expect(r1.enviados[0].msg).toEqual({ action: 'injectReceitaOculos', data: { tipoLente: 'multifocal' } });
-    expect(r1.status).toContain('receita de óculos copiada');
-    expect(r1.logs.some(l => l.includes('[ReceitaOculos]') && l.includes('Receita copiada'))).toBe(true);
+    expect(r1.enviados[0].msg).toEqual({ action: 'injectReceitaOculos', data: { tipoLente: 'multifocal', imprimir: true } });
+    expect(r1.status).toContain('receita de óculos copiada e impressa');
+    expect(r1.logs.some(l => l.includes('[ReceitaOculos]') && l.includes('Receita copiada') && l.includes('enviada para impressão'))).toBe(true);
 
     const r2 = await rodarDirect({
       fala: 'vou fazer a receita dos oculos',
-      sendResp: { success: true, reason: 'copied_partial' },
+      sendResp: { success: true, reason: 'copied_partial', impresso: false, printReason: 'botao_imprimir_nao_encontrado', printDiag: { containerEncontrado: true, botoes: [] } },
     });
     expect(r2.ok).toBe(true);
     expect(r2.status).toContain('receita de óculos completada');
+    expect(r2.status).not.toContain('e impressa');
     expect(r2.logs.some(l => l.includes('[ReceitaOculos]') && l.includes('parcialmente'))).toBe(true);
+    expect(r2.warns.some(w => w.includes('Botão de imprimir não acionado') && w.includes('botao_imprimir_nao_encontrado'))).toBe(true);
 
     const r3 = await rodarDirect({
       fala: 'vou fazer a receita dos oculos',
@@ -11410,6 +11412,120 @@ async function _receitaFinalizacaoTests() {
     expect(r6b.hasAdicao).toBe(true);
     expect(r6b.tipoLente).toBe('bifocal');
     expect(c6b.obsFrElement.innerHTML).toBe(obsBifocal);
+  });
+
+  await testAsync('[REC-FINAL-13] impressão automática após copiar Receita de óculos clica em Imprimir, confirma modal do SHOSP e não imprime sem escrita', async () => {
+    function makeBtn({ id = '', tag = 'BUTTON', text = '', title = '', tr = null, hidden = false, onClick = null }) {
+      const btn = {
+        id,
+        tagName: tag,
+        textContent: text,
+        value: tag === 'INPUT' ? text : '',
+        title,
+        className: '',
+        offsetParent: hidden ? null : {},
+        clicks: 0,
+        getAttribute: (a) => (a === 'title' ? title : null),
+        querySelector: () => null,
+        closest: (sel) => {
+          if (!tr) return null;
+          if (sel === 'tr' || sel === 'tbody tr') return tr;
+          return null;
+        },
+        click() {
+          this.clicks++;
+          if (onClick) onClick(this);
+        },
+      };
+      return btn;
+    }
+
+    // 1) Clica em Imprimir (ignorando linha de histórico com data e Cancelar) e confirma modal que abre depois
+    const c1 = criarInjectorSandbox({
+      'refracao.od.esf': '-1,00',
+      'refracao.oe.esf': '-1,25',
+    });
+    let modaisAtivos = [];
+    const btnCancelar = makeBtn({ id: 'btnCancelarOculos', text: 'Cancelar' });
+    const btnHistorico = makeBtn({
+      id: 'btnPrintAntigo',
+      text: 'Imprimir',
+      tr: { textContent: '10/01/2025 Receita antiga', querySelector: () => null },
+    });
+    const btnModalCancelar = makeBtn({ text: 'Cancelar' });
+    const btnModalConfirmar = makeBtn({ text: 'Confirmar' });
+    const btnImprimirPrincipal = makeBtn({
+      id: 'imprimirOculos_btn',
+      text: 'Imprimir',
+      onClick: () => {
+        modaisAtivos.push({
+          offsetParent: {},
+          querySelectorAll: () => [btnModalCancelar, btnModalConfirmar],
+        });
+      },
+    });
+    const containerOculos = {
+      querySelectorAll: () => [btnCancelar, btnHistorico, btnImprimirPrincipal],
+    };
+    const origGet1 = c1.sb.document.getElementById;
+    c1.sb.document.getElementById = (id) => (id === 'divCadastro-oculos' ? containerOculos : origGet1(id));
+    c1.sb.document.querySelectorAll = (sel) => (sel.includes('.modal') ? modaisAtivos : []);
+
+    const res1 = await c1.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null, imprimir: true });
+    expect(res1.copied).toBe(true);
+    expect(res1.impresso).toBe(true);
+    expect(res1.modalConfirmado).toBe(true);
+    expect(btnImprimirPrincipal.clicks).toBe(1);
+    expect(btnModalConfirmar.clicks).toBe(1);
+    expect(btnModalCancelar.clicks).toBe(0);
+    expect(btnHistorico.clicks).toBe(0);
+    expect(btnCancelar.clicks).toBe(0);
+
+    // 2) Receita já preenchida -> NÃO imprime
+    const c2 = criarInjectorSandbox({
+      'refracao.od.esf': '-1,00',
+      'refracao.oe.esf': '-1,25',
+      'receitaOculos.od.esf': '-2,00',
+      'receitaOculos.od.cil': '-0,50',
+      'receitaOculos.od.eixo': '90',
+      'receitaOculos.oe.esf': '-2,25',
+      'receitaOculos.oe.cil': '-0,50',
+      'receitaOculos.oe.eixo': '85',
+      'receitaOculos.adicao': '+1,50',
+      'receitaOculos.observacao': 'Obs existente',
+    }, { obsFrHtml: 'Obs existente', obsFrText: 'Obs existente' });
+    const btnImp2 = makeBtn({ id: 'imprimirOculos_btn', text: 'Imprimir' });
+    const origGet2 = c2.sb.document.getElementById;
+    c2.sb.document.getElementById = (id) => (id === 'divCadastro-oculos' ? { querySelectorAll: () => [btnImp2] } : origGet2(id));
+    const res2 = await c2.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null, imprimir: true });
+    expect(res2.copied).toBe(false);
+    expect(res2.reason).toBe('receita_ja_preenchida');
+    expect(btnImp2.clicks).toBe(0);
+
+    // 3) Refração Dinâmica vazia -> NÃO imprime
+    const c3 = criarInjectorSandbox({});
+    const btnImp3 = makeBtn({ id: 'imprimirOculos_btn', text: 'Imprimir' });
+    const origGet3 = c3.sb.document.getElementById;
+    c3.sb.document.getElementById = (id) => (id === 'divCadastro-oculos' ? { querySelectorAll: () => [btnImp3] } : origGet3(id));
+    const res3 = await c3.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null, imprimir: true });
+    expect(res3.copied).toBe(false);
+    expect(res3.reason).toBe('refracao_vazia');
+    expect(btnImp3.clicks).toBe(0);
+
+    // 4) Nenhum botão de imprimir em #divCadastro-oculos -> copied: true, impresso: false com diagnóstico
+    const c4 = criarInjectorSandbox({ 'refracao.od.esf': '+1,00' });
+    const btnOutro = makeBtn({ id: 'btnSalvar', text: 'Salvar' });
+    const origGet4 = c4.sb.document.getElementById;
+    c4.sb.document.getElementById = (id) => (id === 'divCadastro-oculos' ? { querySelectorAll: () => [btnOutro] } : origGet4(id));
+    const res4 = await c4.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null, imprimir: true });
+    expect(res4.copied).toBe(true);
+    expect(res4.impresso).toBe(false);
+    expect(res4.printReason).toBe('botao_imprimir_nao_encontrado');
+    expect(res4.printDiag.containerEncontrado).toBe(true);
+    expect(res4.printDiag.botoes.length).toBe(1);
+
+    // 5) Constante RECEITA_OCULOS_IMPRIMIR ligada em sidepanel-constants.js
+    expect(/const RECEITA_OCULOS_IMPRIMIR = true;/.test(readSrcNormalized('scripts', 'sidepanel-constants.js'))).toBe(true);
   });
 
 await testAsync('[REC-BLEF-IMPR-1] receita da blefarite pede impressão junto e o content só imprime depois de inserir', async () => {

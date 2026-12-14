@@ -540,17 +540,21 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > pendente), `receitaOculosInjetada` volta a false e só uma frase NOVA (depois de
 > `receitaOculosOffset`) tenta de novo. Testes `[REC-VOZ-13..17]` em utils/hooks-test.js.
 
-### Tratamento da blefarite (hook `tratamento_blefarite`, 2026-12-11)
+### Tratamento da blefarite (hook `tratamento_blefarite`, 2026-12-11, rev. 2026-12-14)
 > Sem frase decorada: `ClinicalTriggers.detectaTratamentoBlefariteNaFala` reconhece as
 > ORIENTAÇÕES — compressa + xampu/shampoo/higiene/lavar ou limpar os cílios (calázio/terçol
 > sem blefarite e compressa negada não contam; "com pressas" é corrigido para compressa).
-> Hook tipo flag: cada fala re-arma uma espera de 5 s (`BLEF_TRAT_ESPERA_MS`); após o
-> silêncio insere o TEXTO PADRÃO do SHOSP pelo nome exato (`RECEITA_BLEFARITE_MODELOS`):
+> Hook tipo flag: na 1ª detecção arma uma **janela fixa de 12 s** (`BLEF_TRAT_ESPERA_MS`);
+> falas seguintes sobre outros assuntos **não** reiniciam o cronômetro (apenas atualizam a
+> variante caso um colírio seja ditado dentro do prazo). Se a consulta encerrar antes dos 12 s,
+> `flushReceitaBlefaritePendente` insere a receita automaticamente no `onstop` (fora de
+> dilatação); `StateManager.resetSession()` e descartes cancelam o timer pendente. Insere o
+> TEXTO PADRÃO do SHOSP pelo nome exato (`RECEITA_BLEFARITE_MODELOS`):
 > `RX BFL CRM CMP OMG` (simples) ou `RX XPM MXT CRM CMP OMG` (colírio: colírio/pingar 3x
 > ou de 8/8 h, antibiótico E corticoide por palavra ou léxico, ou "associação"; uma classe só
 > ou colírio negado ficam no simples). Ação `injectReceitaTextoPadrao`; imprime logo depois de inserir (`RECEITA_BLEFARITE_IMPRIMIR`, 2026-12-11).
 > Um disparo por consulta, compartilhado com o olho irritado; falha libera nova orientação
-> (`receitaBlefariteOffset`). Testes `[BLEF-TRAT-1..7]` e `[DE-COMPRESSA-VOZ-1]`.
+> (`receitaBlefariteOffset`). Testes `[BLEF-TRAT-1..10]`, `[REC-BLEF-IMPR-1]`, `[REC-BLEF-ONSTOP-1]` e `[DE-COMPRESSA-VOZ-1]`.
 > Seleção do modelo (`_escolherTextoPadraoReceita`, src/content.js): botão VISÍVEL, menu ligado a ele
 > (aria-controls), espera até 4 s a lista carregar; sem achar, fecha o menu e o painel loga o
 > diagnóstico. O seletor antigo lia os menus de fonte/tamanho do editor (log 2026-12-11).

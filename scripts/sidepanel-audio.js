@@ -226,6 +226,7 @@ async function startRecording() {
     mediaRecorder.onstop = async () => {
       // Se é troca de modo, não processar
       if (isModeSwitching) {
+        if (typeof cancelarReceitaBlefaritePendente === 'function') cancelarReceitaBlefaritePendente();
         isModeSwitching = false;
         return;
       }
@@ -236,6 +237,7 @@ async function startRecording() {
       const MIN_SESSION_MS = 3000;
       const sessionElapsed = Date.now() - sessionStartTime;
       if (sessionElapsed < MIN_SESSION_MS && !recognizedText.trim() && !(recentTextBuffer && recentTextBuffer.trim())) {
+        if (typeof cancelarReceitaBlefaritePendente === 'function') cancelarReceitaBlefaritePendente();
         console.warn(`[Audio] Sessão muito curta (${Math.round(sessionElapsed / 1000)}s) sem texto — descartando.`);
         stopSpeechRecognition();
         statusText.textContent = 'Sessão descartada (muito curta)';
@@ -322,6 +324,14 @@ async function startRecording() {
         }
       }
 
+      // Se havia receita da blefarite armada esperando o fim da janela fixa,
+      // dispara agora no encerramento (ou cancela se houve pausa de dilatação).
+      if (StateManager.getHookFlag('dilatacaoDetectada')) {
+        if (typeof cancelarReceitaBlefaritePendente === 'function') cancelarReceitaBlefaritePendente();
+      } else if (typeof flushReceitaBlefaritePendente === 'function') {
+        flushReceitaBlefaritePendente(capturedText || recentTextBuffer);
+      }
+
       const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
       await processAudioInBackground(audioBlob, capturedText);
     };
@@ -383,6 +393,7 @@ function stopRecordingCompletely() {
   isRecording = false;
   if (silenceCheckInterval) { clearInterval(silenceCheckInterval); silenceCheckInterval = null; }
   if (silencePendingStop) { clearTimeout(silencePendingStop); silencePendingStop = null; }
+  if (typeof cancelarReceitaBlefaritePendente === 'function') cancelarReceitaBlefaritePendente();
   stopSpeechRecognition();
   if (mediaRecorder && mediaRecorder.state !== 'inactive') {
     mediaRecorder.stop();

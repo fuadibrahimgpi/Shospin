@@ -59,6 +59,7 @@ const StateManager = {
     stopPendingInfo = null;
     stopGateOffset = 0;
     stopGateBlockCount = 0;
+    if (typeof cancelarReceitaBlefaritePendente === 'function') cancelarReceitaBlefaritePendente();
 
     // Contador de erros no-speech
     noSpeechCount = 0;

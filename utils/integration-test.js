@@ -11441,6 +11441,28 @@ await testAsync('[REC-BLEF-IMPR-1] receita da blefarite pede impressão junto e 
     expect(trecho.includes('message.data && message.data.imprimir')).toBe(true);
   });
 
+await testAsync('[REC-BLEF-ONSTOP-1] receita da blefarite no encerramento usa prefixo Processando... e onstop faz flush/cancelamento', async () => {
+    const vm3 = require('vm');
+    const sb = {
+      statusText: { textContent: '', style: {} }, isRecording: false,
+      console: { log: () => {}, warn: () => {} },
+      RECEITA_BLEFARITE_MODELOS: { simples: 'RX BFL CRM CMP OMG', colirio: 'RX XPM MXT CRM CMP OMG' },
+      RECEITA_BLEFARITE_IMPRIMIR: true,
+      _getShospTab: async () => ({ id: 7 }),
+      sendToTab: async (_id, msg) => ({ success: true, modelo: msg.data.modelo, impresso: true }),
+      setTimeout: () => 0, JSON,
+    };
+    vm3.createContext(sb);
+    vm3.runInContext('async ' + _extractFn(injectionJsSource, 'injectReceitaBlefariteDirect'), sb);
+    const ok = await sb.injectReceitaBlefariteDirect('simples');
+    expect(ok).toBe(true);
+    expect(sb.statusText.textContent.startsWith('Processando...')).toBe(true);
+    expect(sb.statusText.textContent).not.toContain('Gravando...');
+
+    expect(audioJsSource).toContain('flushReceitaBlefaritePendente(capturedText || recentTextBuffer)');
+    expect((audioJsSource.match(/cancelarReceitaBlefaritePendente\(\)/g) || []).length >= 4).toBe(true);
+  });
+
   await testAsync('[TEXTO-PADRAO-1] escolhe o modelo no menu LIGADO ao botão visível, esperando a lista carregar (log 2026-12-11: lia o menu de fontes)', async () => {
     const vm2 = require('vm');
     // DOM mínimo: menus de fonte/tamanho do editor (sempre presentes), um botão

@@ -1618,31 +1618,32 @@ async function injectReceitaOlhoIrritadoDirect() {
  */
 async function injectReceitaBlefariteDirect(variante) {
   const modelo = RECEITA_BLEFARITE_MODELOS[variante] || RECEITA_BLEFARITE_MODELOS.simples;
+  const pref = isRecording ? 'Gravando...' : 'Processando...';
   const tab = await _getShospTab();
   if (!tab) {
     console.warn('[ReceitaBlefarite] Aba do SHOSP não encontrada.');
-    statusText.textContent = 'Gravando... (Shosp não encontrado)';
+    statusText.textContent = `${pref} (Shosp não encontrado)`;
     return false;
   }
   const response = await sendToTab(tab.id, { action: 'injectReceitaTextoPadrao', data: { modelo, imprimir: RECEITA_BLEFARITE_IMPRIMIR } });
   const voltar = (ms) => setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, ms);
   if (response === 'CONTEXT_INVALIDATED') {
     console.warn('[ReceitaBlefarite] Contexto da extensão invalidado — dê F5 na aba do SHOSP.');
-    statusText.textContent = 'Gravando... (dê F5 no SHOSP para a receita da blefarite)';
+    statusText.textContent = `${pref} (dê F5 no SHOSP para a receita da blefarite)`;
     voltar(4000);
     return false;
   }
   if (!response) {
     console.warn('[ReceitaBlefarite] SHOSP não respondeu.');
-    statusText.textContent = 'Gravando... (SHOSP não respondeu — receita da blefarite não inserida)';
+    statusText.textContent = `${pref} (SHOSP não respondeu — receita da blefarite não inserida)`;
     voltar(4000);
     return false;
   }
   if (response.success) {
     console.log(`[ReceitaBlefarite] Texto padrão inserido: "${modelo}" (variante ${variante})${response.impresso ? ' e enviado para impressão' : ''}`);
     statusText.textContent = variante === 'colirio'
-      ? `Gravando... (receita da blefarite com colírio inserida${response.impresso ? ' e impressa' : ''})`
-      : `Gravando... (receita da blefarite inserida${response.impresso ? ' e impressa' : ''})`;
+      ? `${pref} (receita da blefarite com colírio inserida${response.impresso ? ' e impressa' : ''})`
+      : `${pref} (receita da blefarite inserida${response.impresso ? ' e impressa' : ''})`;
     voltar(3000);
     return true;
   }
@@ -1651,8 +1652,8 @@ async function injectReceitaBlefariteDirect(variante) {
     (response.error ? ` (${response.error})` : ''));
   if (response.diag) console.warn('[ReceitaBlefarite] Diagnóstico do menu de texto padrão:', JSON.stringify(response.diag));
   statusText.textContent = response.reason === 'modelo_nao_encontrado'
-    ? `Gravando... (texto padrão "${modelo}" não achado no SHOSP)`
-    : 'Gravando... (receita da blefarite não inserida)';
+    ? `${pref} (texto padrão "${modelo}" não achado no SHOSP)`
+    : `${pref} (receita da blefarite não inserida)`;
   voltar(4000);
   return false;
 }

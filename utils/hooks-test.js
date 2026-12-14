@@ -79,6 +79,7 @@ var _BRIDGE = {
     stopPendingInfo        = null;
     stopGateOffset         = 0;
     stopGateBlockCount     = 0;
+    if (typeof cancelarReceitaBlefaritePendente === 'function') cancelarReceitaBlefaritePendente();
     Object.assign(SessionFlags, SESSION_FLAG_DEFAULTS);
     lastTriggerTime        = 0;
     isRecording            = true;
@@ -97,6 +98,9 @@ var _BRIDGE = {
   temAchadoPosteriorNoDiagnostico: temAchadoPosteriorNoDiagnostico,
   BIOMICROSCOPIA_NORMAL: BIOMICROSCOPIA_NORMAL,
   BIOMICROSCOPIA_BLEFARITE: BIOMICROSCOPIA_BLEFARITE,
+  BLEF_TRAT_ESPERA_MS: BLEF_TRAT_ESPERA_MS,
+  flushReceitaBlefaritePendente: flushReceitaBlefaritePendente,
+  cancelarReceitaBlefaritePendente: cancelarReceitaBlefaritePendente,
   normalizeText: normalizeText,
   runHooks: runHooks,
 };
@@ -2320,7 +2324,7 @@ test('[BLEF-TRAT-3] log 17:52: "com pressas" e "tropa do ensino com corticoide" 
   expect(ctx._blefTrat.join(',')).toBe('colirio');
 });
 
-test('[BLEF-TRAT-4] fala que continua re-arma a espera e o colírio ditado depois vale', () => {
+test('[BLEF-TRAT-4] fala que continua dentro da janela atualiza a variante e o colírio ditado depois vale', () => {
   const t1 = 'faz compressa morna e lava os cilios com shampoo';
   speakSemCaptura(t1);
   speakSemCaptura(t1 + ' e pinga esse colirio tres vezes ao dia');
@@ -2385,6 +2389,55 @@ test('[BLEF-TRAT-7] olho irritado não insere de novo depois do tratamento da bl
   flushTimeouts();
   speakSemCaptura('faz compressa morna e lava os cilios com shampoo seu olho esta irritado');
   expect(ctx._injectCounts.olhoIrritado).toBe(0);
+});
+
+test('[BLEF-TRAT-8] conversa paralela depois da orientação NÃO reinicia o cronômetro (prazo fixo de 12s)', () => {
+  expect(ctx._BRIDGE.BLEF_TRAT_ESPERA_MS).toBe(12000);
+  speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
+  expect(_timeoutCallbackQueue.length).toBe(1);
+  const timerId = _timeoutCallbackQueue[0].id;
+  // Falas seguintes sobre outros assuntos não devem cancelar nem recriar o timer
+  speakSemCaptura('faz compressa morna e lava os cilios com shampoo nao precisa tomar omega 3 porque ja come peixe');
+  speakSemCaptura('faz compressa morna e lava os cilios com shampoo nao precisa tomar omega 3 porque ja come peixe vou fazer a receita do oculos');
+  expect(_timeoutCallbackQueue.length).toBe(1);
+  expect(_timeoutCallbackQueue[0].id).toBe(timerId);
+  flushTimeouts();
+  expect(ctx._blefTrat.join(',')).toBe('simples');
+});
+
+test('[BLEF-TRAT-9] encerramento antes do prazo (log 2026-12-14): flush no onstop insere e cancela em dilatação', () => {
+  const t1 = 'faz compressa morna e lava os cilios com shampoo';
+  speakSemCaptura(t1);
+  ctx._BRIDGE.isRecording = false;
+  // Mesmo se o timer disparar após stopRecording, o estado pendente é preservado para o flush
+  flushTimeouts();
+  expect(ctx._blefTrat.length).toBe(0);
+
+  const ok = ctx._BRIDGE.flushReceitaBlefaritePendente(t1 + ' e pinga esse colirio tres vezes ao dia');
+  expect(ok).toBe(true);
+  expect(ctx._blefTrat.join(',')).toBe('colirio');
+  expect(ctx._BRIDGE.HOOK_STATE.receitaBlefariteInjetada).toBe(true);
+
+  // Segunda chamada não duplica
+  expect(ctx._BRIDGE.flushReceitaBlefaritePendente(t1)).toBe(false);
+  expect(ctx._blefTrat.length).toBe(1);
+
+  // Em dilatação, não injeta receita
+  resetState();
+  speakSemCaptura(t1);
+  ctx._BRIDGE.isRecording = false;
+  ctx._BRIDGE.HOOK_STATE.dilatacaoDetectada = true;
+  expect(ctx._BRIDGE.flushReceitaBlefaritePendente(t1 + ' esperar la fora')).toBe(false);
+  expect(ctx._blefTrat.length).toBe(0);
+});
+
+test('[BLEF-TRAT-10] resetSession cancela timer pendente da consulta anterior', () => {
+  speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
+  expect(_timeoutCallbackQueue.length).toBe(1);
+  ctx._BRIDGE.StateManager.resetSession();
+  expect(_timeoutCallbackQueue.length).toBe(0);
+  flushTimeouts();
+  expect(ctx._blefTrat.length).toBe(0);
 });
 
 // 2026-09-29 — nervo óptico/H400 fabricado a partir de exemplo do prompt

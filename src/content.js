@@ -1049,6 +1049,15 @@ class ShospInjector {
     return !isNaN(n) && n === 0;
   }
 
+  _hasAdicaoValue(raw) {
+    const s = String(raw == null ? '' : raw).trim();
+    if (!s) return false;
+    const match = s.replace(/−/g, '-').match(/[+-]?\s*\d+(?:[.,]\d+)?/);
+    if (!match) return false;
+    const n = parseFloat(match[0].replace(/\s+/g, '').replace(/,/g, '.'));
+    return !isNaN(n) && n !== 0;
+  }
+
   async _readRefracaoDinamicaFromDom() {
     const readEyes = () => {
       const out = { od: { esf: '', cil: '', eixo: '' }, oe: { esf: '', cil: '', eixo: '' } };
@@ -1088,7 +1097,8 @@ class ShospInjector {
     const adicaoId = this.detector.getFieldId('refracao.adicao');
     const adicaoEl = adicaoId ? document.getElementById(adicaoId) : null;
     if (adicaoEl) found++;
-    const adicao = adicaoEl ? String(adicaoEl.value == null ? '' : adicaoEl.value).trim() : '';
+    const adicaoRaw = adicaoEl ? String(adicaoEl.value == null ? '' : adicaoEl.value).trim() : '';
+    const adicao = this._hasAdicaoValue(adicaoRaw) ? adicaoRaw : '';
 
     const isCheckboxChecked = (val) => {
       const scope = document.querySelector?.('#divCategoriaProntuarioAtendimento-78074') || document;
@@ -1160,23 +1170,6 @@ class ShospInjector {
       return { copied: false, reason: 'refracao_vazia' };
     }
 
-    let tipoLente = null;
-    if (ref.multifocalChecked && !ref.bifocalChecked) {
-      tipoLente = 'multifocal';
-    } else if (ref.bifocalChecked && !ref.multifocalChecked) {
-      tipoLente = 'bifocal';
-    } else {
-      tipoLente = (options && options.tipoLente) || null;
-    }
-
-    const recuo = '     ';
-    let observacao = `\n${recuo}Medir distância interpupilar`;
-    if (tipoLente === 'multifocal') {
-      observacao = `\n${recuo}Lentes multifocais\n\n${recuo}Medir distância interpupilar`;
-    } else if (tipoLente === 'bifocal') {
-      observacao = `\n${recuo}Lentes bifocais\n\n${recuo}Medir distância interpupilar`;
-    }
-
     const tabId = this.detector.getTabId('receitaOculos');
     if (tabId && !(await this.clickTab(tabId))) {
       contentLogger.warn('[ReceitaOculos] Aba Receita de óculos não encontrada — cópia abortada');
@@ -1190,7 +1183,6 @@ class ShospInjector {
 
     let writtenCount = 0;
     let skippedCount = 0;
-    let wroteAdicao = false;
 
     for (const eye of ['od', 'oe']) {
       for (const prop of ['esf', 'cil', 'eixo']) {
@@ -1210,21 +1202,42 @@ class ShospInjector {
       }
     }
 
-    if (ref.adicao) {
-      const adicaoId = this.detector.getFieldId('receitaOculos.adicao');
-      if (adicaoId) {
-        const adicaoInput = await waitForElement(() => document.getElementById(adicaoId), 200);
-        if (adicaoInput) {
-          if (this._isInputOccupied(adicaoInput)) {
-            skippedCount++;
-          } else {
-            setInputValue(adicaoInput, ref.adicao);
-            highlightElement(adicaoInput);
-            writtenCount++;
-            wroteAdicao = true;
-          }
-        }
+    const adicaoId = this.detector.getFieldId('receitaOculos.adicao');
+    const adicaoInput = adicaoId
+      ? await waitForElement(() => document.getElementById(adicaoId), 200)
+      : null;
+    if (ref.adicao && adicaoInput) {
+      if (this._isInputOccupied(adicaoInput)) {
+        skippedCount++;
+      } else {
+        setInputValue(adicaoInput, ref.adicao);
+        highlightElement(adicaoInput);
+        writtenCount++;
       }
+    }
+
+    const adicaoNoDestino = adicaoInput ? String(adicaoInput.value == null ? '' : adicaoInput.value).trim() : '';
+    const temAdicao = this._hasAdicaoValue(adicaoNoDestino) || (!adicaoInput && this._hasAdicaoValue(ref.adicao));
+
+    let tipoLente = null;
+    if (temAdicao) {
+      if (ref.bifocalChecked && !ref.multifocalChecked) {
+        tipoLente = 'bifocal';
+      } else if (ref.multifocalChecked && !ref.bifocalChecked) {
+        tipoLente = 'multifocal';
+      } else if (options && options.tipoLente === 'bifocal') {
+        tipoLente = 'bifocal';
+      } else {
+        tipoLente = 'multifocal';
+      }
+    }
+
+    const recuo = '     ';
+    let observacao = `\n${recuo}Medir distância interpupilar`;
+    if (tipoLente === 'multifocal') {
+      observacao = `\n${recuo}Lentes multifocais\n\n${recuo}Medir distância interpupilar`;
+    } else if (tipoLente === 'bifocal') {
+      observacao = `\n${recuo}Lentes bifocais\n\n${recuo}Medir distância interpupilar`;
     }
 
     if (observacao) {
@@ -1267,7 +1280,7 @@ class ShospInjector {
       `[ReceitaOculos] Receita preenchida (${writtenCount} campo(s) copiado(s)` +
       `${skippedCount > 0 ? `, ${skippedCount} já ocupado(s) preservado(s)` : ''})`
     );
-    return { copied: true, reason, writtenCount, skippedCount, hasAdicao: wroteAdicao, tipoLente };
+    return { copied: true, reason, writtenCount, skippedCount, hasAdicao: temAdicao, tipoLente };
   }
 
   async injectExamesNormais(data) {

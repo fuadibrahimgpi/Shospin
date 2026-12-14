@@ -11317,6 +11317,101 @@ async function _receitaFinalizacaoTests() {
     expect(r7.warns.some(w => w.includes('[ReceitaOculos]') && w.includes('não encontrada'))).toBe(true);
   });
 
+  await testAsync('[REC-FINAL-12] observação da Receita de óculos exige Adição (>0) para incluir Lentes multifocais/bifocais', async () => {
+    const obsMultifocal = '<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Lentes multifocais<br><br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Medir distância interpupilar';
+    const obsBifocal = '<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Lentes bifocais<br><br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Medir distância interpupilar';
+    const obsSimples = '<br>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;Medir distância interpupilar';
+
+    // 1. Adição +2,00 na Refração Dinâmica, sem checkboxes e com tipoLente: null -> Lentes multifocais
+    const c1 = criarInjectorSandbox({
+      'refracao.od.esf': '+1,00',
+      'refracao.oe.esf': '+1,25',
+      'refracao.adicao': '+2,00',
+    });
+    const r1 = await c1.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null });
+    expect(r1.copied).toBe(true);
+    expect(r1.hasAdicao).toBe(true);
+    expect(r1.tipoLente).toBe('multifocal');
+    expect(c1.obsFrElement.innerHTML).toBe(obsMultifocal);
+    expect(c1.obsTextarea.value).toBe(obsMultifocal);
+
+    // 2. Sem adição (''), mesmo com tipoLente: 'multifocal' e multifocalChecked: true -> só Medir distância interpupilar
+    const c2 = criarInjectorSandbox({
+      'refracao.od.esf': '-1,00',
+      'refracao.oe.esf': '-1,25',
+      'refracao.adicao': '',
+    }, { multifocalChecked: true });
+    const r2 = await c2.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: 'multifocal' });
+    expect(r2.copied).toBe(true);
+    expect(r2.hasAdicao).toBe(false);
+    expect(r2.tipoLente).toBe(null);
+    expect(c2.obsFrElement.innerHTML).toBe(obsSimples);
+    expect(c2.obsTextarea.value).toBe(obsSimples);
+
+    // 3. Sem adição (''), mesmo com tipoLente: 'bifocal' e bifocalChecked: true -> só Medir distância interpupilar
+    const c3 = criarInjectorSandbox({
+      'refracao.od.esf': '+0,75',
+      'refracao.oe.esf': '+0,75',
+      'refracao.adicao': '',
+    }, { bifocalChecked: true });
+    const r3 = await c3.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: 'bifocal' });
+    expect(r3.copied).toBe(true);
+    expect(r3.hasAdicao).toBe(false);
+    expect(r3.tipoLente).toBe(null);
+    expect(c3.obsFrElement.innerHTML).toBe(obsSimples);
+    expect(c3.obsTextarea.value).toBe(obsSimples);
+
+    // 4. Adição zerada ('0,00') com tipoLente: 'multifocal' -> receitaOculos.adicao vazia e só Medir distância interpupilar
+    const c4 = criarInjectorSandbox({
+      'refracao.od.esf': '+1,00',
+      'refracao.oe.esf': '+1,00',
+      'refracao.adicao': '0,00',
+    });
+    const r4 = await c4.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: 'multifocal' });
+    expect(r4.copied).toBe(true);
+    expect(r4.hasAdicao).toBe(false);
+    expect(r4.tipoLente).toBe(null);
+    expect(c4.inputs['receitaOculos.adicao'].value).toBe('');
+    expect(c4.obsFrElement.innerHTML).toBe(obsSimples);
+
+    // 5. Adição preenchida diretamente no destino ('+1,75'), refracao.adicao vazia, tipoLente: null -> Lentes multifocais
+    const c5 = criarInjectorSandbox({
+      'refracao.od.esf': '+0,50',
+      'refracao.oe.esf': '+0,50',
+      'refracao.adicao': '',
+      'receitaOculos.adicao': '+1,75',
+    });
+    const r5 = await c5.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null });
+    expect(r5.copied).toBe(true);
+    expect(r5.hasAdicao).toBe(true);
+    expect(r5.tipoLente).toBe('multifocal');
+    expect(c5.obsFrElement.innerHTML).toBe(obsMultifocal);
+    expect(c5.obsTextarea.value).toBe(obsMultifocal);
+
+    // 6. Adição '+2,25' com bifocalChecked: true ou tipoLente: 'bifocal' -> Lentes bifocais
+    const c6a = criarInjectorSandbox({
+      'refracao.od.esf': '+0,50',
+      'refracao.oe.esf': '+0,50',
+      'refracao.adicao': '+2,25',
+    }, { bifocalChecked: true });
+    const r6a = await c6a.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: null });
+    expect(r6a.copied).toBe(true);
+    expect(r6a.hasAdicao).toBe(true);
+    expect(r6a.tipoLente).toBe('bifocal');
+    expect(c6a.obsFrElement.innerHTML).toBe(obsBifocal);
+
+    const c6b = criarInjectorSandbox({
+      'refracao.od.esf': '+0,50',
+      'refracao.oe.esf': '+0,50',
+      'refracao.adicao': '+2,25',
+    });
+    const r6b = await c6b.inj.copyRefracaoDinamicaParaReceitaOculos({ tipoLente: 'bifocal' });
+    expect(r6b.copied).toBe(true);
+    expect(r6b.hasAdicao).toBe(true);
+    expect(r6b.tipoLente).toBe('bifocal');
+    expect(c6b.obsFrElement.innerHTML).toBe(obsBifocal);
+  });
+
 await testAsync('[REC-BLEF-IMPR-1] receita da blefarite pede impressão junto e o content só imprime depois de inserir', async () => {
     const vm3 = require('vm');
     const enviados = [];

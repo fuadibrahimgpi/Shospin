@@ -1693,7 +1693,8 @@ async function injectReceitaOculosDirect(textoFala) {
   }
 
   if (response.success) {
-    console.log(`[ReceitaOculos] ${response.reason === 'copied_partial' ? 'Receita completada parcialmente' : 'Receita copiada da Refração Dinâmica'} (tipoLente=${tipoLente || 'nenhum'})`);
+    const tipoLenteEfetivo = 'tipoLente' in response ? response.tipoLente : tipoLente;
+    console.log(`[ReceitaOculos] ${response.reason === 'copied_partial' ? 'Receita completada parcialmente' : 'Receita copiada da Refração Dinâmica'} (tipoLente=${tipoLenteEfetivo || 'nenhum'})`);
     statusText.textContent = response.reason === 'copied_partial'
       ? 'Gravando... (receita de óculos completada)'
       : 'Gravando... (receita de óculos copiada)';

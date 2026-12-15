@@ -75,6 +75,23 @@ function _comRetentativaReceitaOculos(resultado) {
   return liberar(resultado);
 }
 
+/**
+ * Atestado de comparecimento: se a inserção falhar, libera o gatilho para uma
+ * nova pergunta (mesma regra da receita de óculos).
+ * @param {boolean|Promise<boolean>|undefined} resultado
+ */
+function _comRetentativaAtestadoComparecimento(resultado) {
+  const liberar = (ok) => {
+    if (ok === false) {
+      SessionFlags.atestadoComparecimentoInjetado = false;
+      console.log('[Hook] Atestado de comparecimento não inserido — pergunte de novo para tentar outra vez.');
+    }
+    return ok;
+  };
+  if (resultado && typeof resultado.then === 'function') return resultado.then(liberar, () => liberar(false));
+  return liberar(resultado);
+}
+
 // Janela fixa de espera para o médico ditar eventual colírio após a orientação (ms).
 const BLEF_TRAT_ESPERA_MS = 12000;
 let _receitaBlefariteTimer = null;
@@ -403,6 +420,32 @@ const VOICE_HOOKS = [
     },
   },
 
+  {
+    // Declaração de comparecimento (pedido do médico, 2026-12-15): o médico
+    // pergunta "precisa de declaração de comparecimento?" e o paciente responde
+    // que precisa → insere o atestado padrão de comparecimento da MANHÃ ou da
+    // TARDE (relógio da máquina, corte ATESTADO_COMPARECIMENTO_CORTE_HORA) na
+    // aba Atestados e imprime. Resposta "não" ou nenhuma resposta: nada. Um só
+    // disparo por consulta; se falhar, uma pergunta NOVA tenta de novo.
+    id: 'declaracao_comparecimento',
+    type: 'inject',
+    priority: 23,
+    commands: [],
+    matcher: (src) => ClinicalTriggers.detectaPedidoDeclaracaoComparecimento(src),
+    minOffset: (s) => s.atestadoComparecimentoOffset,
+    // "se precisar de declaração de comparecimento, me avisa" não é pergunta.
+    bloqueiaCondicional: true,
+    guard: (s) => s.atestadoComparecimentoInjetado,
+    inject: () => _comRetentativaAtestadoComparecimento(injectAtestadoComparecimentoDirect()),
+    onMatch: (text, s) => {
+      s.atestadoComparecimentoInjetado = true;
+      s.atestadoComparecimentoOffset = typeof text === 'string' ? text.length : 0;
+      s.lastTriggerTime = Date.now();
+      console.log('[Hook] Declaração de comparecimento pedida — inserindo atestado padrão');
+      return { statusMessage: 'Declaração de comparecimento! Inserindo atestado...', statusColor: '#16a34a' };
+    },
+  },
+
   // ── STOP COM COOLDOWN ────────────────────────────────────────────────────
 
   {
@@ -492,6 +535,11 @@ const VOICE_HOOKS = [
     // valem como despedida quando são a ÚLTIMA coisa dita — se a fala
     // continuar, o stop é cancelado (mesma mecânica dos STOP curtos).
     endAnchored: true,
+    // "precisa de declaracao de comparecimento?" é PERGUNTA: espera a resposta
+    // do paciente (gatilho do atestado de comparecimento, 2026-12-15). Só a
+    // frase sem verbo de pergunta ("aqui sua declaracao de comparecimento")
+    // continua valendo como despedida.
+    ignorarFim: (src, idx) => ClinicalTriggers.ehPerguntaDeclaracaoComparecimento(src, idx),
     stopDelay: 2000,
     requireCaptura: true,
     guard: (s) => s.consultaEncerradaDetectada,

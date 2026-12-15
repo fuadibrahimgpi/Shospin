@@ -52,6 +52,9 @@ var _blefTrat = [];
 var _blefTratRetorno = undefined;
 function injectReceitaBlefariteDirect(v) { _blefTrat.push(v); return _blefTratRetorno; }
 function injectReceitaOculosDirect(text)  { _injectCounts.receitaOculos++; _lastReceitaOculosText = text; return _receitaOculosRetorno; }
+var _atestadoComp = 0;
+var _atestadoCompRetorno = undefined;
+function injectAtestadoComparecimentoDirect() { _atestadoComp++; return _atestadoCompRetorno; }
 function stopRecording() { _injectCounts.stop++; isRecording = false; }
 
 `;
@@ -103,6 +106,8 @@ var _BRIDGE = {
   cancelarReceitaBlefaritePendente: cancelarReceitaBlefaritePendente,
   normalizeText: normalizeText,
   runHooks: runHooks,
+  periodoAtestadoComparecimento: periodoAtestadoComparecimento,
+  ATESTADO_COMPARECIMENTO_MODELOS: ATESTADO_COMPARECIMENTO_MODELOS,
 };
 // Acessores das flags de sessão — gerados do registro canônico.
 for (const _flagName of Object.keys(SESSION_FLAG_DEFAULTS)) {
@@ -163,6 +168,8 @@ function resetState() {
   ctx._receitaOculosRetorno = undefined;
   ctx._blefTrat = [];
   ctx._blefTratRetorno = undefined;
+  ctx._atestadoComp = 0;
+  ctx._atestadoCompRetorno = undefined;
   _timeoutCallbackQueue = [];
   // Sincronizar setTimeout no ctx (pode ter sido sobrescrito)
   ctx.setTimeout   = (fn, _d) => { const id = Symbol('t'); _timeoutCallbackQueue.push({ id, fn }); return id; };
@@ -2500,6 +2507,83 @@ test('[BLEF-LOG-1] log do disparo traz o trecho que valeu (o log [Speech] corta 
   const trecho = fn(t);
   expect(trecho.includes('compressa de agua morna')).toBe(true);
   expect(fn('estou com pressa hoje')).toBe('');
+});
+
+// 2026-12-15 — declaração de comparecimento: pergunta do médico + resposta do paciente
+test('[DECL-1] "precisa de declaração de comparecimento?" + "preciso" → insere o atestado (uma vez)', () => {
+  speakSemCaptura('precisa de declaração de comparecimento? preciso sim');
+  expect(ctx._atestadoComp).toBe(1);
+  speakSemCaptura('precisa de declaração de comparecimento? preciso sim obrigado doutor');
+  expect(ctx._atestadoComp).toBe(1);
+});
+
+test('[DECL-2] respostas afirmativas variadas disparam', () => {
+  for (const f of [
+    'precisa de declaracao de comparecimento sim',
+    'voce precisa de declaracao de comparecimento quero por favor',
+    'vai precisar de atestado de comparecimento vou precisar sim',
+    'precisa de declaracao de comparecimento ou nao preciso',
+    'precisa da declaração de comparecimento? pode fazer',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._atestadoComp !== 1) throw new Error(`não disparou: "${f}"`);
+  }
+});
+
+test('[DECL-3] resposta negativa, sem resposta ou frase que não é pergunta → nada', () => {
+  for (const f of [
+    'precisa de declaração de comparecimento?',
+    'precisa de declaracao de comparecimento nao',
+    'precisa de declaracao de comparecimento nao preciso nao',
+    'precisa de declaracao de comparecimento preciso nao',
+    'precisa de declaracao de comparecimento nao obrigado',
+    'precisa de declaracao de comparecimento ou nao nao precisa',
+    'se precisar de declaracao de comparecimento me avisa sim',
+    'voce nao precisa de declaracao de comparecimento ne sim',
+    'aqui esta sua declaracao de comparecimento sim',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
+  }
+});
+
+test('[DECL-4] "sim" de outra parte da consulta, longe da pergunta, não conta', () => {
+  speakSemCaptura('precisa de declaracao de comparecimento o colirio voce pinga tres vezes por dia durante uma semana e depois para sim');
+  expect(ctx._atestadoComp).toBe(0);
+});
+
+test('[DECL-5] a pergunta no fim da fala NÃO encerra a gravação (espera a resposta); a entrega da declaração ainda encerra', () => {
+  speak('precisa de declaracao de comparecimento');
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+  resetState();
+  speak('aqui esta a sua declaracao de comparecimento');
+  if (!ctx._BRIDGE.stopCommandTimeout) throw new Error('a entrega da declaração deixou de encerrar');
+});
+
+test('[DECL-6] falha na inserção libera nova tentativa só com uma pergunta NOVA', () => {
+  ctx._atestadoCompRetorno = false;
+  const t1 = 'precisa de declaracao de comparecimento preciso';
+  speakSemCaptura(t1);
+  expect(ctx._atestadoComp).toBe(1);
+  expect(ctx._BRIDGE.atestadoComparecimentoInjetado).toBe(false);
+  speakSemCaptura(t1 + ' entao ta');
+  expect(ctx._atestadoComp).toBe(1);
+  ctx._atestadoCompRetorno = undefined;
+  speakSemCaptura(t1 + ' entao ta precisa de declaracao de comparecimento sim');
+  expect(ctx._atestadoComp).toBe(2);
+});
+
+test('[DECL-7] manhã antes das 12h, tarde a partir das 12h (relógio da máquina)', () => {
+  const p = ctx._BRIDGE.periodoAtestadoComparecimento;
+  const M = ctx._BRIDGE.ATESTADO_COMPARECIMENTO_MODELOS;
+  expect(p(new Date(2026, 11, 15, 7, 30))).toBe('manha');
+  expect(p(new Date(2026, 11, 15, 11, 59))).toBe('manha');
+  expect(p(new Date(2026, 11, 15, 12, 0))).toBe('tarde');
+  expect(p(new Date(2026, 11, 15, 18, 45))).toBe('tarde');
+  expect(M.manha).toBe('ATESTADO DE COMPARECIMENTO MANHA');
+  expect(M.tarde).toBe('ATESTADO DE COMPARECIMENTO TARDE');
 });
 
 // 2026-09-29 — nervo óptico/H400 fabricado a partir de exemplo do prompt

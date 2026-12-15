@@ -10953,6 +10953,116 @@ async function _fase1AuditoriaTests() {
   });
 }
 
+
+// 2026-12-15 — declaração de comparecimento: atestado padrão na aba Atestados.
+// DOM simulado com o comportamento mapeado no código do SHOSP: o botão
+// "Adicionar atestado padrão" abre a lista; o item clicado preenche o bloco
+// de onde o botão veio; o "Imprimir" é o do mesmo bloco.
+async function _atestadoComparecimentoTests() {
+  const LISTA = ['ATESTADO DE COMPARECIMENTO', 'ATESTADO MEDICO', 'ATESTADO DE COMPARECIMENTO TARDE', 'ATESTADO DE COMPARECIMENTO MANHA'];
+  function montar(opts) {
+    const o = opts || {};
+    const log = { cliques: [], impressoDe: null };
+    let blocoAtivo = null;
+    let itens = [];
+    const campo = (v) => ({ value: v || '' });
+    function bloco(n, preench) {
+      const b = { id: 'divCadastro-atestado-' + n,
+        titulo: campo(preench && preench.titulo), texto: campo(preench && preench.texto), nome: campo(preench && preench.nome) };
+      b.btnPadrao = { click: () => { log.cliques.push('padrao-' + n); blocoAtivo = b;
+        itens = (o.lista || LISTA).map(nome => ({ textContent: nome, click: () => {
+          log.cliques.push('item:' + nome);
+          blocoAtivo.nome.value = nome; blocoAtivo.titulo.value = 'DECLARAÇÃO'; blocoAtivo.texto.value = 'Declaro que ' + nome;
+        } })); } };
+      b.btnImprimir = { click: () => { log.cliques.push('imprimir-' + n); log.impressoDe = n; } };
+      b.querySelector = (sel) => {
+        if (sel.includes('tituloAtestado')) return b.titulo;
+        if (sel.includes('nomeAtestado')) return b.nome;
+        if (sel.includes('atestado')) {
+          if (sel.includes('abreAtestadoPadrao') || sel.includes('botaoAdicionar')) return b.btnPadrao;
+          if (sel.includes('imprimir')) return b.btnImprimir;
+          return b.texto;
+        }
+        if (sel.includes('botaoAdicionarItemPadraoProntuario')) return b.btnPadrao;
+        if (sel.includes('botaoImprimirItemProntuario')) return b.btnImprimir;
+        return null;
+      };
+      return b;
+    }
+    const blocos = (o.blocos || [null]).map((p, i) => bloco(i, p));
+    const tab = { id: 'tdCadastro-999', getAttribute: (a) => (a === 'title' ? 'Atestados' : null), textContent: 'Atestados', click: () => log.cliques.push('aba') };
+    const conteudo = { querySelectorAll: (sel) => (sel.includes('divCadastro-atestado-') ? blocos.slice() : []) };
+    const document = {
+      getElementById: (id) => (id === 'divAtestados-content' ? conteudo : null),
+      querySelectorAll: (sel) => {
+        if (sel.startsWith('[id^="tdCadastro-"]')) return [tab];
+        if (sel.includes('divResultadoBuscaPadraoAtestado')) return itens;
+        return [];
+      },
+      querySelector: () => null,
+    };
+    const src = ['_abaAtestados', '_nomePadraoNorm', '_blocoAtestadoVazio', '_inserirAtestadoPadrao']
+      .map(n => _extractFn(contentJsSource, n)).join('\n');
+    const inserir = new Function('document',
+      'function _previasAbertas() { return new Set(); }\n' +
+      'async function _imprimirPdfDaPrevia() { return { impresso: true, reason: null }; }\n' +
+      src.replace('function _inserirAtestadoPadrao', 'async function _inserirAtestadoPadrao') +
+      '\nreturn _inserirAtestadoPadrao;')(document);
+    return { inserir, log, blocos };
+  }
+
+  await testAsync('[ATEST-COMP-1] escolhe o atestado da MANHÃ pelo nome exato (não o genérico) e imprime pelo mesmo bloco', async () => {
+    const { inserir, log, blocos } = montar();
+    const r = await inserir('ATESTADO DE COMPARECIMENTO MANHA', { imprimir: true });
+    expect(r.success).toBe(true);
+    expect(r.impresso).toBe(true);
+    expect(blocos[0].nome.value).toBe('ATESTADO DE COMPARECIMENTO MANHA');
+    expect(log.cliques.join(',')).toBe('aba,padrao-0,item:ATESTADO DE COMPARECIMENTO MANHA,imprimir-0');
+  });
+
+  await testAsync('[ATEST-COMP-2] tarde: nome com acento/caixa diferente ainda casa só o exato', async () => {
+    const { inserir, blocos } = montar({ lista: ['ATESTADO DE COMPARECIMENTO', 'Atestado de comparecimento  tarde'] });
+    const r = await inserir('ATESTADO DE COMPARECIMENTO TARDE', { imprimir: false });
+    expect(r.success).toBe(true);
+    expect(r.impresso).toBe(false);
+    expect(blocos[0].nome.value).toBe('Atestado de comparecimento  tarde');
+  });
+
+  await testAsync('[ATEST-COMP-3] atestado ausente da lista → não insere nem imprime, devolve os nomes vistos', async () => {
+    const { inserir, log } = montar({ lista: ['ATESTADO DE COMPARECIMENTO', 'ATESTADO MEDICO'] });
+    const r = await inserir('ATESTADO DE COMPARECIMENTO MANHA', { imprimir: true, esperaMs: 300 });
+    expect(r.success).toBe(false);
+    expect(r.reason).toBe('modelo_nao_encontrado');
+    expect(r.disponiveis.length).toBe(2);
+    expect(log.cliques.some(c => c.startsWith('imprimir') || c.startsWith('item:'))).toBe(false);
+  });
+
+  await testAsync('[ATEST-COMP-4] bloco já preenchido com outro atestado → não sobrescreve', async () => {
+    const { inserir, log, blocos } = montar({ blocos: [{ titulo: 'ATESTADO', texto: 'repouso de 2 dias', nome: 'ATESTADO MEDICO' }] });
+    const r = await inserir('ATESTADO DE COMPARECIMENTO MANHA', { imprimir: true, esperaMs: 300 });
+    expect(r.success).toBe(false);
+    expect(r.reason).toBe('atestado_ja_preenchido');
+    expect(blocos[0].texto.value).toBe('repouso de 2 dias');
+    expect(log.cliques.join(',')).toBe('aba');
+  });
+
+  await testAsync('[ATEST-COMP-5] o mesmo atestado já está na ficha → não repete', async () => {
+    const { inserir, log } = montar({ blocos: [{ titulo: 'D', texto: 'x', nome: 'ATESTADO DE COMPARECIMENTO MANHA' }, null] });
+    const r = await inserir('ATESTADO DE COMPARECIMENTO MANHA', { imprimir: true });
+    expect(r.reason).toBe('atestado_ja_inserido');
+    expect(log.cliques.join(',')).toBe('aba');
+  });
+
+  await testAsync('[ATEST-COMP-6] usa o primeiro bloco VAZIO quando o primeiro já tem outro atestado', async () => {
+    const { inserir, log, blocos } = montar({ blocos: [{ titulo: 'A', texto: 'y', nome: 'ATESTADO MEDICO' }, null] });
+    const r = await inserir('ATESTADO DE COMPARECIMENTO TARDE', { imprimir: true });
+    expect(r.success).toBe(true);
+    expect(blocos[0].nome.value).toBe('ATESTADO MEDICO');
+    expect(blocos[1].nome.value).toBe('ATESTADO DE COMPARECIMENTO TARDE');
+    expect(log.impressoDe).toBe(1);
+  });
+}
+
 async function _receitaFinalizacaoTests() {
   const vmMod = require('vm');
   const constantsSrc = readSrcNormalized('scripts', 'sidepanel-constants.js');
@@ -12173,6 +12283,7 @@ await testAsync('[REC-BLEF-ONSTOP-1] receita da blefarite no encerramento usa pr
   await _recuperacaoAudioTests();
   await _fase1AuditoriaTests();
   await _receitaFinalizacaoTests();
+  await _atestadoComparecimentoTests();
 
   console.log('\n');
   console.log('═══════════════════════════════════════════════════');

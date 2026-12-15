@@ -104,6 +104,13 @@ function _hookMatches(hook, normalizedFinal, normalizedCurrent, recentTextBuffer
       if (idx + cmd.length < normalizedCurrent.length - slack) continue; // não está no fim
       if (!_inicioDePalavra(normalizedCurrent, idx)) continue;
       if (_negadoAntes(normalizedCurrent, idx)) continue;
+      // ignorarFim: o hook diz quando a frase no fim NÃO é despedida (ex.: a
+      // pergunta "precisa de declaracao de comparecimento?" espera resposta).
+      if (typeof hook.ignorarFim === 'function') {
+        let ignora = false;
+        try { ignora = !!hook.ignorarFim(normalizedCurrent, idx, cmd); } catch (_e) { ignora = false; }
+        if (ignora) continue;
+      }
       return cmd;
     }
     return null;

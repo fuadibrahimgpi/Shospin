@@ -2233,6 +2233,149 @@ async function _imprimirPdfDaPrevia(antes, prazoMs) {
   return { impresso: false, reason: 'previa_pdf_nao_carregou' };
 }
 
+/**
+ * Aba "Atestados" do prontuário e o painel dela.
+ *
+ * Mapeado no código do SHOSP em 2026-12-15 (_global-babel.js): os atestados
+ * ficam em `#divAtestados-content`, um bloco `divCadastro-atestado-<N>` por
+ * atestado (o primeiro é o `-0`), cada um com seu botão "Adicionar atestado
+ * padrão" e seu "Imprimir". O id da ABA não aparece no código global: a aba é
+ * achada pelo id `tdCadastro-atestado` ou pelo rótulo "Atestado(s)".
+ *
+ * @returns {{tab: Element|null, conteudo: Element|null}}
+ */
+function _abaAtestados() {
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  let tab = document.getElementById('tdCadastro-atestado') || document.getElementById('tdCadastro-atestados');
+  if (!tab) {
+    const abas = Array.from(document.querySelectorAll('[id^="tdCadastro-"]'));
+    tab = abas.find(a => /^atestados?$/.test(norm(a.getAttribute && a.getAttribute('title'))) || /^atestados?$/.test(norm(a.textContent))) || null;
+  }
+  const conteudo = document.getElementById('divAtestados-content');
+  return { tab, conteudo };
+}
+
+// Inserções que trocam de aba e imprimem (receita da blefarite, atestado de
+// comparecimento) podem cair juntas no fim da consulta: uma de cada vez.
+let _filaImpressaoShosp = Promise.resolve();
+function _naFilaDeImpressao(tarefa) {
+  const vez = _filaImpressaoShosp.then(tarefa, tarefa);
+  _filaImpressaoShosp = vez.catch(() => {});
+  return vez;
+}
+
+/** Nome de atestado/texto padrão para comparação EXATA (sem acento, espaço extra ou caixa). */
+function _nomePadraoNorm(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+}
+
+/** Bloco de atestado vazio (sem título e sem texto)? */
+function _blocoAtestadoVazio(bloco) {
+  const val = (sel) => {
+    const el = bloco && typeof bloco.querySelector === 'function' ? bloco.querySelector(sel) : null;
+    return el ? String(el.value || '').trim() : '';
+  };
+  return !val('.tituloAtestado') && !val('textarea.atestado, .atestado') && !val('.nomeAtestado');
+}
+
+/**
+ * Insere um atestado padrão do SHOSP pelo NOME EXATO e, se pedido, imprime.
+ * Tudo dentro do MESMO bloco `divCadastro-atestado-N`: o SHOSP acha o bloco
+ * pelo pai do botão clicado (ids dos botões se repetem entre blocos).
+ * Nunca sobrescreve um bloco já preenchido.
+ *
+ * @param {string} modelo nome exato do atestado padrão
+ * @param {{imprimir?:boolean, esperaMs?:number}} [opts]
+ */
+async function _inserirAtestadoPadrao(modelo, opts) {
+  const o = opts || {};
+  const alvo = _nomePadraoNorm(modelo);
+  if (!alvo) return { success: false, reason: 'modelo_vazio' };
+  const espera = (ms) => new Promise(r => setTimeout(r, ms));
+  const prazoMs = o.esperaMs || 4000;
+
+  const { tab, conteudo } = _abaAtestados();
+  if (!tab) return { success: false, reason: 'tab_not_found' };
+  tab.click();
+  await espera(500);
+  const cont = conteudo || document.getElementById('divAtestados-content');
+  if (!cont) return { success: false, reason: 'atestados_nao_encontrados' };
+
+  const blocos = () => Array.from(cont.querySelectorAll('[id^="divCadastro-atestado-"]'))
+    .filter(b => /^divCadastro-atestado-\d+$/.test(b.id));
+  // Já inserido antes nesta ficha (mesmo nome)? Não repete.
+  const jaTem = blocos().find(b => {
+    const n = b.querySelector('.nomeAtestado');
+    return n && _nomePadraoNorm(n.value) === alvo;
+  });
+  if (jaTem) return { success: false, reason: 'atestado_ja_inserido', modelo };
+
+  let bloco = blocos().find(_blocoAtestadoVazio) || null;
+  if (!bloco) {
+    // Todos preenchidos: abre um bloco novo pelo "adicionar outro" do SHOSP.
+    const add = document.querySelector('[onclick*="adicionaOutroAtestado"]');
+    if (!add) return { success: false, reason: 'atestado_ja_preenchido' };
+    const antes = new Set(blocos());
+    add.click();
+    const fim = Date.now() + prazoMs;
+    while (!bloco && Date.now() < fim) {
+      bloco = blocos().find(b => !antes.has(b) && _blocoAtestadoVazio(b)) || null;
+      if (!bloco) await espera(150);
+    }
+    if (!bloco) return { success: false, reason: 'atestado_ja_preenchido' };
+  }
+
+  const btnPadrao = bloco.querySelector('.botaoAdicionarItemPadraoProntuario, [onclick*="abreAtestadoPadrao"]');
+  if (!btnPadrao) return { success: false, reason: 'botao_atestado_padrao_nao_encontrado' };
+  btnPadrao.click();
+
+  // Lista do popup: <div onclick='selecionaAtestadoProntuario(prk)'>NOME</div>
+  let item = null;
+  let disponiveis = [];
+  const fimLista = Date.now() + prazoMs;
+  while (Date.now() < fimLista) {
+    const itens = Array.from(document.querySelectorAll('#divResultadoBuscaPadraoAtestado div[onclick*="selecionaAtestadoProntuario"]'));
+    disponiveis = itens.map(el => _nomePadraoNorm(el.textContent)).filter(Boolean);
+    item = itens.find(el => _nomePadraoNorm(el.textContent) === alvo) || null;
+    if (item || itens.length) break;
+    await espera(150);
+  }
+  if (!item) {
+    const fechar = document.querySelector('#divAtestadoPadraoPopUp .icon-cross');
+    if (fechar) fechar.click();
+    return { success: false, reason: 'modelo_nao_encontrado', disponiveis };
+  }
+  item.click();
+
+  // Confere que o atestado entrou NESTE bloco antes de imprimir (o Imprimir do
+  // SHOSP dá alert se título ou texto estiverem vazios).
+  let entrou = false;
+  const fimConf = Date.now() + prazoMs;
+  while (Date.now() < fimConf) {
+    const titulo = bloco.querySelector('.tituloAtestado');
+    const texto = bloco.querySelector('textarea.atestado, .atestado');
+    if (titulo && String(titulo.value || '').trim() && texto && String(texto.value || '').trim()) { entrou = true; break; }
+    await espera(150);
+  }
+  if (!entrou) return { success: false, reason: 'atestado_nao_preenchido', modelo };
+
+  let impresso = false;
+  let printReason = null;
+  if (o.imprimir) {
+    const btnImprimir = bloco.querySelector('.botaoImprimirItemProntuario') || bloco.querySelector('[id="imprimirAtestado_botao"]');
+    if (btnImprimir) {
+      const antes = _previasAbertas();
+      btnImprimir.click();
+      const pdf = await _imprimirPdfDaPrevia(antes);
+      impresso = !!pdf.impresso;
+      printReason = pdf.reason || null;
+    } else {
+      printReason = 'botao_imprimir_nao_encontrado';
+    }
+  }
+  return { success: true, modelo, impresso, printReason };
+}
+
 async function _escolherTextoPadraoReceita(casa, escopo) {
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toUpperCase();
   const nomesDe = (el) => [el.textContent, el.getAttribute && el.getAttribute('title'), el.getAttribute && el.getAttribute('data-param1')].map(norm).filter(Boolean);
@@ -3195,7 +3338,7 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
       // escolhido pelo NOME EXATO (espaços e caixa ignorados). Imprime só com
       // data.imprimir (botão imprimirAtestado_botao, o mesmo do olho irritado).
       // Usado pelo gatilho do tratamento da blefarite (2026-12-11).
-      (async () => {
+      _naFilaDeImpressao(async () => {
         try {
           // data.modelo: um nome ou uma lista de grafias aceitas do MESMO texto.
           const brutos = Array.isArray(message.data && message.data.modelo)
@@ -3227,6 +3370,20 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
             }
           }
           sendResponse({ success: true, modelo: alvo, impresso, printReason });
+        } catch (err) {
+          sendResponse({ success: false, reason: 'erro', error: err.message });
+        }
+      });
+      return true;
+
+    case 'injectAtestadoComparecimento':
+      // Declaração de comparecimento (2026-12-15): aba Atestados → "Adicionar
+      // atestado padrão" → nome exato (manhã/tarde, escolhido no painel) → imprime.
+      (async () => {
+        try {
+          const d = message.data || {};
+          const r = await _naFilaDeImpressao(() => _inserirAtestadoPadrao(d.modelo, { imprimir: !!d.imprimir }));
+          sendResponse(r);
         } catch (err) {
           sendResponse({ success: false, reason: 'erro', error: err.message });
         }

@@ -155,6 +155,8 @@ const SESSION_FLAG_DEFAULTS = Object.freeze({
   receitaOculosOffset: 0,
   receitaBlefariteInjetada: false,
   receitaBlefariteOffset: 0,
+  atestadoComparecimentoInjetado: false,
+  atestadoComparecimentoOffset: 0,
   catarataDetectada: false,
   catarataGrau: null,
   lioDetectada: false,
@@ -405,6 +407,31 @@ const RECEITA_BLEFARITE_MODELOS = Object.freeze({
 // Depois de inserir a receita da blefarite, já manda imprimir (pedido do médico,
 // 2026-12-11). Só imprime se o texto padrão entrou.
 const RECEITA_BLEFARITE_IMPRIMIR = true;
+
+// Atestado de comparecimento (pedido do médico, 2026-12-15): nomes EXATOS dos
+// atestados padrão do SHOSP, lidos na lista "Adicionar atestado padrão" em
+// 2026-12-15. Cuidado: existe também "ATESTADO DE COMPARECIMENTO" (sem período),
+// que NÃO é o pedido — o nome é comparado inteiro, nunca por trecho.
+const ATESTADO_COMPARECIMENTO_MODELOS = Object.freeze({
+  manha: 'ATESTADO DE COMPARECIMENTO MANHA',
+  tarde: 'ATESTADO DE COMPARECIMENTO TARDE',
+});
+// Antes desta hora (relógio da máquina) = manhã; desta hora em diante = tarde.
+const ATESTADO_COMPARECIMENTO_CORTE_HORA = 12;
+// Depois de inserir o atestado, já manda imprimir (como as receitas).
+const ATESTADO_COMPARECIMENTO_IMPRIMIR = true;
+
+/**
+ * Período da consulta pelo relógio: 'manha' antes de
+ * ATESTADO_COMPARECIMENTO_CORTE_HORA, 'tarde' a partir dela.
+ * @param {Date} [agora]
+ * @returns {'manha'|'tarde'}
+ */
+function periodoAtestadoComparecimento(agora) {
+  // Sem instanceof: Date de outro contexto (testes em vm) também vale.
+  const d = agora && typeof agora.getHours === 'function' && !isNaN(agora.getTime()) ? agora : new Date();
+  return d.getHours() < ATESTADO_COMPARECIMENTO_CORTE_HORA ? 'manha' : 'tarde';
+}
 
 // Depois de copiar a Refração Dinâmica para a Receita de óculos, já manda
 // imprimir (pedido do médico, 2026-12-14). Só imprime se ao menos um campo

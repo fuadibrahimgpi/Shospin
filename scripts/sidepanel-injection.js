@@ -1667,6 +1667,60 @@ async function injectReceitaBlefariteDirect(variante) {
 }
 
 /**
+ * Declaração de comparecimento durante a gravação: na aba Atestados do SHOSP,
+ * "Adicionar atestado padrão" → atestado de comparecimento da MANHÃ ou da
+ * TARDE (relógio da máquina) → imprime (ATESTADO_COMPARECIMENTO_IMPRIMIR).
+ * @param {Date} [agora] relógio (só para teste)
+ * @returns {Promise<boolean>} true se o atestado entrou
+ */
+async function injectAtestadoComparecimentoDirect(agora) {
+  const periodo = periodoAtestadoComparecimento(agora);
+  const modelo = ATESTADO_COMPARECIMENTO_MODELOS[periodo];
+  const pref = isRecording ? 'Gravando...' : 'Processando...';
+  const voltar = (ms) => setTimeout(() => { if (isRecording) { statusText.textContent = 'Gravando...'; statusText.style.color = '#ef4444'; } }, ms);
+  console.log(`[AtestadoComparecimento] Período ${periodo === 'manha' ? 'MANHÃ' : 'TARDE'} (hora ${(agora && typeof agora.getHours === 'function' ? agora : new Date()).getHours()}h, corte ${ATESTADO_COMPARECIMENTO_CORTE_HORA}h) → "${modelo}"`);
+  const tab = await _getShospTab();
+  if (!tab) {
+    console.warn('[AtestadoComparecimento] Aba do SHOSP não encontrada.');
+    statusText.textContent = `${pref} (Shosp não encontrado)`;
+    return false;
+  }
+  const response = await sendToTab(tab.id, {
+    action: 'injectAtestadoComparecimento',
+    data: { modelo, imprimir: ATESTADO_COMPARECIMENTO_IMPRIMIR },
+  });
+  if (response === 'CONTEXT_INVALIDATED') {
+    console.warn('[AtestadoComparecimento] Contexto da extensão invalidado — dê F5 na aba do SHOSP.');
+    statusText.textContent = `${pref} (dê F5 no SHOSP para o atestado de comparecimento)`;
+    voltar(4000);
+    return false;
+  }
+  if (!response) {
+    console.warn('[AtestadoComparecimento] SHOSP não respondeu.');
+    statusText.textContent = `${pref} (SHOSP não respondeu — atestado não inserido)`;
+    voltar(4000);
+    return false;
+  }
+  if (response.success) {
+    console.log(`[AtestadoComparecimento] Inserido: "${modelo}"${response.impresso ? ' e enviado para impressão' : ''}`);
+    if (ATESTADO_COMPARECIMENTO_IMPRIMIR && !response.impresso) {
+      console.warn('[AtestadoComparecimento] Não impresso — motivo:', response.printReason || 'desconhecido');
+    }
+    statusText.textContent = `${pref} (atestado de comparecimento da ${periodo === 'manha' ? 'manhã' : 'tarde'} inserido${response.impresso ? ' e impresso' : ''})`;
+    voltar(3000);
+    return true;
+  }
+  console.warn(`[AtestadoComparecimento] Não inserido — motivo: ${response.reason || 'desconhecido'}` +
+    (response.disponiveis ? ` | atestados vistos: ${JSON.stringify(response.disponiveis)}` : '') +
+    (response.error ? ` (${response.error})` : ''));
+  statusText.textContent = response.reason === 'modelo_nao_encontrado'
+    ? `${pref} (atestado "${modelo}" não achado no SHOSP)`
+    : `${pref} (atestado de comparecimento não inserido)`;
+  voltar(4000);
+  return false;
+}
+
+/**
  * Copia a Refração Dinâmica atual do SHOSP para a aba Receita de óculos durante
  * a gravação (sem parar a gravação e respeitando a proteção campo a campo).
  */

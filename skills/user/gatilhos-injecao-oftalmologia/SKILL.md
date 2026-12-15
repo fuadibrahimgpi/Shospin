@@ -571,6 +571,23 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > relato do que já usa ("está usando higiene e lubrificante") ou colírio de antibiótico +
 > corticoide. Mesma janela de 12 s, impressão e disparo único. Testes `[BLEF-HIG-1..4]`, `[REC-BLEF-HIG-1]`.
 
+### Declaração de comparecimento (hook `declaracao_comparecimento`, 2026-12-15)
+> Pergunta do médico + resposta do paciente. Pergunta: verbo de pergunta (precisa, vai
+> precisar, quer, deseja, necessita) + "declaração/atestado de comparecimento". Resposta: só
+> vale um SIM nas primeiras palavras logo depois da pergunta (sim, preciso, precisa sim, quero,
+> vou precisar, pode fazer, pode ser, por favor, claro, com certeza, uhum). "Não", "não
+> preciso", "preciso não", "não, obrigado" ou nenhuma resposta: nada. "... ou não?" do próprio
+> médico é descartado antes de ler a resposta. Negação antes da pergunta ("você não precisa de
+> declaração") e condicional ("se precisar de declaração, me avisa") não disparam.
+> Ação: aba Atestados → "Adicionar atestado padrão" do primeiro bloco VAZIO → nome exato
+> `ATESTADO DE COMPARECIMENTO MANHA` (antes das 12h no relógio da máquina) ou
+> `ATESTADO DE COMPARECIMENTO TARDE` (12h em diante) → "Imprimir" do MESMO bloco → prévia
+> em PDF impressa. Nunca o genérico `ATESTADO DE COMPARECIMENTO`; nunca sobrescreve bloco
+> preenchido; não repete se o mesmo atestado já está na ficha. Disparo único por consulta;
+> falha libera nova tentativa com pergunta NOVA. A pergunta no fim da fala não encerra a
+> gravação (`ignorarFim` do `stop_ancorado`); a entrega ("aqui está sua declaração de
+> comparecimento") continua encerrando. Testes `[DECL-1..7]`, `[ATEST-COMP-1..6]`.
+
 ### LENTE_LIMPA_COMMANDS
 ```
 'lente esta limpa', 'lente ta limpa', 'lente limpa', 'lentes estao limpas',

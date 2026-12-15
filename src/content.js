@@ -1320,11 +1320,19 @@ class ShospInjector {
     }
 
     const rotulo = this._rotuloDeElementoImpressao(button) || button.id || 'imprimir';
+    const previasAntes = typeof _previasAbertas === 'function' ? _previasAbertas() : new Set();
     button.click();
     contentLogger.info(`[ReceitaOculos] Botão de imprimir acionado ("${rotulo}")`);
 
     const modalRes = await this._confirmarModalImpressaoSeHouver(modaisAntes);
+    // O Imprimir do SHOSP só abre a prévia em PDF; manda imprimir a prévia.
+    const pdf = typeof _imprimirPdfDaPrevia === 'function'
+      ? await _imprimirPdfDaPrevia(previasAntes)
+      : { impresso: false, reason: 'sem_previa' };
+    if (!pdf.impresso) contentLogger.warn('[ReceitaOculos] Prévia em PDF não impressa:', pdf.reason);
     return {
+      pdfImpresso: !!pdf.impresso,
+      pdfReason: pdf.reason || null,
       impresso: true,
       modalConfirmado: !!modalRes.modalConfirmado,
       modalBotao: modalRes.modalBotao || null,
@@ -2159,6 +2167,51 @@ function _botaoImprimirDoPainel(painel) {
   return painel.querySelector('.botaoImprimirItemProntuario') ||
     painel.querySelector('[id="imprimirAtestado_botao"]') ||
     null;
+}
+
+/** iframes de prévia de relatório já abertos (o id se repete se a prévia anterior não foi fechada). */
+function _previasAbertas() {
+  return new Set(Array.from(document.querySelectorAll('[id="iframeExibeRelatorio"]')));
+}
+
+/**
+ * Depois do "Imprimir" do SHOSP: espera a prévia NOVA carregar e manda imprimir.
+ *
+ * Mapeado ao vivo em 2026-12-15: o Imprimir salva o prontuário e abre um popup
+ * com `iframe#iframeExibeRelatorio`, cujo documento é um PDF (contentType
+ * application/pdf, mesma origem). Sem esse passo, a receita ficava só na tela.
+ * `contentWindow.print()` abre a impressão do Chrome para esse PDF; a janela
+ * final do Chrome só é confirmada sozinha com o Chrome aberto com
+ * --kiosk-printing (ícone da barra de tarefas do médico).
+ *
+ * @param {Set<Element>} antes iframes de prévia que já existiam antes do clique
+ * @param {number} [prazoMs]
+ */
+async function _imprimirPdfDaPrevia(antes, prazoMs) {
+  const jaHavia = antes instanceof Set ? antes : new Set();
+  const prazo = Date.now() + (prazoMs || 15000);
+  while (Date.now() < prazo) {
+    const nova = Array.from(document.querySelectorAll('[id="iframeExibeRelatorio"]')).find(f => !jaHavia.has(f));
+    if (nova) {
+      let doc = null;
+      try { doc = nova.contentDocument; } catch (_e) { doc = null; }
+      const pronto = doc && doc.readyState === 'complete' && /pdf/i.test(String(doc.contentType || ''));
+      if (pronto) {
+        // O visualizador de PDF termina de montar logo depois do "complete".
+        await new Promise(r => setTimeout(r, 800));
+        const janela = nova.contentWindow;
+        if (!janela || typeof janela.print !== 'function') return { impresso: false, reason: 'print_indisponivel' };
+        // Fora deste fluxo: sem --kiosk-printing, print() fica parado enquanto a
+        // janela do Chrome está aberta, e a resposta ao painel não pode esperar.
+        setTimeout(() => {
+          try { janela.print(); } catch (e) { contentLogger.warn('[Impressao] print() da prévia falhou:', e && e.message); }
+        }, 0);
+        return { impresso: true, reason: null };
+      }
+    }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  return { impresso: false, reason: 'previa_pdf_nao_carregou' };
 }
 
 async function _escolherTextoPadraoReceita(casa, escopo) {
@@ -3105,8 +3158,13 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
           const r = await _escolherTextoPadraoReceita(n => n.includes('RX BFL') || n.includes('BFL CRM'), painel);
           if (!r.ok) { sendResponse({ success: false, ...r }); return; }
           const btnImprimir = _botaoImprimirDoPainel(painel);
-          if (btnImprimir) btnImprimir.click();
-          sendResponse({ success: true, modelo: r.nome });
+          let pdf = { impresso: false, reason: 'botao_imprimir_nao_encontrado' };
+          if (btnImprimir) {
+            const antes = _previasAbertas();
+            btnImprimir.click();
+            pdf = await _imprimirPdfDaPrevia(antes);
+          }
+          sendResponse({ success: true, modelo: r.nome, impresso: !!pdf.impresso, printReason: pdf.reason || null });
         } catch (err) {
           sendResponse({ success: false, error: err.message });
         }
@@ -3130,12 +3188,22 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
           if (!r.ok) { sendResponse({ success: false, ...r }); return; }
           // Impressão só depois de o texto entrar, e só se o painel pedir.
           // Botão "Imprimir" do painel da aba Receitas (o id se repete no SHOSP).
+          // Depois do Imprimir, espera a prévia em PDF e manda imprimir.
           let impresso = false;
+          let printReason = null;
           if (message.data && message.data.imprimir) {
             const btnImprimir = _botaoImprimirDoPainel(painel);
-            if (btnImprimir) { btnImprimir.click(); impresso = true; }
+            if (btnImprimir) {
+              const antes = _previasAbertas();
+              btnImprimir.click();
+              const pdf = await _imprimirPdfDaPrevia(antes);
+              impresso = !!pdf.impresso;
+              printReason = pdf.reason || null;
+            } else {
+              printReason = 'botao_imprimir_nao_encontrado';
+            }
           }
-          sendResponse({ success: true, modelo: alvo, impresso });
+          sendResponse({ success: true, modelo: alvo, impresso, printReason });
         } catch (err) {
           sendResponse({ success: false, reason: 'erro', error: err.message });
         }

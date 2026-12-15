@@ -11829,6 +11829,42 @@ await testAsync('[REC-BLEF-ONSTOP-1] receita da blefarite no encerramento usa pr
     expect(btn.eventos.indexOf('mouseup') >= 0 && btn.eventos.indexOf('mouseup') < btn.eventos.indexOf('click')).toBe(true);
   });
 
+  await testAsync('[IMPRIMIR-PDF-1] depois do Imprimir, espera a prévia NOVA em PDF carregar e manda imprimir (mapeado ao vivo 2026-12-15)', async () => {
+    const vm2 = require('vm');
+    const mkFrame = (pronto) => {
+      const f = { prints: 0, contentDocument: { readyState: pronto ? 'complete' : 'loading', contentType: 'application/pdf' } };
+      f.contentWindow = { print() { f.prints++; } };
+      return f;
+    };
+    const velha = mkFrame(true);                   // prévia anterior, ainda aberta
+    const frames = [velha];
+    const sb = {
+      document: { querySelectorAll: (s) => (s === '[id="iframeExibeRelatorio"]' ? frames.slice() : []) },
+      contentLogger: { warn() {} }, setTimeout, Date, Set, Array, String,
+    };
+    vm2.createContext(sb);
+    vm2.runInContext(_extractFn(contentJsSource, '_previasAbertas'), sb);
+    vm2.runInContext('async ' + _extractFn(contentJsSource, '_imprimirPdfDaPrevia'), sb);
+    const antes = sb._previasAbertas();
+    const nova = mkFrame(false);
+    setTimeout(() => frames.push(nova), 100);                                   // SHOSP abre o popup
+    setTimeout(() => { nova.contentDocument.readyState = 'complete'; }, 400);   // PDF carrega
+    const r = await sb._imprimirPdfDaPrevia(antes, 4000);
+    await new Promise(res => setTimeout(res, 20));
+    expect(r.impresso).toBe(true);
+    expect(nova.prints).toBe(1);
+    expect(velha.prints).toBe(0);                  // nunca imprime a prévia antiga
+
+    // Sem prévia nova no prazo: não imprime nada e diz por quê.
+    const r2 = await sb._imprimirPdfDaPrevia(sb._previasAbertas(), 600);
+    expect(r2.impresso).toBe(false);
+    expect(r2.reason).toBe('previa_pdf_nao_carregou');
+    // os handlers da aba Receitas chamam a impressão do PDF depois do clique
+    const ini = contentJsSource.indexOf("case 'injectReceitaTextoPadrao':");
+    const trecho = contentJsSource.slice(ini, contentJsSource.indexOf("case 'injectReceitaOculos':", ini));
+    expect(trecho.indexOf('btnImprimir.click()') < trecho.indexOf('_imprimirPdfDaPrevia(antes)')).toBe(true);
+  });
+
   test('[IMPRIMIR-PAINEL-1] imprime pelo botão do painel da aba "Receitas", não pelo 1º imprimirAtestado_botao da página (id repetido no SHOSP)', () => {
     const vm2 = require('vm');
     const mk = (id, extra = {}) => Object.assign({ id, clicks: 0, click() { this.clicks++; } }, extra);

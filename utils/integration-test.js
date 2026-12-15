@@ -6206,6 +6206,143 @@ async function _v550Tests() {
     expect(res._avisos.some(a => a.includes('cabeça para baixo'))).toBe(true);
   });
 
+  // ── 2026-12-15: orientação de TONO/PACH decidida à parte da REF.DATA ───────
+  // Fake que responde pelo TIPO de prompt, não pela ordem: com refração viva,
+  // verificação de refração, leituras de sinal e tono/paqui correm em paralelo
+  // e a ordem das chamadas é corrida.
+  const capturarRoteado = async (principais, tono) => {
+    const agente = new _GeminiExamAgent();
+    agente._rotateImage = async (b64, deg) => `${String(b64).split('@')[0]}@${deg}`;
+    agente._preprocessImage = async (b64) => b64;
+    const fila = principais.slice();
+    const chamadas = [];
+    const api = {
+      callGeminiAPI: async (parts) => {
+        const texto = parts.find(p => p.text)?.text || '';
+        const imgs = parts.filter(p => p.inlineData).map(p => p.inlineData.data);
+        if (texto.includes('VERIFICAÇÃO INDEPENDENTE DE TONOMETRIA')) {
+          chamadas.push({ tipo: 'tono', imgs, texto });
+          return { text: JSON.stringify(tono) };
+        }
+        if (texto.includes('ORIENTAÇÃO DO BLOCO TONO/PACH')) {
+          chamadas.push({ tipo: 'principal', imgs });
+          return { text: JSON.stringify(fila.shift()) };
+        }
+        chamadas.push({ tipo: 'outra', imgs });
+        return { text: '{}' };
+      }
+    };
+    const antes = globalThis.apiService;
+    globalThis.apiService = api;
+    try { return { res: await agente.extractExams(['proc']), chamadas }; }
+    finally { globalThis.apiService = antes; }
+  };
+  const REF_OK = () => ({
+    od: { medicoes: [], media: { s: '-1.00', c: -0.50, a: 90 }, se: '-1.25' },
+    oe: { medicoes: [], media: { s: 'plano', c: -0.50, a: 80 }, se: '-0.25' }
+  });
+
+  await testAsync('[TONO-ORIENT-1] caso do log 2026-12-15: REF a 270°, TONO/PACH lido direto a 90° sem chamada de sondagem', async () => {
+    const { res, chamadas } = await capturarRoteado([
+      { _ticketRotacao: 180 },                                   // 1ª a 90°: REF de cabeça para baixo
+      { _ticketRotacao: 0, _tonoRotacao: 180, _ticketsMultiplos: true, refracao: REF_OK(),
+        // valores lidos de cabeça para baixo: não podem chegar ao resultado
+        tonometria: { od: 81, oe: 71 }, paquimetria: { od: 999, oe: 999 } }
+    ], { _tonoInvertido: false, tonometria: { od: 16, oe: 18 },
+         _tonoMedicoes: { od: [16], oe: [18] }, _tonoEntreParenteses: { od: [], oe: [] },
+         paquimetria: { od: 540, oe: 542 } });
+    const tono = chamadas.filter(c => c.tipo === 'tono');
+    expect(tono.length).toBe(1);                       // sem a sondagem "_tonoInvertido"
+    expect(tono[0].imgs[0]).toBe('proc@90');           // 270 + 180 = 90, a partir do original
+    expect(chamadas.length <= 6).toBe(true);           // eram 7 no log
+    expect(res.tonometria.od).toBe(16);
+    expect(res.tonometria.oe).toBe(18);
+    expect(res.paquimetria.oe).toBe(542);
+    expect(res.refracao.od.esf).toBe('-1.00');
+  });
+
+  await testAsync('[TONO-ORIENT-2] _tonoRotacao 180 dispara a leitura própria mesmo sem "_ticketsMultiplos"', async () => {
+    const { res, chamadas } = await capturarMulti([
+      { _ticketRotacao: 0, _tonoRotacao: 180, _ticketsMultiplos: false, refracao: null,
+        tonometria: { od: 61, oe: 81 }, paquimetria: null },
+      { _tonoInvertido: false, tonometria: { od: 15, oe: 14 }, paquimetria: null }
+    ]);
+    expect(chamadas.length).toBe(2);
+    expect(chamadas[1][0]).toBe('proc@270');           // 90 (moldura) + 180
+    expect(res.tonometria.od).toBe(15);
+    expect(res.tonometria.oe).toBe(14);
+  });
+
+  await testAsync('[TONO-ORIENT-3] _tonoRotacao inválido (90) não pula a conferência: cai na sondagem antiga', async () => {
+    const { res, chamadas } = await capturarMulti([
+      { _ticketsMultiplos: true, _tonoRotacao: 90, refracao: null, tonometria: { od: 20, oe: 18 }, paquimetria: null },
+      { _tonoInvertido: true },
+      { _tonoInvertido: false, tonometria: { od: 16, oe: 15 }, paquimetria: null }
+    ]);
+    expect(chamadas.length).toBe(3);
+    expect(res.tonometria.od).toBe(16);
+    expect(_examAgent._tonoRotacaoInformada({ _tonoRotacao: 90 })).toBe(null);
+    expect(_examAgent._tonoRotacaoInformada({ _tonoRotacao: false })).toBe(null);
+    expect(_examAgent._tonoRotacaoInformada({ _tonoRotacao: '180' })).toBe(180);
+    expect(_examAgent._tonoRotacaoInformada({})).toBe(null);
+  });
+
+  await testAsync('[TONO-ORIENT-4] TONO/PACH na mesma orientação da REF.DATA segue com a 2ª leitura comparando', async () => {
+    const { res, chamadas } = await capturarMulti([
+      { _ticketsMultiplos: true, _tonoRotacao: 0, refracao: null, tonometria: { od: 20, oe: 18 }, paquimetria: null },
+      { _tonoInvertido: false, tonometria: { od: 17, oe: 18 }, paquimetria: null }
+    ]);
+    expect(chamadas.length).toBe(2);
+    expect(chamadas[1][0]).toBe('proc@90');            // mesma orientação, sem giro
+    expect(res.tonometria.od).toBe(null);              // 20 vs 17: divergente, não injeta
+    expect(res.tonometria.oe).toBe(18);
+  });
+
+  test('[TONO-AVG-1] AVG fora das medições sem parênteses vira aviso ([17] com AVG 18)', () => {
+    const avisos = [];
+    const tp = _examAgent._validateTonoPaqui({
+      tonometria: { od: 17, oe: 18 },
+      _tonoMedicoes: { od: [17, 16, 16], oe: [17] },
+      _tonoEntreParenteses: { od: [16, 16], oe: [] }
+    }, avisos);
+    expect(tp.tonometria.oe).toBe(18);                 // não inventa: marca para conferência
+    expect(avisos.some(a => a.includes('Tonometria OE') && a.includes('medições válidas'))).toBe(true);
+    expect(avisos.some(a => a.includes('Tonometria OD'))).toBe(false);
+  });
+
+  test('[TONO-AVG-2] tickets reais seguem calados: tudo entre parênteses, ou formato antigo sem o campo', () => {
+    const avisos = [];
+    _examAgent._validateTonoPaqui({
+      tonometria: { od: 13, oe: 19 },
+      _tonoMedicoes: { od: [13, 14, 14], oe: [16, 18] },
+      _tonoEntreParenteses: { od: [14, 14], oe: [16, 18] }   // "L ERR (16)(18) AVG 19"
+    }, avisos);
+    _examAgent._validateTonoPaqui({                          // sem _tonoEntreParenteses
+      tonometria: { od: 18 }, _tonoMedicoes: { od: [17] }
+    }, avisos);
+    _examAgent._validateTonoPaqui({                          // parênteses incoerentes: não cobra
+      tonometria: { od: 18 }, _tonoMedicoes: { od: [17] }, _tonoEntreParenteses: { od: [15] }
+    }, avisos);
+    expect(avisos.length).toBe(0);
+  });
+
+  test('[PLANO-1] esfera zero sai sempre "plano", e "plano" e "-0.00" não são divergência', () => {
+    expect(_examAgent._compareEye('oe',
+      { esf: 'plano', cil: -0.50, eixo: 80, se: '-0.25' },
+      { s: '-0.00', c: -0.50, a: 80, se: '-0.25' })).toBe(null);
+    const out = _examAgent._postProcessRefraction({
+      refracao: { od: null, oe: { medicoes: [], media: { s: '-0.00', c: -0.50, a: 80 }, se: '-0.25' } }
+    });
+    expect(out.refracao.oe.esf).toBe('plano');
+  });
+
+  test('[TONO-ORIENT-5] o prompt pede a orientação de TONO/PACH à parte e proíbe lê-lo invertido', () => {
+    const prompt = _examAgent._getExamPrompt();
+    expect(prompt).toContain('"_tonoRotacao": 0,');
+    expect(prompt).toContain('_tonoEntreParenteses');
+    expect(prompt).toContain('NÃO transcreva tonometria nem paquimetria de cabeça');
+  });
+
   await testAsync('[TONO-MULTI-SINGLE] ticket único não dispara verificação extra de tono/paqui', async () => {
     const { res, chamadas } = await capturarMulti([
       { _ticketsMultiplos: false, refracao: null, tonometria: { od: 15, oe: 16 }, paquimetria: { od: 550, oe: 552 } }

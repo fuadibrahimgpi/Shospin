@@ -73,6 +73,8 @@ Em tickets dobrados ou parciais, é frequente `KRT. DATA` aparecer de um lado da
 
 Cada ticket tem seu próprio cabeçalho com data e hora. Nunca misture seções de tickets diferentes como se fossem do mesmo exame. Se um ticket cobre parte do outro e não dá para saber a qual papel uma seção pertence, essa seção é `null`. Com mais de um ticket, `_ticketsMultiplos: true`.
 
+A orientação do papel de TONO/PACH é decidida à parte, pelos rótulos `TONO.DATA` e `PACH.DATA`, sem olhar a `REF.DATA`: `_tonoRotacao` vale 0 (legível), 180 (de cabeça para baixo) ou `null` (sem essas seções). Com 180, tonometria e paquimetria ficam `null` nessa leitura; o sistema gira a imagem e lê o bloco na orientação dele. Nunca transcreva TONO/PACH de cabeça para baixo.
+
 ## Auto-regulação por feedback (loop de aprendizado)
 
 Esta skill mantém memória de erros passados para melhorar com retroalimentação. Dois arquivos sustentam o loop:
@@ -244,7 +246,7 @@ O campo `se` é apenas o reflexo literal da linha `S.E.` impressa. Não é cálc
 | `ERR` isolado | Ignore aquela medição |
 | `ERR 17` ou `(17)` | Use o número |
 
-Transcreva também, em `_tonoMedicoes`, as medições individuais antes do `AVG.` (inclusive as entre parênteses, só o número; `ERR` não entra). Faixa esperada: 8 a 25 mmHg; 22 a 24 pode ser real e não deve ser rejeitado.
+Transcreva também, em `_tonoMedicoes`, as medições individuais antes do `AVG.` (inclusive as entre parênteses, só o número; `ERR` não entra). Repita em `_tonoEntreParenteses` só as que estão entre parênteses: o `AVG.` precisa ficar entre a menor e a maior medição SEM parênteses; fora disso o valor vai para conferência no papel. Quando todas estão entre parênteses, o `AVG.` pode ser outro número e nada é cobrado. Faixa esperada: 8 a 25 mmHg; 22 a 24 pode ser real e não deve ser rejeitado.
 
 ```text
 R   17   (16)  (16)  AVG. 17  -> od = 17, _tonoMedicoes.od = [17, 16, 16]

@@ -1616,6 +1616,91 @@ function detectaExameEmAndamento(text) {
 }
 
 // ============================================================================
+// DECLARAÇÃO DE COMPARECIMENTO — pergunta do médico + resposta do paciente
+// ============================================================================
+// Pedido do médico (2026-12-15): quando ele pergunta "Precisa de declaração de
+// comparecimento?" e o paciente responde que precisa, a extensão insere o
+// atestado padrão de comparecimento (manhã/tarde) e imprime. Resposta negativa
+// ("não", "não preciso", "preciso não") ou ainda nenhuma resposta: nada.
+//
+// A fala é um texto corrido, sem marcação de quem fala. Por isso só vale a
+// resposta que vem LOGO depois da pergunta (janela curta), e o "precisa" da
+// própria pergunta nunca conta como sim. O achado aponta para o INÍCIO da
+// pergunta: o runner aplica ali a negação ("você não precisa de declaração")
+// e o condicional ("se precisar de declaração de comparecimento, me avisa").
+
+// Verbo da pergunta logo antes de "declaração/atestado de comparecimento".
+const _DECL_VERBO_PERGUNTA = '(?:precisa|precisar|precisaria|vai\\s+precisar|quer|queria|vai\\s+querer|deseja|necessita)';
+const _DECL_DOC = '(?:declaracao|atestado)\\s+de\\s+comparecimento';
+const DECLARACAO_COMPARECIMENTO_PERGUNTA_RE = new RegExp(
+  `\\b${_DECL_VERBO_PERGUNTA}\\s+(?:(?:de|da|a|uma|de\\s+uma)\\s+)?${_DECL_DOC}\\b`, 'g');
+// Prefixo que transforma a frase em PERGUNTA (usado pelo stop ancorado).
+const DECLARACAO_PERGUNTA_PREFIXO_RE = new RegExp(
+  `\\b${_DECL_VERBO_PERGUNTA}\\s+(?:(?:de|da|a|uma|de\\s+uma)\\s+)?$`);
+// Respostas afirmativas do paciente (texto normalizado, sem acentos).
+const DECLARACAO_RESPOSTA_SIM_RE = /\b(?:sim|preciso|precisa\s+sim|quero|queria|vou\s+precisar|vou\s+querer|pode\s+ser|pode\s+fazer|pode\s+sim|por\s+favor|claro|com\s+certeza|uhum|aham|seria\s+bom|eu\s+preciso)\b/;
+const DECLARACAO_RESPOSTA_NAO_RE = /\b(?:nao|nem|dispenso|precisa\s+nao)\b/;
+// Janela da resposta logo depois da pergunta (caracteres).
+const DECLARACAO_RESPOSTA_JANELA = 80;
+
+/**
+ * A frase de comparecimento em `idx` é parte de uma PERGUNTA do médico
+ * ("precisa de declaração de comparecimento?")? Nesse caso não é despedida:
+ * o stop ancorado não deve encerrar antes de o paciente responder.
+ * @param {string} src texto normalizado
+ * @param {number} idx início da frase "declaracao/atestado de comparecimento"
+ */
+function ehPerguntaDeclaracaoComparecimento(src, idx) {
+  if (typeof src !== 'string' || !(idx > 0)) return false;
+  const prefixo = src.slice(Math.max(0, idx - 30), idx);
+  return DECLARACAO_PERGUNTA_PREFIXO_RE.test(prefixo);
+}
+
+/**
+ * Lê a resposta do paciente logo depois da pergunta.
+ * @param {string} resto texto normalizado depois do fim da pergunta
+ * @returns {'sim'|'nao'|null} null = ainda sem resposta reconhecível
+ */
+function _respostaDeclaracao(resto) {
+  let r = String(resto || '').slice(0, DECLARACAO_RESPOSTA_JANELA)
+    .replace(/[?!.,;:]/g, ' ').replace(/\s+/g, ' ').trim();
+  // O próprio médico completando a pergunta: "... ou não?" / "... sim ou não?"
+  r = r.replace(/^(?:(?:ou\s+)?sim\s+)?ou\s+nao\b\s*/, '');
+  const sim = DECLARACAO_RESPOSTA_SIM_RE.exec(r);
+  const nao = DECLARACAO_RESPOSTA_NAO_RE.exec(r);
+  if (nao && (!sim || nao.index < sim.index)) return 'nao';
+  if (!sim) return null;
+  // "preciso não", "quero não", "sim... não": negativa logo depois do sim.
+  const depois = r.slice(sim.index + sim[0].length, sim.index + sim[0].length + 12);
+  if (/^\s*nao\b/.test(depois)) return 'nao';
+  return 'sim';
+}
+
+/**
+ * Pedido de declaração de comparecimento: pergunta do médico seguida de
+ * resposta AFIRMATIVA do paciente.
+ * @param {string} text fala (crua ou normalizada)
+ * @returns {Array<{idx:number,label:'sim'}>} idx = início da pergunta respondida com sim
+ */
+function detectaPedidoDeclaracaoComparecimento(text) {
+  if (typeof text !== 'string' || !text) return [];
+  const t = normalizeText(text);
+  const achados = [];
+  DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = 0;
+  let m;
+  while ((m = DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.exec(t)) !== null) {
+    const fim = m.index + m[0].length;
+    // Só até a próxima pergunta (se o médico repetir, vale a resposta da nova).
+    DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = fim;
+    const prox = t.slice(fim).search(DECLARACAO_COMPARECIMENTO_PERGUNTA_RE);
+    DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = fim;
+    const resto = prox === -1 ? t.slice(fim) : t.slice(fim, fim + prox);
+    if (_respostaDeclaracao(resto) === 'sim') achados.push({ idx: m.index, label: 'sim' });
+  }
+  return achados;
+}
+
+// ============================================================================
 // NAMESPACE EXPORTADO
 // ============================================================================
 
@@ -1645,6 +1730,8 @@ const ClinicalTriggers = {
   matchReceitaOculosFlex,
   corrigirCompressaVoz,
   detectaTratamentoBlefariteNaFala,
+  detectaPedidoDeclaracaoComparecimento,
+  ehPerguntaDeclaracaoComparecimento,
   STOP_GATE,
   CONDUTA_FALA_MARKERS,
   CONDUTA_FALA_REGEXES,

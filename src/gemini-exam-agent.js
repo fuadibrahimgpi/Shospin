@@ -540,6 +540,23 @@ class GeminiExamAgent {
     return !temOlho(raw.refracao) && !temPar(raw.tonometria) && !temPar(raw.paquimetria);
   }
 
+  /**
+   * Orientação do bloco TONO/PACH relativa à imagem lida (2026-12-15).
+   * Só 0 e 180 valem: o papel de TONO/PACH vem grampeado no mesmo eixo do de
+   * refração, invertido ou não. Qualquer outra coisa (90, texto, ausente) é
+   * "não sei" → null, e o fluxo antigo (sondagem + releitura) continua valendo.
+   * Nunca vira "pular a conferência".
+   */
+  _tonoRotacaoInformada(raw) {
+    if (!raw) return null;
+    const v = raw._tonoRotacao;
+    if (typeof v !== 'number' && !(typeof v === 'string' && v.trim() !== '')) return null;
+    const n = Number(v);
+    if (n === 0) return 0;
+    if (n === 180) return 180;
+    return null;
+  }
+
   /** Compat: o caminho antigo (e os testes) chamavam a rotação de 180°. */
   async _rotateImage180(base64Image) {
     return this._rotateImage(base64Image, 180);
@@ -902,6 +919,21 @@ class GeminiExamAgent {
 
     this.logger.info('[OCR] Resposta bruta do modelo:\n' + JSON.stringify(raw, null, 2));
 
+    // Orientação do bloco TONO/PACH, decidida à parte da REF.DATA (2026-12-15).
+    // Com o papel de TONO/PACH grampeado a 180°, o que a 1ª leitura trouxer
+    // desse bloco foi lido de cabeça para baixo: sai daqui (subtrativo) e o
+    // bloco é lido uma vez na orientação dele, sem a chamada de sondagem.
+    const tonoRot = this._tonoRotacaoInformada(raw);
+    if (tonoRot === 180 && raw) {
+      if (raw.tonometria || raw.paquimetria) {
+        this.logger.warn('[OCR] TONO/PACH informado de cabeça para baixo — valores dessa leitura descartados; o bloco será lido na orientação própria.');
+      }
+      raw.tonometria = null;
+      raw.paquimetria = null;
+      raw._tonoMedicoes = null;
+      raw._tonoEntreParenteses = null;
+    }
+
     // Pós-processamento determinístico
     const processed = this._postProcessRefraction(raw);
     if (raw?._ticketsOpostos) {
@@ -913,10 +945,13 @@ class GeminiExamAgent {
     // Conferência independente de TONO/PACH quando há mais de um ticket na foto
     // (ou tickets em sentidos opostos): dispara em paralelo com a refração.
     // Em ticket único, não gasta chamada extra.
+    // Também quando o modelo diz que TONO/PACH está a 180° da REF.DATA, mesmo
+    // sem marcar "_ticketsMultiplos": ele pode ver o bloco invertido sem notar
+    // que são dois papéis.
     const precisaConferirTonoPaqui = !processed._captureFailed &&
-      (raw?._ticketsMultiplos === true || raw?._ticketsOpostos === true);
+      (raw?._ticketsMultiplos === true || raw?._ticketsOpostos === true || tonoRot === 180);
     const tonoVerifyPromise = precisaConferirTonoPaqui
-      ? this._verifyTonoPaqui(imageParts, processedImages, endireitado.rotAcumulada, apiService)
+      ? this._verifyTonoPaqui(imageParts, processedImages, endireitado.rotAcumulada, apiService, tonoRot)
       : null;
 
     // Recorte ampliado da REF.DATA — memoizado como PROMESSA (não como valor),
@@ -2302,6 +2337,18 @@ cabeçalho com DATA e HORA no topo.
     é avisado para conferir). Um ticket só → false.
   • Para decidir a ROTAÇÃO, use o ticket que contém a seção REF.DATA.
 
+━━━━ ORIENTAÇÃO DO BLOCO TONO/PACH (SEPARADA DA REF.DATA) ━━━━
+O papel de TONO.DATA/PACH.DATA muitas vezes vem grampeado a 180° do papel da
+refração. Por isso a orientação dele é informada À PARTE, em "_tonoRotacao",
+decidida SÓ pelos rótulos "TONO.DATA" e "PACH.DATA" nesta imagem, sem olhar a
+REF.DATA:
+  • 0    — "TONO.DATA"/"PACH.DATA" legíveis na horizontal.
+  • 180  — "TONO.DATA"/"PACH.DATA" de cabeça para baixo ("ATAD.ONOT").
+  • null — a foto não tem essas seções.
+Se "_tonoRotacao" for 180, NÃO transcreva tonometria nem paquimetria de cabeça
+para baixo: retorne "tonometria": null e "paquimetria": null. O sistema gira a
+imagem e lê esse bloco à parte, na orientação dele.
+
 ━━━━ ESTRUTURA DO TICKET ━━━━
 O ticket TOPCON imprime, na vertical, de cima para baixo:
 
@@ -2445,6 +2492,8 @@ que estão entre parênteses (transcreva só o número, sem os parênteses). Ela
 servem de conferência do AVG. Exemplo: a linha "R 13 (14)(14) 13" dá
 tonometria.od = 13 (a coluna AVG) e "_tonoMedicoes": {"od": [13, 14, 14]}.
 "ERR" não é número: não entra na lista. Se não conseguir lê-las, use [].
+Repita em "_tonoEntreParenteses" SÓ os números que estão impressos ENTRE
+PARÊNTESES (no exemplo: {"od": [14, 14]}). Sem parênteses na linha → [].
 
 ━━━━ PAQUIMETRIA (PACH.DATA) ━━━━
 Uma linha "R" (= OD) e uma linha "L" (= OE), em mm.
@@ -2470,6 +2519,7 @@ Se não conseguir determinar a região, use null.
 ━━━━ FORMATO DE SAÍDA — JSON PURO (sem markdown) ━━━━
 {
   "_ticketRotacao": 0,
+  "_tonoRotacao": 0,
   "_ticketsMultiplos": false,
   "_refDataBox": [180, 40, 520, 960],
   "refracao": {
@@ -2494,6 +2544,7 @@ Se não conseguir determinar a região, use null.
   },
   "tonometria":  {"od": 15, "oe": 14},
   "_tonoMedicoes": {"od": [15, 15, 16], "oe": [14, 14]},
+  "_tonoEntreParenteses": {"od": [], "oe": []},
   "paquimetria": {"od": 504, "oe": 526}
 }
 
@@ -2871,6 +2922,11 @@ Responda APENAS com o JSON. Sem texto antes, sem texto depois, sem markdown.
     }
 
     if (esf != null) esf = String(esf).toLowerCase();
+    // Esfera zero tem um nome só: "plano". O TOPCON imprime "PLANO", "PL", "0.00"
+    // ou "- 0.00" (log 2026-12-15: a mesma esfera OE saiu "plano" numa leitura e
+    // "-0.00" na outra). Os comparadores já tratam as formas como iguais; isto
+    // impede que um "-0.00" chegue à tela do médico como se fosse outro valor.
+    if (esf != null && this._parseDioptria(esf) === 0) esf = 'plano';
     // `_eixoMedicoes` não é dado de prontuário: fica disponível para a etapa de
     // conferência decidir se a MÉDIA de A é corroborada pelas próprias medições
     // do olho (ver correção de eixo por 2-de-3 em extractExams).
@@ -2944,6 +3000,23 @@ Responda APENAS com o JSON. Sem texto antes, sem texto depois, sem markdown.
               `Tonometria ${lado.toUpperCase()}: o AVG lido (${num}) não bate com nenhuma medição do próprio ` +
               `ticket (${medicoes.join(', ')}) — confira a PIO no papel.`
             );
+          } else {
+            // Conferência mais fina, só com as medições SEM parênteses (as que
+            // entram no AVG). Nos tickets reais conferidos o AVG é igual à
+            // medição válida ("R 17 (16)(16) AVG 17", "R 13 (14)(14) AVG 13");
+            // quando TODAS estão entre parênteses o AVG pode ser outro número
+            // ("L ERR (16)(18) AVG 19") e aí nada é cobrado. Média de números
+            // nunca sai de [mín, máx]: fora disso, algum dígito foi mal lido.
+            const validas = this._tonoMedicoesValidas(rawLike, lado, medicoes);
+            if (validas && validas.length >= 1) {
+              const mn = Math.min(...validas), mx = Math.max(...validas);
+              if (num < mn || num > mx) {
+                outAvisos.push(
+                  `Tonometria ${lado.toUpperCase()}: o AVG lido (${num}) não confere com as medições válidas ` +
+                  `do ticket (${validas.join(', ')}) — confira a PIO no papel.`
+                );
+              }
+            }
           }
         }
 
@@ -3001,14 +3074,15 @@ LATERALIDADE ESTRITA:
 TONOMETRIA (TONO.DATA):
   • Leia literalmente o valor da coluna AVG (ou o último número da linha, se não houver AVG).
   • Transcreva em "_tonoMedicoes" os números individuais ANTES do AVG (inclusive entre parênteses, sem os parênteses; ignore "ERR").
-  • Se a seção não aparecer ou estiver ilegível, retorne tonometria: null.
+  • Repita em "_tonoEntreParenteses" só os números que estão impressos entre parênteses ([] se nenhum).
+  • Se a seção não aparecer ou estiver ilegível, retorne tonometria: null. Não deduza número que não está legível.
 
 PAQUIMETRIA (PACH.DATA):
   • Leia o valor da coluna AVG (em µm, ex: 563; se impresso em mm como 0.563, multiplique por 1000 → 563).
   • Se a seção não aparecer ou estiver ilegível, retorne paquimetria: null.
 
 Responda APENAS JSON puro (sem markdown):
-{"_tonoInvertido": false, "tonometria": {"od": 15, "oe": 14}, "_tonoMedicoes": {"od": [15, 15, 16], "oe": [14, 14]}, "paquimetria": {"od": 504, "oe": 526}}
+{"_tonoInvertido": false, "tonometria": {"od": 15, "oe": 14}, "_tonoMedicoes": {"od": [15, 15, 16], "oe": [14, 14]}, "_tonoEntreParenteses": {"od": [], "oe": []}, "paquimetria": {"od": 504, "oe": 526}}
 `;
   }
 
@@ -3018,8 +3092,32 @@ Responda APENAS JSON puro (sem markdown):
    * de cabeça para baixo em relação à REF.DATA, gira 180° a partir das imagens
    * originais e relê na orientação correta.
    */
-  async _verifyTonoPaqui(imageParts, processedImages, rotAcumulada, apiService) {
+  async _verifyTonoPaqui(imageParts, processedImages, rotAcumulada, apiService, tonoRot = null) {
+    const lerGirado = async (label, tag) => {
+      const alvo = (((rotAcumulada || 0) + 180) % 360 + 360) % 360;
+      const flipped = alvo === 0
+        ? processedImages
+        : await Promise.all(processedImages.map(b => this._rotateImage(b, alvo)));
+      const flippedParts = flipped.map(b64 => ({ inlineData: { mimeType: 'image/jpeg', data: b64 } }));
+      const { text } = await this._callApi(
+        apiService,
+        [{ text: this._getTonoPaquiVerifyPrompt(true) }, ...flippedParts],
+        FOCUS_CONFIG,
+        `${label} (${alvo}°)`
+      );
+      return _parseGeminiJSON(text, tag);
+    };
     try {
+      // Orientação do bloco já conhecida pela 1ª leitura (_tonoRotacao: 180):
+      // lê direto na orientação dele. A chamada que só perguntava "está
+      // invertido?" era gasta à toa nesse caso (log 2026-12-15: 7 chamadas).
+      if (tonoRot === 180) {
+        this.logger.warn('[OCR] TONO/PACH a 180° da REF.DATA — lendo o bloco direto na orientação própria.');
+        const resDireto = await lerGirado('leitura de tono/paqui na orientação própria', 'verify_tono_paqui_direto');
+        return (resDireto && typeof resDireto === 'object')
+          ? { ...resDireto, _tonoFoiInvertido: true, _tonoLeituraDireta: true }
+          : null;
+      }
       const { text } = await this._callApi(
         apiService,
         [{ text: this._getTonoPaquiVerifyPrompt(false) }, ...imageParts],
@@ -3029,18 +3127,7 @@ Responda APENAS JSON puro (sem markdown):
       const res = _parseGeminiJSON(text, 'verify_tono_paqui');
       if (res && res._tonoInvertido === true) {
         this.logger.warn('[OCR] TONO/PACH de cabeça para baixo em relação à REF.DATA — girando 180° e relendo.');
-        const alvo = (((rotAcumulada || 0) + 180) % 360 + 360) % 360;
-        const flipped = alvo === 0
-          ? processedImages
-          : await Promise.all(processedImages.map(b => this._rotateImage(b, alvo)));
-        const flippedParts = flipped.map(b64 => ({ inlineData: { mimeType: 'image/jpeg', data: b64 } }));
-        const { text: text2 } = await this._callApi(
-          apiService,
-          [{ text: this._getTonoPaquiVerifyPrompt(true) }, ...flippedParts],
-          FOCUS_CONFIG,
-          'releitura de tono/paqui (180°)'
-        );
-        const res2 = _parseGeminiJSON(text2, 'verify_tono_paqui_180');
+        const res2 = await lerGirado('releitura de tono/paqui', 'verify_tono_paqui_180');
         return (res2 && typeof res2 === 'object') ? { ...res2, _tonoFoiInvertido: true } : null;
       }
       return (res && typeof res === 'object') ? { ...res, _tonoFoiInvertido: false } : null;
@@ -3136,6 +3223,25 @@ Responda APENAS JSON puro (sem markdown):
    * Descarta o que não é medição de PIO: fora de 5-40 mmHg é ruído de OCR
    * (número de série, horário, o "(14)" de uma leitura com ERR).
    */
+  /**
+   * Medições SEM parênteses de um olho (as que o TOPCON usa no AVG), ou null
+   * quando não dá para saber: campo _tonoEntreParenteses ausente (resposta no
+   * formato antigo) ou incoerente (número entre parênteses que não está em
+   * _tonoMedicoes). Null = não cobrar; nunca inventar a separação.
+   */
+  _tonoMedicoesValidas(raw, lado, medicoes) {
+    const brutas = raw?._tonoEntreParenteses?.[lado];
+    if (!Array.isArray(brutas)) return null;
+    const parenteses = brutas.map(v => parseFloat(v)).filter(n => !isNaN(n));
+    const restantes = medicoes.slice();
+    for (const p of parenteses) {
+      const i = restantes.indexOf(p);
+      if (i === -1) return null;
+      restantes.splice(i, 1);
+    }
+    return restantes;
+  }
+
   _tonoMedicoes(raw, lado) {
     const brutas = raw?._tonoMedicoes?.[lado];
     if (!Array.isArray(brutas)) return [];

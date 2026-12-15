@@ -18,6 +18,8 @@ Detalhe frequente: o ticket de TONO/PACH costuma estar grampeado **a 180° do ti
 
 **AVG do TOPCON não é a média do que está impresso:** leituras entre parênteses são excluídas da conta. Linhas reais: `R 13 (14)(14) → AVG 13` (média seria 14) e `L ERR (16)(18) → AVG 19` (nem média, nem um dos valores). Qualquer conferência do AVG contra a faixa [min,max] das medições reprova capturas boas — por isso a checagem compara com a medição impressa mais próxima, com folga de 3 mmHg (só pega erro de dígito).
 
+Atualização 2026-12-15: a faixa [min,max] passou a ser cobrada **só sobre as medições SEM parênteses** (campo `_tonoEntreParenteses`), que nos dois tickets conferidos batem com o AVG (`R 17 (16)(16) → 17`, `R 13 (14)(14) → 13`). Com todas entre parênteses, nada é cobrado. E a orientação do papel de TONO/PACH passou a ser informada à parte (`_tonoRotacao` 0/180): com 180, o bloco é lido direto girado, sem a chamada de sondagem `_tonoInvertido` (log 2026-12-15: 7 chamadas, ~34 s).
+
 **Why:** esse fato decidiu duas escolhas de projeto na revisão de OCR de 2026-08-06 (v5.5.0), e nenhuma delas se justifica sem ele:
 
 1. **A moldura de enquadramento do sidepanel é HORIZONTAL, não vertical.** De pé, o comprimento do ticket fica limitado pela altura do quadro e os dígitos perdem ~40% de resolução linear — exatamente o que `_cropAndZoom` e o recorte da foto nativa existem para compensar. Deitado, a tira usa a largura inteira. A moldura padroniza o **lado do cabeçalho** (marcado à DIREITA, que é o hábito já existente), não a orientação da tira — assim a conformidade não exige mudar de hábito e `PRE_ROTACAO_MOLDURA = 270` acerta já na 1ª chamada.

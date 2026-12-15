@@ -3296,6 +3296,88 @@ test('[FUNDO-INTERP-4] prompt e skill não ensinam mais "suspeita de glaucoma" n
 // (AO), tanto na fundoscopia quanto no diagnóstico.
 // ──────────────────────────────────────────────────────────────────────────────
 
+// ──────────────────────────────────────────────────────────────────────────────
+// [LADO-ANAMNESE] Correlação anamnese → exame (pedido do médico, 2026-12-15):
+// trauma de face com lado dito na história; o modelo deixou "confirmar olho".
+// ──────────────────────────────────────────────────────────────────────────────
+
+function _rawHemorragiaSemLado() {
+  return {
+    tipo_consulta: 'retorno',
+    dados: {
+      biomicroscopia: '[CONFIRMAR OLHO AFETADO] hemorragia subconjuntival, córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente',
+      diagnostico: 'H113 - Hemorragia subconjuntival - confirmar olho\nH527 - Transtorno da refração NE'
+    },
+    injectExamesNormais: false
+  };
+}
+
+test('[LADO-ANAMNESE-1] trauma na face direita contado na história vira OD na biomicroscopia e no diagnóstico', () => {
+  const decision = DecisionEngine.buildDecision(_rawHemorragiaSemLado(), {
+    transcribedText: 'nao lembro direito como aconteceu, foi acidente de carro, bati o lado direito do rosto e o olho ficou vermelho. vamos examinar, tem uma hemorragia subconjuntival, a cornea ta transparente, a pupila reagindo, o resto ta tudo tranquilo. a visao com oculos melhora um pouco a noite, vou fazer a receita do oculos',
+    hookFlags: {}
+  });
+  const d = decision.clonedAIResponse.dados;
+  expect(d.biomicroscopia).toBe('OD: hemorragia subconjuntival, córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente');
+  expect(d.diagnostico).toBe('H113 - Hemorragia subconjuntival OD\nH527 - Transtorno da refração NE');
+  expect(decision.guardsApplied.some(g => /Lado do achado unilateral tirado da anamnese \(OD\)/.test(g))).toBe(true);
+});
+
+test('[LADO-ANAMNESE-2] "face esquerda" vira OE', () => {
+  const decision = DecisionEngine.buildDecision(_rawHemorragiaSemLado(), {
+    transcribedText: 'teve um traumatismo na face esquerda, ta tudo inchado',
+    hookFlags: {}
+  });
+  expect(decision.clonedAIResponse.dados.diagnostico).toContain('H113 - Hemorragia subconjuntival OE');
+  expect(decision.clonedAIResponse.dados.biomicroscopia.startsWith('OE: hemorragia')).toBe(true);
+});
+
+test('[LADO-ANAMNESE-3] "direito" como advérbio não é lado: o aviso fica', () => {
+  const decision = DecisionEngine.buildDecision(_rawHemorragiaSemLado(), {
+    transcribedText: 'boa pergunta nao sei direito, nao lembro direito como que aconteceu, nao da para ver direito. deve ter batido de lado',
+    hookFlags: {}
+  });
+  const d = decision.clonedAIResponse.dados;
+  expect(d.biomicroscopia).toContain('[CONFIRMAR OLHO AFETADO]');
+  expect(d.diagnostico).toContain('H113 - Hemorragia subconjuntival - confirmar olho');
+});
+
+test('[LADO-ANAMNESE-4] os dois lados ditos = ambíguo: o aviso fica', () => {
+  const decision = DecisionEngine.buildDecision(_rawHemorragiaSemLado(), {
+    transcribedText: 'bateu o lado direito do rosto mas o olho esquerdo que ficou vermelho',
+    hookFlags: {}
+  });
+  const d = decision.clonedAIResponse.dados;
+  expect(d.biomicroscopia).toContain('[CONFIRMAR OLHO AFETADO]');
+  expect(d.diagnostico).toContain('- confirmar olho');
+});
+
+test('[LADO-ANAMNESE-5] achado bilateral-capaz (catarata) não herda o lado da anamnese', () => {
+  const raw = {
+    tipo_consulta: 'primeira_consulta',
+    dados: { diagnostico: 'H259 - Catarata senil NE - confirmar olho' },
+    injectExamesNormais: false
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'o olho direito ta embacado, tem uma cataratinha',
+    hookFlags: {}
+  });
+  expect(decision.clonedAIResponse.dados.diagnostico).toBe('H259 - Catarata senil NE - confirmar olho');
+});
+
+test('[LADO-ANAMNESE-6] lado já escrito pelo modelo e oposto ao da fala: não troca', () => {
+  const raw = {
+    tipo_consulta: 'retorno',
+    dados: { biomicroscopia: '[CONFIRMAR OLHO AFETADO] OE: erosão de córnea traumática' },
+    injectExamesNormais: false
+  };
+  const decision = DecisionEngine.buildDecision(raw, {
+    transcribedText: 'o cisco caiu no olho direito',
+    hookFlags: {}
+  });
+  expect(decision.clonedAIResponse.dados.biomicroscopia).toBe('[CONFIRMAR OLHO AFETADO] OE: erosão de córnea traumática');
+});
+
 test('[FUNDO-NERVO-AO-1] fundoscopia com [CONFIRMAR OLHO AFETADO] e tamanho do nervo sem lado vira AO', () => {
   const raw = {
     tipo_consulta: 'primeira_consulta',

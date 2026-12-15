@@ -42,14 +42,15 @@ Lista conferida com o código em 2026-11-15 (o teste `[VAULT-3]` compara nome e 
 24. `_guardPseudofaciaSemEvidencia`
 25. `_guardNervoOpticoSemEvidencia`
 26. `_guardNervoSemLateralidadeAO`
-27. `_guardOculosNaConduta`
-28. `_guardPresbiopiaObrigatoria`
-29. `_ordenaOlhosODPrimeiro`
-30. `_guardTratamentoVazioComMedicacao`
-31. `_sombraMedicamentos`
-32. `_reconcileInjectFlags`
-33. `_avisoBiomicroscopiaOrfa`
-34. `_avisoFundoscopiaInterpretativa`
+27. `_guardLadoDaAnamnese`
+28. `_guardOculosNaConduta`
+29. `_guardPresbiopiaObrigatoria`
+30. `_ordenaOlhosODPrimeiro`
+31. `_guardTratamentoVazioComMedicacao`
+32. `_sombraMedicamentos`
+33. `_reconcileInjectFlags`
+34. `_avisoBiomicroscopiaOrfa`
+35. `_avisoFundoscopiaInterpretativa`
 
 ## Texto padrão do tratamento (2026-11-12)
 

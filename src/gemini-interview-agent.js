@@ -1002,6 +1002,8 @@ CAMPOS:
 
   ⚠️ LATERALIDADE DO DIAGNÓSTICO (mesma regra da biomicroscopia):
     • Identificar o olho pela consulta INTEIRA (queixa/HDA + exame), não só pela fala no exame.
+      O lado da face/rosto/pálpebra atingido no trauma vale para o olho do mesmo lado.
+      "direito" como advérbio ("não sei direito") NÃO é lado.
     • Diagnósticos UNILATERAIS POR NATUREZA (trauma, corpo estranho, arranhão/abrasão,
       ceratite/úlcera traumática, hemorragia subconjuntival por trauma) → sufixo "OD" ou "OE"
       conforme o lado; NUNCA "AO" (bilateralizar inventa doença no olho são).
@@ -1613,6 +1615,11 @@ CAMPOS:
       durante o exame, mas também a queixa/HDA. O lado dito na HISTÓRIA vale para a
       biomicroscopia (ex: "o inseto entrou no olho direito", "arranhei esse olho aqui",
       "a poeira caiu no esquerdo" → o achado do exame é nesse mesmo olho).
+    • Trauma de face/periorbitário: o lado da face, rosto, pálpebra, sobrancelha ou órbita
+      atingido vale para o olho do mesmo lado ("bati o lado direito do rosto" + hemorragia
+      subconjuntival → OD), desde que a consulta não cite o outro lado.
+    • "direito" usado como advérbio NÃO é lado ("não sei direito", "não lembro direito",
+      "não dá para ver direito").
     • Usar prefixo "OD" / "OE".
     • Só usar "AO" (ambos os olhos) quando o achado for REALMENTE bilateral e assim
       descrito (blefarite, conjuntivite bilateral, pterígio nos dois olhos, etc.).

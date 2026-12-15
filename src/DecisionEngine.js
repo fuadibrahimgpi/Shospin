@@ -2315,6 +2315,91 @@
     log.push(`Alteração de aspecto/tamanho do nervo óptico sem lateralidade normalizada para AO em ${alterados.join(', ')}`);
   }
 
+  // Lado dito na fala com âncora anatômica (olho, face, rosto, pálpebra...).
+  // "direito" solto NÃO conta: na fala do consultório é quase sempre advérbio
+  // ("não sei direito", "não lembro direito", "não dá para ver direito").
+  const _LADO_ANATOMICO_FALA_RE = /\b(?:olho|olhinho|vista|face|hemiface|rosto|lado|palpebra|sobrancelha|supercilio|bochecha|testa|orbita|tempora)\s+(?:do\s+|da\s+|aqui\s+)?(direit[oa]|esquerd[oa])\b|\b(?:no|do|pro|para\s+o)\s+(?:olho\s+)?(direito|esquerdo)\b/g;
+  // Achados unilaterais por natureza (mesma lista do prompt): só eles herdam o
+  // lado da anamnese. Catarata, glaucoma, refração e nervo ficam de fora.
+  const _ACHADO_UNILATERAL_RE = /trauma|corpo\s+estranho|hemorragia\s+subconjuntival|hiposfagma|abras|erosao|arranh|lacera|hifema|contus|hematoma|equimose|ceratite\s+traumat|ulcera\s+traumat/;
+
+  /** 'OD' | 'OE' | null (nenhum lado, ou os dois lados ditos = ambíguo). */
+  function _ladoUnicoNaFala(falaNorm) {
+    const lados = new Set();
+    let m;
+    _LADO_ANATOMICO_FALA_RE.lastIndex = 0;
+    while ((m = _LADO_ANATOMICO_FALA_RE.exec(falaNorm)) !== null) {
+      const palavra = m[1] || m[2];
+      lados.add(/^direit/.test(palavra) ? 'OD' : 'OE');
+    }
+    return lados.size === 1 ? [...lados][0] : null;
+  }
+
+  /**
+   * Guard: correlação anamnese → exame físico (pedido do médico, 2026-12-15).
+   *
+   * Caso: trauma na face direita contado na história; o modelo deixou
+   * "[CONFIRMAR OLHO AFETADO]" na biomicroscopia e "H113 - Hemorragia
+   * subconjuntival - confirmar olho" porque o lado não apareceu no momento do exame.
+   * Quando a fala inteira cita UM só lado com âncora anatômica (olho, face, rosto...)
+   * e o achado marcado é unilateral por natureza (trauma, hemorragia subconjuntival,
+   * corpo estranho, abrasão...), o marcador vira esse lado.
+   *
+   * Não acrescenta achado: só troca o marcador pelo lado dito. Não escreve a linha
+   * do olho contralateral. Os dois lados ditos, ou nenhum, mantêm o aviso.
+   */
+  function _guardLadoDaAnamnese(cloned, ctx, log) {
+    if (!cloned.dados) return;
+    const fala = _normalizeForGuard(ctx.transcribedText || '');
+    if (!fala) return;
+    const lado = _ladoUnicoNaFala(fala);
+    if (!lado) return;
+
+    const d = cloned.dados;
+    const alterados = [];
+    const MARCADOR = /\[CONFIRMAR OLHO AFETADO\]\s*/i;
+
+    if (typeof d.biomicroscopia === 'string' && MARCADOR.test(d.biomicroscopia) &&
+        _ACHADO_UNILATERAL_RE.test(_normalizeForGuard(d.biomicroscopia))) {
+      const linhas = d.biomicroscopia.split('\n');
+      const marcadas = linhas.filter(l => MARCADOR.test(l));
+      // Outra linha já com OD:/OE: = formato inesperado; não mexe.
+      const outrasComLado = linhas.some(l => !MARCADOR.test(l) && /^\s*(?:OD|OE|AO)\s*:/i.test(l));
+      if (marcadas.length === 1 && !outrasComLado) {
+        const novas = linhas.map((l) => {
+          if (!MARCADOR.test(l)) return l;
+          const resto = l.replace(MARCADOR, '');
+          const pref = resto.match(/^\s*(OD|OE|AO)\s*:\s*/i);
+          if (pref) return pref[1].toUpperCase() === lado ? resto : l;
+          return `${lado}: ${resto.trim()}`;
+        });
+        const novo = novas.join('\n');
+        if (novo !== d.biomicroscopia) {
+          d.biomicroscopia = novo;
+          alterados.push('biomicroscopia');
+        }
+      }
+    }
+
+    if (typeof d.diagnostico === 'string' && /-\s*confirmar\s+olho\b/i.test(d.diagnostico)) {
+      const novoDiag = d.diagnostico
+        .split('\n')
+        .map((linha) => {
+          if (!/\s*-\s*confirmar\s+olho\s*$/i.test(linha)) return linha;
+          if (!_ACHADO_UNILATERAL_RE.test(_normalizeForGuard(linha))) return linha;
+          return `${linha.replace(/\s*-\s*confirmar\s+olho\s*$/i, '').trim()} ${lado}`;
+        })
+        .join('\n');
+      if (novoDiag !== d.diagnostico) {
+        d.diagnostico = novoDiag;
+        alterados.push('diagnostico');
+      }
+    }
+
+    if (!alterados.length) return;
+    log.push(`Lado do achado unilateral tirado da anamnese (${lado}) em ${alterados.join(', ')}`);
+  }
+
   /**
    * Os DOIS olhos já são pseudofácicos?
    *
@@ -3067,6 +3152,7 @@
       rodar('_guardPseudofaciaSemEvidencia', () => _guardPseudofaciaSemEvidencia(cloned, ctx, guardsApplied));
       rodar('_guardNervoOpticoSemEvidencia', () => _guardNervoOpticoSemEvidencia(cloned, ctx, guardsApplied));
       rodar('_guardNervoSemLateralidadeAO', () => _guardNervoSemLateralidadeAO(cloned, ctx, guardsApplied));
+      rodar('_guardLadoDaAnamnese', () => _guardLadoDaAnamnese(cloned, ctx, guardsApplied));
       // Guard de óculos e presbiopia só se não há dilatação
       const flags = ctx.hookFlags || {};
       const dilatacao = !!(cloned.dilatacaoDetectada || flags.dilatacaoDetectada);

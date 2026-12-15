@@ -100,6 +100,8 @@ A lateralidade sai de **toda a consulta**. Se o paciente disse na história que 
 | Lado identificável (história **ou** exame) | `OD:` **ou** `OE:` com o achado + linha do contralateral como `olho calmo`. **Nunca `AO:`**. |
 | Lado impossível de determinar em toda a consulta | Prefixar com `[CONFIRMAR OLHO AFETADO] `, descrever **só** o olho afetado, **sem** linha do contralateral. Não assumir `AO`. |
 
+**Lado vindo da anamnese (regra do médico, 2026-12-15).** O lado do trauma contado na história vale para o olho do mesmo lado: "bati o lado direito do rosto" + hemorragia subconjuntival → `OD`. "direito" como advérbio ("não sei direito", "não lembro direito") não é lado. Se o modelo ainda deixar `[CONFIRMAR OLHO AFETADO]` / ` - confirmar olho` num achado unilateral por natureza e a fala inteira citar **um só** lado com âncora anatômica (olho, face, rosto, pálpebra, sobrancelha, órbita...), o guard `_guardLadoDaAnamnese` (`src/DecisionEngine.js`) troca o marcador por esse lado, sem escrever a linha do contralateral. Os dois lados ditos, ou nenhum, mantêm o aviso.
+
 > `AO` nunca é "fallback seguro" para achado traumático — descrever nos dois olhos inventa lesão no olho são (origem: log 2026-07-27).
 
 O mesmo vale para o `diagnostico`: `"H161 - Ceratite traumática OD"` — nunca `AO`; lado indeterminável → `"H161 - Ceratite traumática - confirmar olho"`. Sem parênteses no diagnóstico (regra do médico, 2026-10-29); usar " - ", nunca vírgula (o painel divide o campo por vírgula e buscaria "confirmar olho" como CID).

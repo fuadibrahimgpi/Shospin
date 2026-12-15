@@ -40,7 +40,7 @@ const MENSAGENS = {
     injectAll:                 'injeta a consulta inteira → { success, warnings?, readback? }',
     injectExamesNormais:       'biomicroscopia/fundoscopia padrão durante a gravação → { success }',
     injectReceitaOlhoIrritado: 'receita padrão de olho irritado → { success }',
-    injectReceitaTextoPadrao:  'texto padrão de receita salvo no SHOSP, pelo nome exato; imprime se data.imprimir → { success, modelo?, impresso?, reason?, disponiveis?, diag?, error? }',
+    injectReceitaTextoPadrao:  'texto padrão de receita salvo no SHOSP, pelo nome exato (data.modelo: nome ou lista de grafias do mesmo texto); imprime se data.imprimir → { success, modelo?, impresso?, reason?, disponiveis?, diag?, error? }',
     injectReceitaOculos:       'copia Refração Dinâmica para Receita de óculos durante a gravação; imprime se data.imprimir → { success, copied?, impresso?, modalConfirmado?, reason?, printReason?, printDiag?, writtenCount?, skippedCount?, error? }',
     injectRefracaoEstatica:    'só o bloco Refração ESTÁTICA (pós-dilatação) → { success, diag }',
     injectOctLaudo:            'laudo de OCT no campo OCT da aba Glaucoma → { success, campo?, readback?, ocupado? }',

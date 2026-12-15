@@ -563,6 +563,13 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > antigo lia os menus de fonte/tamanho do editor (log 2026-12-11) e ignorava menus flutuantes
 > sem `aria-controls` (log 2026-12-14). Testes `[TEXTO-PADRAO-1..2]`.
 > "blefalite" (erro de voz) é lido como blefarite (normalizeText e DecisionEngine).
+> **Só higiene palpebral + lubrificante (2026-12-15):** sem compressa, higiene (xampu/shampoo/
+> higiene/lavar ou limpar cílios ou pálpebras) e lubrificante (palavra ou marca do léxico) ditos
+> a até ~250 caracteres um do outro dão a variante `higiene`, texto padrão `RX XMP CRM` (o
+> médico disse assim; a grafia `RX XPM CRM` também vale — `data.modelo` aceita lista de grafias).
+> Não vale com compressa válida na mesma orientação (pacote completo), lubrificante negado,
+> relato do que já usa ("está usando higiene e lubrificante") ou colírio de antibiótico +
+> corticoide. Mesma janela de 12 s, impressão e disparo único. Testes `[BLEF-HIG-1..4]`, `[REC-BLEF-HIG-1]`.
 
 ### LENTE_LIMPA_COMMANDS
 ```

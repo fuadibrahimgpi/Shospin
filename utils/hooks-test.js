@@ -2440,6 +2440,59 @@ test('[BLEF-TRAT-10] resetSession cancela timer pendente da consulta anterior', 
   expect(ctx._blefTrat.length).toBe(0);
 });
 
+// Só higiene palpebral + lubrificante, sem compressa (pedido do médico 2026-12-15)
+test('[BLEF-HIG-1] higiene palpebral + lubrificante sem compressa: variante higiene', () => {
+  for (const f of [
+    'vai lavar os cilios com shampoo de nenem e pingar o lubrificante quatro vezes ao dia',
+    'faz a higiene das palpebras com xampu infantil e usa colirio lubrificante',
+    'higiene palpebral com shampoo e systane de seis em seis horas',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    expect(ctx._blefTrat.length).toBe(0);           // espera a janela, como a blefarite
+    flushTimeouts();
+    if (ctx._blefTrat.join(',') !== 'higiene') throw new Error(`variante errada: "${f}" → ${ctx._blefTrat}`);
+  }
+});
+
+test('[BLEF-HIG-2] compressa dita junto (antes ou dentro da janela) vira o pacote completo', () => {
+  speakSemCaptura('faz compressa morna lava os cilios com shampoo e pinga o lubrificante');
+  flushTimeouts();
+  expect(ctx._blefTrat.join(',')).toBe('simples');
+
+  resetState();
+  const t1 = 'lava os cilios com shampoo e pinga o lubrificante';
+  speakSemCaptura(t1);
+  speakSemCaptura(t1 + ' e faz compressa morna antes');
+  flushTimeouts();
+  expect(ctx._blefTrat.join(',')).toBe('simples');  // uma inserção só, já o pacote completo
+});
+
+test('[BLEF-HIG-3] não dispara: só um dos dois, lubrificante negado, relato do que já usa, colírio com antibiótico e corticoide', () => {
+  for (const f of [
+    'pinga o lubrificante quatro vezes ao dia',
+    'lava os cilios com shampoo de nenem',
+    'faz higiene com shampoo nao precisa de lubrificante',
+    'ela esta usando higiene e lubrificante desde o mes passado',
+    'faz higiene com shampoo lubrificante e associacao de antibiotico com corticoide tres vezes ao dia',
+    'higiene com shampoo no calazio e lubrificante',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    flushTimeouts();
+    if (ctx._blefTrat.length !== 0) throw new Error(`disparou indevidamente: "${f}" → ${ctx._blefTrat}`);
+  }
+});
+
+test('[BLEF-HIG-4] encerramento antes do prazo insere a variante higiene no flush', () => {
+  const t1 = 'lava os cilios com shampoo e pinga o lubrificante';
+  speakSemCaptura(t1);
+  ctx._BRIDGE.isRecording = false;
+  flushTimeouts();
+  expect(ctx._BRIDGE.flushReceitaBlefaritePendente(t1 + ' retorno em tres meses')).toBe(true);
+  expect(ctx._blefTrat.join(',')).toBe('higiene');
+});
+
 // 2026-09-29 — nervo óptico/H400 fabricado a partir de exemplo do prompt
 noiseTest('[NERVO-1] sem fala de nervo/glaucoma/pressão → H400 e fundoscopia de nervo removidos', () => {
   const raw = { tipo_consulta: 'retorno', dados: {

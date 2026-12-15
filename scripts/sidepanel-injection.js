@@ -1619,7 +1619,7 @@ async function injectReceitaOlhoIrritadoDirect() {
  * Tratamento da blefarite durante a gravação: escolhe no SHOSP o texto padrão
  * da receita (RECEITA_BLEFARITE_MODELOS) pelo nome exato e, se
  * RECEITA_BLEFARITE_IMPRIMIR, manda imprimir logo depois (só se o texto entrou).
- * @param {'simples'|'colirio'} variante
+ * @param {'simples'|'colirio'|'higiene'} variante
  * @returns {Promise<boolean>} true se o texto padrão foi inserido
  */
 async function injectReceitaBlefariteDirect(variante) {
@@ -1649,7 +1649,9 @@ async function injectReceitaBlefariteDirect(variante) {
     console.log(`[ReceitaBlefarite] Texto padrão inserido: "${modelo}" (variante ${variante})${response.impresso ? ' e enviado para impressão' : ''}`);
     statusText.textContent = variante === 'colirio'
       ? `${pref} (receita da blefarite com colírio inserida${response.impresso ? ' e impressa' : ''})`
-      : `${pref} (receita da blefarite inserida${response.impresso ? ' e impressa' : ''})`;
+      : variante === 'higiene'
+        ? `${pref} (receita de higiene + lubrificante inserida${response.impresso ? ' e impressa' : ''})`
+        : `${pref} (receita da blefarite inserida${response.impresso ? ' e impressa' : ''})`;
     voltar(3000);
     return true;
   }

@@ -1061,7 +1061,52 @@ function detectaTratamentoBlefariteNaFala(text) {
     if (!BLEF_TRAT_CUIDADO_RE.test(janela)) continue;
     achados.push({ idx, label: _varianteTratamentoBlefarite(t.slice(Math.max(0, idx - 200))) });
   }
-  return achados;
+
+  // Só higiene palpebral + lubrificante, SEM compressa (pedido do médico em
+  // 2026-12-15): variante 'higiene' (texto padrão próprio). As duas coisas têm
+  // de ser ditas perto uma da outra. Não vale se há compressa válida na mesma
+  // orientação (aí é o pacote completo), se o colírio de antibiótico +
+  // corticoide foi dito (nenhum modelo de higiene tem colírio) nem se é relato
+  // do que o paciente já usa ("esta usando higiene e lubrificante").
+  BLEF_HIG_CUIDADO_RE.lastIndex = 0;
+  let h;
+  while ((h = BLEF_HIG_CUIDADO_RE.exec(t)) !== null) {
+    const idx = h.index;
+    const janela = t.slice(Math.max(0, idx - 250), idx + 250);
+    if (!_temLubrificanteNaJanela(janela)) continue;
+    if (BLEF_HIG_RELATO_RE.test(t.slice(Math.max(0, idx - 40), idx))) continue;
+    if (achados.some(a => a.idx >= idx - 300 && a.idx <= idx + 400)) continue;
+    if (_varianteTratamentoBlefarite(t.slice(Math.max(0, idx - 200), idx + 400)) === 'colirio') continue;
+    if (achados.some(a => a.label === 'higiene' && Math.abs(a.idx - idx) < 250)) continue;
+    achados.push({ idx, label: 'higiene' });
+  }
+  return achados.sort((a, b) => a.idx - b.idx);
+}
+
+// Higiene palpebral dita (xampu/shampoo/higiene/limpar os cílios ou pálpebras).
+const BLEF_HIG_CUIDADO_RE = /\b(?:xampu|shampoo|shampu|higiene|sabonete|blephagel|blefagel)\b|\b(?:lav|limp)\w*\s+(?:\w+\s+){0,3}(?:cilios?|palpebras?|bordo)\b/g;
+// Lubrificante dito pela palavra; nomes comerciais vêm do léxico (classe lubrificante).
+const BLEF_HIG_LUBRIF_RE = /\blubrific\w*|\blagrimas?\s+artificia/g;
+const BLEF_HIG_LUBRIF_NEGADO_RE = /\b(?:nao|sem|parar?|pare|suspend\w*|tirar)\b(?:\s+\w+){0,3}\s*$/;
+// Relato do que o paciente já faz, não prescrição.
+const BLEF_HIG_RELATO_RE = /\b(?:esta|estava|vem|ja|tava)\s+(?:\w+\s+)?(?:usando|fazendo)\b(?:\s+\w+){0,3}\s*$|\b(?:usou|fez|fazia|usava)\b(?:\s+\w+){0,3}\s*$/;
+
+function _temLubrificanteNaJanela(janela) {
+  BLEF_HIG_LUBRIF_RE.lastIndex = 0;
+  let m;
+  while ((m = BLEF_HIG_LUBRIF_RE.exec(janela)) !== null) {
+    if (!BLEF_HIG_LUBRIF_NEGADO_RE.test(janela.slice(Math.max(0, m.index - 30), m.index))) return true;
+  }
+  const Lex = typeof globalThis !== 'undefined' ? globalThis.MedicamentosLexico : null;
+  if (Lex && typeof Lex.encontrarMedicamentos === 'function') {
+    for (const a of Lex.encontrarMedicamentos(janela)) {
+      if (a.classe !== 'lubrificante') continue;
+      const i = typeof a.indice === 'number' ? a.indice : -1;
+      if (i >= 0 && BLEF_HIG_LUBRIF_NEGADO_RE.test(janela.slice(Math.max(0, i - 30), i))) continue;
+      return true;
+    }
+  }
+  return false;
 }
 
 function _varianteTratamentoBlefarite(trecho) {

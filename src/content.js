@@ -3197,13 +3197,17 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
       // Usado pelo gatilho do tratamento da blefarite (2026-12-11).
       (async () => {
         try {
-          const alvo = String((message.data && message.data.modelo) || '').replace(/\s+/g, ' ').trim().toUpperCase();
-          if (!alvo) { sendResponse({ success: false, reason: 'modelo_vazio' }); return; }
+          // data.modelo: um nome ou uma lista de grafias aceitas do MESMO texto.
+          const brutos = Array.isArray(message.data && message.data.modelo)
+            ? message.data.modelo : [message.data && message.data.modelo];
+          const alvos = brutos.map(m => String(m || '').replace(/\s+/g, ' ').trim().toUpperCase()).filter(Boolean);
+          if (!alvos.length) { sendResponse({ success: false, reason: 'modelo_vazio' }); return; }
           const { tab, painel } = _abaReceitasPlural();
           if (!tab) { sendResponse({ success: false, reason: 'tab_not_found' }); return; }
           tab.click();
           await new Promise(r => setTimeout(r, 500));
-          const r = await _escolherTextoPadraoReceita(n => n === alvo, painel);
+          const r = await _escolherTextoPadraoReceita(n => alvos.includes(n), painel);
+          const alvo = (r && r.nome) || alvos[0];
           if (!r.ok) { sendResponse({ success: false, ...r }); return; }
           // Impressão só depois de o texto entrar, e só se o painel pedir.
           // Botão "Imprimir" do painel da aba Receitas (o id se repete no SHOSP).

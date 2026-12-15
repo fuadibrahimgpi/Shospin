@@ -78,7 +78,12 @@ function _comRetentativaReceitaOculos(resultado) {
 // Janela fixa de espera para o médico ditar eventual colírio após a orientação (ms).
 const BLEF_TRAT_ESPERA_MS = 12000;
 let _receitaBlefariteTimer = null;
-let _receitaBlefaritePendente = null; // { variante: 'simples'|'colirio', fimDoTexto: number }
+let _receitaBlefaritePendente = null; // { variante: 'simples'|'colirio'|'higiene', fimDoTexto: number }
+
+/** Variante conhecida da receita da blefarite; qualquer outra vira 'simples'. */
+function _varianteReceitaBlefarite(v) {
+  return v === 'colirio' || v === 'higiene' ? v : 'simples';
+}
 
 /** Cancela qualquer espera pendente da receita da blefarite. */
 function cancelarReceitaBlefaritePendente() {
@@ -103,7 +108,9 @@ function _executarReceitaBlefaritePendente(origem) {
   if (isRecording && typeof statusText !== 'undefined' && statusText) {
     statusText.textContent = variante === 'colirio'
       ? 'Blefarite! Inserindo receita com colírio...'
-      : 'Blefarite! Inserindo receita...';
+      : variante === 'higiene'
+        ? 'Higiene + lubrificante! Inserindo receita...'
+        : 'Blefarite! Inserindo receita...';
     statusText.style.color = '#eab308';
   }
   let r;
@@ -127,7 +134,7 @@ function _executarReceitaBlefaritePendente(origem) {
  */
 function _armarReceitaBlefarite(text, variante) {
   const fimDoTexto = typeof text === 'string' ? text.length : 0;
-  const v = variante === 'colirio' ? 'colirio' : 'simples';
+  const v = _varianteReceitaBlefarite(variante);
   if (_receitaBlefariteTimer) {
     if (_receitaBlefaritePendente) {
       _receitaBlefaritePendente.variante = v;
@@ -169,7 +176,7 @@ function flushReceitaBlefaritePendente(textoFinal) {
     try { achados = ClinicalTriggers.detectaTratamentoBlefariteNaFala(textoFinal) || []; } catch (_e) { achados = []; }
     const valido = achados.find(h => h && typeof h.idx === 'number' && h.idx >= minOff);
     if (valido) {
-      _receitaBlefaritePendente.variante = valido.label === 'colirio' ? 'colirio' : 'simples';
+      _receitaBlefaritePendente.variante = _varianteReceitaBlefarite(valido.label);
       const normLen = typeof normalizeText === 'function' ? normalizeText(textoFinal).length : textoFinal.length;
       _receitaBlefaritePendente.fimDoTexto = Math.max(_receitaBlefaritePendente.fimDoTexto, normLen);
     }
@@ -369,7 +376,7 @@ const VOICE_HOOKS = [
     minOffset: (s) => s.receitaBlefariteOffset,
     guard: (s) => s.receitaBlefariteInjetada || s.receitaOlhoIrritadoInjetada,
     onMatch: (text, s, variante) => {
-      _armarReceitaBlefarite(text, variante === 'colirio' ? 'colirio' : 'simples');
+      _armarReceitaBlefarite(text, _varianteReceitaBlefarite(variante));
       return null;
     },
   },

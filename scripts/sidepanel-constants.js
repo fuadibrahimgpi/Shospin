@@ -395,12 +395,12 @@ const LENTE_OPACIDADE_CAPSULA = 'pseudofacia, opacidade de cápsula posterior';
 // simples: compressa + xampu + lubrificante + ômega 3; colirio: + antibiótico com
 // corticoide. Informados pelo médico em 2026-12-11.
 // higiene: só higiene palpebral + lubrificante, sem compressa (pedido do médico
-// em 2026-12-15, nome dito "RX XMP CRM"). Como os outros modelos escrevem o
-// xampu "XPM", as duas grafias valem; nenhuma outra.
+// em 2026-12-15). Nome conferido na lista do SHOSP em 2026-12-15 (lubrificante
+// até 8x/dia + xampu infantil 3x/dia).
 const RECEITA_BLEFARITE_MODELOS = Object.freeze({
   simples: 'RX BFL CRM CMP OMG',
   colirio: 'RX XPM MXT CRM CMP OMG',
-  higiene: Object.freeze(['RX XMP CRM', 'RX XPM CRM']),
+  higiene: 'RX XMP CRM',
 });
 // Depois de inserir a receita da blefarite, já manda imprimir (pedido do médico,
 // 2026-12-11). Só imprime se o texto padrão entrou.

@@ -11639,14 +11639,14 @@ await testAsync('[REC-BLEF-IMPR-1] receita da blefarite pede impressão junto e 
     expect(trecho.includes('message.data && message.data.imprimir')).toBe(true);
   });
 
-await testAsync('[REC-BLEF-HIG-1] higiene + lubrificante pede o texto "RX XMP CRM" (ou grafia XPM) e o content aceita qualquer das grafias', async () => {
+await testAsync('[REC-BLEF-HIG-1] higiene + lubrificante pede o texto "RX XMP CRM" (nome conferido no SHOSP) e o content aceita lista de grafias', async () => {
     const vm3 = require('vm');
     const consts = readSrcNormalized('scripts', 'sidepanel-constants.js');
     const ini = consts.indexOf('const RECEITA_BLEFARITE_MODELOS');
     const cx = {};
     vm3.createContext(cx);
     vm3.runInContext(consts.slice(ini, consts.indexOf('});', ini) + 3) + '\nthis.M = RECEITA_BLEFARITE_MODELOS;', cx);
-    expect(Array.from(cx.M.higiene)).toEqual(['RX XMP CRM', 'RX XPM CRM']);
+    expect(cx.M.higiene).toBe('RX XMP CRM');
     expect(cx.M.simples).toBe('RX BFL CRM CMP OMG');
     const enviados = [];
     const sb = {
@@ -11654,13 +11654,13 @@ await testAsync('[REC-BLEF-HIG-1] higiene + lubrificante pede o texto "RX XMP CR
       console: { log: () => {}, warn: () => {} },
       RECEITA_BLEFARITE_MODELOS: cx.M, RECEITA_BLEFARITE_IMPRIMIR: true,
       _getShospTab: async () => ({ id: 7 }),
-      sendToTab: async (id, msg) => { enviados.push(msg); return { success: true, modelo: 'RX XPM CRM', impresso: true }; },
+      sendToTab: async (id, msg) => { enviados.push(msg); return { success: true, modelo: 'RX XMP CRM', impresso: true }; },
       setTimeout: () => 0, JSON,
     };
     vm3.createContext(sb);
     vm3.runInContext('async ' + _extractFn(injectionJsSource, 'injectReceitaBlefariteDirect'), sb);
     expect(await sb.injectReceitaBlefariteDirect('higiene')).toBe(true);
-    expect(Array.from(enviados[0].data.modelo)).toEqual(['RX XMP CRM', 'RX XPM CRM']);
+    expect(enviados[0].data.modelo).toBe('RX XMP CRM');
     expect(enviados[0].data.imprimir).toBe(true);
     expect(sb.statusText.textContent).toContain('higiene + lubrificante');
     // content: lista de grafias, comparada por igualdade a cada nome da lista do SHOSP

@@ -565,8 +565,8 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > "blefalite" (erro de voz) é lido como blefarite (normalizeText e DecisionEngine).
 > **Só higiene palpebral + lubrificante (2026-12-15):** sem compressa, higiene (xampu/shampoo/
 > higiene/lavar ou limpar cílios ou pálpebras) e lubrificante (palavra ou marca do léxico) ditos
-> a até ~250 caracteres um do outro dão a variante `higiene`, texto padrão `RX XMP CRM` (o
-> médico disse assim; a grafia `RX XPM CRM` também vale — `data.modelo` aceita lista de grafias).
+> a até ~250 caracteres um do outro dão a variante `higiene`, texto padrão `RX XMP CRM` (nome
+> conferido na lista do SHOSP em 2026-12-15; `data.modelo` também aceita lista de grafias).
 > Não vale com compressa válida na mesma orientação (pacote completo), lubrificante negado,
 > relato do que já usa ("está usando higiene e lubrificante") ou colírio de antibiótico +
 > corticoide. Mesma janela de 12 s, impressão e disparo único. Testes `[BLEF-HIG-1..4]`, `[REC-BLEF-HIG-1]`.

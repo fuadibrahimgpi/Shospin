@@ -11829,7 +11829,7 @@ await testAsync('[REC-BLEF-ONSTOP-1] receita da blefarite no encerramento usa pr
     expect(btn.eventos.indexOf('mouseup') >= 0 && btn.eventos.indexOf('mouseup') < btn.eventos.indexOf('click')).toBe(true);
   });
 
-  await testAsync('[IMPRIMIR-PDF-1] depois do Imprimir, espera a prévia NOVA em PDF carregar e manda imprimir (mapeado ao vivo 2026-12-15)', async () => {
+  await testAsync('[IMPRIMIR-PDF-1] depois do Imprimir, espera a prévia NOVA em PDF carregar, manda imprimir e fecha a prévia (mapeado ao vivo 2026-12-15)', async () => {
     const vm2 = require('vm');
     const mkFrame = (pronto) => {
       const f = { prints: 0, contentDocument: { readyState: pronto ? 'complete' : 'loading', contentType: 'application/pdf' } };
@@ -11844,9 +11844,15 @@ await testAsync('[REC-BLEF-ONSTOP-1] receita da blefarite no encerramento usa pr
     };
     vm2.createContext(sb);
     vm2.runInContext(_extractFn(contentJsSource, '_previasAbertas'), sb);
+    vm2.runInContext(_extractFn(contentJsSource, '_fecharPrevia'), sb);
     vm2.runInContext('async ' + _extractFn(contentJsSource, '_imprimirPdfDaPrevia'), sb);
     const antes = sb._previasAbertas();
     const nova = mkFrame(false);
+    // popup do SHOSP: o "X" fica dois níveis acima do iframe
+    const xOutro = { cliques: 0, getAttribute: () => "fechaDiv('divPopUpAlert')", click() { this.cliques++; } };
+    const xPrevia = { cliques: 0, getAttribute: () => "fechaDiv($('#divRelatorioExibicao').parent().parent().attr('id'))", click() { this.cliques++; } };
+    const popup = { parentElement: null, querySelectorAll: (s) => (s === '.icon-cross' ? [xOutro, xPrevia] : []) };
+    nova.parentElement = { parentElement: popup, querySelectorAll: () => [] };
     setTimeout(() => frames.push(nova), 100);                                   // SHOSP abre o popup
     setTimeout(() => { nova.contentDocument.readyState = 'complete'; }, 400);   // PDF carrega
     const r = await sb._imprimirPdfDaPrevia(antes, 4000);
@@ -11854,6 +11860,10 @@ await testAsync('[REC-BLEF-ONSTOP-1] receita da blefarite no encerramento usa pr
     expect(r.impresso).toBe(true);
     expect(nova.prints).toBe(1);
     expect(velha.prints).toBe(0);                  // nunca imprime a prévia antiga
+    expect(xPrevia.cliques).toBe(0);               // só fecha depois de imprimir, com folga
+    await new Promise(res => setTimeout(res, 1600));
+    expect(xPrevia.cliques).toBe(1);               // fecha a prévia pelo X do SHOSP
+    expect(xOutro.cliques).toBe(0);
 
     // Sem prévia nova no prazo: não imprime nada e diz por quê.
     const r2 = await sb._imprimirPdfDaPrevia(sb._previasAbertas(), 600);

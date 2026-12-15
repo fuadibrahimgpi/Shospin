@@ -2187,6 +2187,21 @@ function _previasAbertas() {
  * @param {Set<Element>} antes iframes de prévia que já existiam antes do clique
  * @param {number} [prazoMs]
  */
+/**
+ * Fecha o popup da prévia pelo "X" do próprio SHOSP (mapeado 2026-12-15:
+ * span.icon-cross com onclick fechaDiv(...divRelatorioExibicao...)), subindo
+ * a partir do iframe para não fechar outro popup.
+ */
+function _fecharPrevia(iframe) {
+  let p = iframe && iframe.parentElement;
+  for (let i = 0; p && i < 8; i++, p = p.parentElement) {
+    if (typeof p.querySelectorAll !== 'function') continue;
+    const x = Array.from(p.querySelectorAll('.icon-cross')).find(el => /divRelatorioExibicao/.test(String((el.getAttribute && el.getAttribute('onclick')) || '')));
+    if (x) { x.click(); return true; }
+  }
+  return false;
+}
+
 async function _imprimirPdfDaPrevia(antes, prazoMs) {
   const jaHavia = antes instanceof Set ? antes : new Set();
   const prazo = Date.now() + (prazoMs || 15000);
@@ -2205,6 +2220,10 @@ async function _imprimirPdfDaPrevia(antes, prazoMs) {
         // janela do Chrome está aberta, e a resposta ao painel não pode esperar.
         setTimeout(() => {
           try { janela.print(); } catch (e) { contentLogger.warn('[Impressao] print() da prévia falhou:', e && e.message); }
+          // Depois de imprimir, fecha a prévia (pedido do médico, 2026-12-15).
+          // Com --kiosk-printing o print() só volta depois de mandar à
+          // impressora; a folga cobre o envio antes de remover o PDF.
+          setTimeout(() => _fecharPrevia(nova), 1500);
         }, 0);
         return { impresso: true, reason: null };
       }

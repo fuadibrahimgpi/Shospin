@@ -85,6 +85,23 @@ function _varianteReceitaBlefarite(v) {
   return v === 'colirio' || v === 'higiene' ? v : 'simples';
 }
 
+/** Trecho da fala (já corrigida) em volta da orientação que valeu, para o log. */
+function _trechoTratamentoBlefarite(text) {
+  try {
+    if (typeof text !== 'string' || !text ||
+        typeof ClinicalTriggers === 'undefined' ||
+        typeof ClinicalTriggers.detectaTratamentoBlefariteNaFala !== 'function') return '';
+    const minOff = (SessionFlags && SessionFlags.receitaBlefariteOffset) || 0;
+    const achado = (ClinicalTriggers.detectaTratamentoBlefariteNaFala(text) || []).find(h => h && h.idx >= minOff);
+    if (!achado) return '';
+    const base = typeof ClinicalTriggers.corrigirCompressaVoz === 'function' && typeof normalizeText === 'function'
+      ? ClinicalTriggers.corrigirCompressaVoz(normalizeText(text)) : text;
+    return base.slice(Math.max(0, achado.idx - 120), achado.idx + 200);
+  } catch (_e) {
+    return '';
+  }
+}
+
 /** Cancela qualquer espera pendente da receita da blefarite. */
 function cancelarReceitaBlefaritePendente() {
   if (_receitaBlefariteTimer) {
@@ -137,13 +154,18 @@ function _armarReceitaBlefarite(text, variante) {
   const v = _varianteReceitaBlefarite(variante);
   if (_receitaBlefariteTimer) {
     if (_receitaBlefaritePendente) {
+      if (_receitaBlefaritePendente.variante !== v) {
+        console.log(`[Hook] Tratamento da blefarite: variante ${_receitaBlefaritePendente.variante} → ${v} | trecho: "${_trechoTratamentoBlefarite(text)}"`);
+      }
       _receitaBlefaritePendente.variante = v;
       _receitaBlefaritePendente.fimDoTexto = Math.max(_receitaBlefaritePendente.fimDoTexto, fimDoTexto);
     }
     return;
   }
   _receitaBlefaritePendente = { variante: v, fimDoTexto };
-  console.log(`[Hook] Tratamento da blefarite detectado — receita armada (aguardando ${BLEF_TRAT_ESPERA_MS / 1000}s para eventual colírio).`);
+  // O log [Speech] corta a fala em 120 caracteres; aqui vai o trecho que valeu,
+  // para conferir depois por que a variante foi essa (log 2026-12-15).
+  console.log(`[Hook] Tratamento da blefarite detectado — variante ${v}, receita armada (aguardando ${BLEF_TRAT_ESPERA_MS / 1000}s para eventual colírio) | trecho: "${_trechoTratamentoBlefarite(text)}"`);
   _receitaBlefariteTimer = setTimeout(() => {
     _receitaBlefariteTimer = null;
     // Se a gravação já parou, NÃO descarta _receitaBlefaritePendente:

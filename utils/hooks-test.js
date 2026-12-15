@@ -2493,6 +2493,15 @@ test('[BLEF-HIG-4] encerramento antes do prazo insere a variante higiene no flus
   expect(ctx._blefTrat.join(',')).toBe('higiene');
 });
 
+test('[BLEF-LOG-1] log do disparo traz o trecho que valeu (o log [Speech] corta em 120 caracteres; log 2026-12-15)', () => {
+  const fn = ctx._trechoTratamentoBlefarite || (ctx._BRIDGE && ctx._BRIDGE._trechoTratamentoBlefarite);
+  if (typeof fn !== 'function') throw new Error('_trechoTratamentoBlefarite não está no escopo do painel');
+  const t = 'eu vou escrever aqui faz com pressa de agua morna e depois faz uma espuma na mao e lava bem os cilios';
+  const trecho = fn(t);
+  expect(trecho.includes('compressa de agua morna')).toBe(true);
+  expect(fn('estou com pressa hoje')).toBe('');
+});
+
 // 2026-09-29 — nervo óptico/H400 fabricado a partir de exemplo do prompt
 noiseTest('[NERVO-1] sem fala de nervo/glaucoma/pressão → H400 e fundoscopia de nervo removidos', () => {
   const raw = { tipo_consulta: 'retorno', dados: {

@@ -2120,7 +2120,48 @@ if (!window.__shospInjectedCids || window.__shospInjectedCidsUrl !== location.hr
  * @param {(nome:string)=>boolean} casa recebe o nome em MAIÚSCULAS e sem espaços extras
  * @returns {Promise<{ok:boolean, nome?:string, reason?:string, disponiveis?:string[], diag?:object}>}
  */
-async function _escolherTextoPadraoReceita(casa) {
+/**
+ * Aba "Receitas" (plural) do prontuário e o painel dela.
+ *
+ * Mapeado no SHOSP em 2026-12-15 (código do próprio SHOSP, _global-babel.js):
+ * cada categoria personalizada vira a aba `tdCadastro-<N>` (title = nome) e o
+ * painel `divCadastro-<N>`, com seu próprio editor Froala, seu botão
+ * `texto_padrao-<k>` e seu botão "Imprimir". Prefere a aba de título exato
+ * "Receitas"; sem ela, cai no mapeamento por palavra-chave.
+ *
+ * @returns {{tab: Element|null, painel: Element|null}}
+ */
+function _abaReceitasPlural() {
+  const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+  const abas = Array.from(document.querySelectorAll('[id^="tdCadastro-"]'));
+  let tab = abas.find(a => norm(a.getAttribute && a.getAttribute('title')) === 'receitas' || norm(a.textContent) === 'receitas') || null;
+  if (!tab) {
+    const tabId = fieldDetector.getTabId('receitas');
+    tab = tabId ? document.getElementById(tabId) : null;
+  }
+  const sufixo = tab && tab.id ? String(tab.id).replace(/^tdCadastro-/, '') : '';
+  const painel = sufixo ? document.getElementById('divCadastro-' + sufixo) : null;
+  return { tab, painel };
+}
+
+/**
+ * Botão "Imprimir" DO PAINEL da aba Receitas.
+ *
+ * O SHOSP repete o id `imprimirAtestado_botao` em TODAS as categorias e no
+ * atestado: `document.getElementById` pegava o primeiro da página, que pode ser
+ * de outra aba (imprimia outra coisa ou nada). Esse botão chama
+ * `imprimirProntuarioAvulso('itensPersonalizados', this, <N>)`, que salva o
+ * prontuário e abre o relatório da categoria no popup
+ * `#divPopUpimprimeProntuarioAvulso`.
+ */
+function _botaoImprimirDoPainel(painel) {
+  if (!painel || typeof painel.querySelector !== 'function') return null;
+  return painel.querySelector('.botaoImprimirItemProntuario') ||
+    painel.querySelector('[id="imprimirAtestado_botao"]') ||
+    null;
+}
+
+async function _escolherTextoPadraoReceita(casa, escopo) {
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toUpperCase();
   const nomesDe = (el) => [el.textContent, el.getAttribute && el.getAttribute('title'), el.getAttribute && el.getAttribute('data-param1')].map(norm).filter(Boolean);
   const visivel = (el) => {
@@ -2144,7 +2185,11 @@ async function _escolherTextoPadraoReceita(casa) {
   };
   const maisEspecifico = (lista) => lista.find(el => !lista.some(outro => ehDescendente(el, outro)));
 
-  const botoes = Array.from(document.querySelectorAll('button[id^="texto_padrao-"]'));
+  // Só o botão do painel da aba (escopo); cada categoria tem o seu, e todos
+  // ficam no DOM. Sem escopo, o primeiro visível da página.
+  const raiz = escopo && typeof escopo.querySelectorAll === 'function' ? escopo : document;
+  let botoes = Array.from(raiz.querySelectorAll('button[id^="texto_padrao-"], button[data-cmd="texto_padrao"]'));
+  if (!botoes.length && raiz !== document) botoes = Array.from(document.querySelectorAll('button[id^="texto_padrao-"]'));
   const btn = botoes.find(visivel) || botoes[0];
   if (!btn) return { ok: false, reason: 'botao_texto_padrao_nao_encontrado', diag: { botoes: 0 } };
 
@@ -2154,7 +2199,7 @@ async function _escolherTextoPadraoReceita(casa) {
       document.getElementById('dropdown-menu-' + btn.id) ||
       (btn.nextElementSibling && /fr-dropdown-menu/.test(btn.nextElementSibling.className || '') ? btn.nextElementSibling : null);
   };
-  const FLUTUANTE_SEL = '.fr-dropdown-menu, .fr-popup, .dropdown-menu, .modal, .popover, .ui-menu, .ui-dialog, .select2-dropdown, [role="menu"], [role="listbox"], [role="dialog"]';
+  const FLUTUANTE_SEL = '.webui-popover, .fr-dropdown-menu, .fr-popup, .dropdown-menu, .modal, .popover, .ui-menu, .ui-dialog, .select2-dropdown, [role="menu"], [role="listbox"], [role="dialog"]';
   const coletarFlutuantesVisiveis = () => {
     const out = new Set();
     for (const el of document.querySelectorAll(FLUTUANTE_SEL)) {
@@ -2199,7 +2244,15 @@ async function _escolherTextoPadraoReceita(casa) {
   };
 
   const antesVisiveis = new Set(coletarFlutuantesVisiveis());
-  btn.click();
+  // Ordem de um clique de verdade: mousedown → mouseup → click.
+  // Mapeado no SHOSP em 2026-12-15: o Froala 2.4.2 só roda o comando
+  // "texto_padrao" no MOUSEUP (o .click() sozinho não roda nada). Esse comando
+  // monta a lista ("Textos padrões") num popover jQuery webuiPopover com
+  // trigger "click", que só ABRE no evento click seguinte. O código antigo
+  // mandava click primeiro e mouseup depois: o mouseup recriava o popover
+  // fechado e a lista nunca aparecia.
+  const abrirLista = () => { dispararMouse(btn); btn.click(); };
+  abrirLista();
   let menu = null;
   let disponiveis = [];
   let ultimosNovos = [];
@@ -2241,10 +2294,10 @@ async function _escolherTextoPadraoReceita(casa) {
       return { ok: true, nome: nomesDe(match.item).find(casa), via: match.via };
     }
 
-    // Alguns botões Froala ignoram .click() sintético e exigem mousedown/mouseup.
-    if (!usouMouseEvents && Date.now() - inicio >= 350 && !todosRotulos.length && !novosFlutuantes.length) {
+    // Nada abriu (a lista ainda carregava no 1º clique): tenta mais uma vez.
+    if (!usouMouseEvents && Date.now() - inicio >= 700 && !todosRotulos.length && !novosFlutuantes.length) {
       usouMouseEvents = true;
-      dispararMouse(btn);
+      abrirLista();
     }
     await new Promise(r => setTimeout(r, 150));
   }
@@ -3045,14 +3098,13 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
     case 'injectReceitaOlhoIrritado':
       (async () => {
         try {
-          const tabId = fieldDetector.getTabId('receitas');
-          const tab = tabId ? document.getElementById(tabId) : null;
+          const { tab, painel } = _abaReceitasPlural();
           if (!tab) { sendResponse({ success: false, reason: 'tab_not_found' }); return; }
           tab.click();
           await new Promise(r => setTimeout(r, 500));
-          const r = await _escolherTextoPadraoReceita(n => n.includes('RX BFL') || n.includes('BFL CRM'));
+          const r = await _escolherTextoPadraoReceita(n => n.includes('RX BFL') || n.includes('BFL CRM'), painel);
           if (!r.ok) { sendResponse({ success: false, ...r }); return; }
-          const btnImprimir = document.getElementById('imprimirAtestado_botao');
+          const btnImprimir = _botaoImprimirDoPainel(painel);
           if (btnImprimir) btnImprimir.click();
           sendResponse({ success: true, modelo: r.nome });
         } catch (err) {
@@ -3070,17 +3122,17 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
         try {
           const alvo = String((message.data && message.data.modelo) || '').replace(/\s+/g, ' ').trim().toUpperCase();
           if (!alvo) { sendResponse({ success: false, reason: 'modelo_vazio' }); return; }
-          const tabId = fieldDetector.getTabId('receitas');
-          const tab = tabId ? document.getElementById(tabId) : null;
+          const { tab, painel } = _abaReceitasPlural();
           if (!tab) { sendResponse({ success: false, reason: 'tab_not_found' }); return; }
           tab.click();
           await new Promise(r => setTimeout(r, 500));
-          const r = await _escolherTextoPadraoReceita(n => n === alvo);
+          const r = await _escolherTextoPadraoReceita(n => n === alvo, painel);
           if (!r.ok) { sendResponse({ success: false, ...r }); return; }
           // Impressão só depois de o texto entrar, e só se o painel pedir.
+          // Botão "Imprimir" do painel da aba Receitas (o id se repete no SHOSP).
           let impresso = false;
           if (message.data && message.data.imprimir) {
-            const btnImprimir = document.getElementById('imprimirAtestado_botao');
+            const btnImprimir = _botaoImprimirDoPainel(painel);
             if (btnImprimir) { btnImprimir.click(); impresso = true; }
           }
           sendResponse({ success: true, modelo: alvo, impresso });

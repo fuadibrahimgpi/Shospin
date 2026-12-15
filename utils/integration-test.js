@@ -11552,7 +11552,7 @@ await testAsync('[REC-BLEF-IMPR-1] receita da blefarite pede impressão junto e 
     const ini = contentJsSource.indexOf("case 'injectReceitaTextoPadrao':");
     const trecho = contentJsSource.slice(ini, contentJsSource.indexOf("case 'injectReceitaOculos':", ini));
     const iFalha = trecho.indexOf('if (!r.ok) { sendResponse({ success: false, ...r }); return; }');
-    const iImpr = trecho.indexOf("getElementById('imprimirAtestado_botao')");
+    const iImpr = trecho.indexOf('_botaoImprimirDoPainel(painel)');
     expect(iFalha > 0 && iImpr > iFalha).toBe(true);
     expect(trecho.includes('message.data && message.data.imprimir')).toBe(true);
   });
@@ -11742,9 +11742,124 @@ await testAsync('[REC-BLEF-ONSTOP-1] receita da blefarite no encerramento usa pr
     const r2 = await sb._escolherTextoPadraoReceita(n => n === 'NAO EXISTE');
     expect(r2.ok).toBe(false);
     expect(r2.reason).toBe('modelo_nao_encontrado');
-    expect(r2.diag.usouMouseEvents).toBe(true);
+    // ordem de clique real: mouseup antes do click
+    expect(btnReceita.mouseEvents.includes('mouseup')).toBe(true);
     expect(r2.diag.novosFlutuantes.length >= 1).toBe(true);
     expect(r2.disponiveis.includes('RX BFL CRM CMP OMG')).toBe(true);
+  });
+
+  await testAsync('[TEXTO-PADRAO-3] lista "Textos padrões" do SHOSP (webuiPopover): comando roda no mouseup e o popover só abre no click seguinte (mapeado 2026-12-15)', async () => {
+    const vm2 = require('vm');
+    // Reproduz o SHOSP real: Froala 2.4.2 roda o comando "texto_padrao" só no
+    // MOUSEUP; o comando DESTRÓI e recria o popover (fechado) com trigger
+    // "click"; o popover só abre no click que vem depois. Itens são <div
+    // onclick="preencheCampoApos(...)">nome</div> dentro de .divTabela.
+    function el(tag, opts = {}) {
+      const e = {
+        tagName: tag.toUpperCase(), id: opts.id || '', className: opts.className || '',
+        textContent: opts.text || '', children: [], parent: null, attrs: opts.attrs || {},
+        style: {}, clicks: 0, eventos: [], _hidden: !!opts.hidden,
+        getAttribute(n) { return n in this.attrs ? this.attrs[n] : null; },
+        getBoundingClientRect() { return this._hidden ? { width: 0, height: 0 } : { width: 200, height: 30 }; },
+        contains(o) { let p = o && o.parent; while (p) { if (p === this) return true; p = p.parent; } return false; },
+        dispatchEvent(ev) { this.eventos.push(ev.type); if (opts.onEvent) opts.onEvent(ev.type, this); return true; },
+        click() { this.clicks++; this.eventos.push('click'); if (opts.onEvent) opts.onEvent('click', this); },
+        closest(sel) { let p = this; while (p) { if (sel.split(',').some(s => _sel(p, s.trim()))) return p; p = p.parent; } return null; },
+        matches(s) { return s.startsWith('.') ? (' ' + this.className + ' ').includes(' ' + s.slice(1) + ' ') : this.tagName === s.toUpperCase(); },
+        append(...cs) { for (const c of cs) { c.parent = this; this.children.push(c); } return this; },
+        remove() { if (this.parent) { this.parent.children = this.parent.children.filter(c => c !== this); this.parent = null; } },
+        querySelectorAll(sel) { const out = []; const walk = (n) => { for (const c of n.children) { if (sel.split(',').some(s => _sel(c, s.trim()))) out.push(c); walk(c); } }; walk(this); return out; },
+        get children_() { return this.children; },
+      };
+      return e;
+    }
+    function _sel(e, s) {
+      if (s === 'button[id^="texto_padrao-"]') return e.tagName === 'BUTTON' && e.id.startsWith('texto_padrao-');
+      if (s === 'button[data-cmd="texto_padrao"]') return e.tagName === 'BUTTON' && e.getAttribute('data-cmd') === 'texto_padrao';
+      if (s.startsWith('[')) return false;
+      return e.matches(s);
+    }
+    const body = el('body');
+    const nomes = ['RX BFL CRM CMP OMG', 'RX XPM MXT CRM CMP OMG'];
+    let popover = null;
+    const itens = {};
+    let inseridoNoEditor = null;
+    const criarPopoverFechado = () => {
+      if (popover) popover.remove();                       // webuiPopover("destroy")
+      const tabela = el('div', { className: 'divTabela' });
+      for (const n of nomes) {
+        itens[n] = el('div', { text: n, attrs: { onclick: "preencheCampoApos('#formCadProntuario #textoProntuario26', '...')" },
+          onEvent: (t) => { if (t === 'click') { inseridoNoEditor = n; popover._hidden = true; } } });
+        tabela.append(itens[n]);
+      }
+      tabela.append(el('div', { className: 'color', text: '+ cadastrar novo' }));
+      popover = el('div', { className: 'webui-popover', hidden: true }).append(el('div', { className: 'webui-popover-content' }).append(tabela));
+      body.append(popover);
+    };
+    let selecionado = false;
+    const painelReceitas = el('div', { id: 'divCadastro-26' });
+    const painelOutro = el('div', { id: 'divCadastro-9', hidden: true });
+    const btnOutro = el('button', { id: 'texto_padrao-1', hidden: true, attrs: { 'data-cmd': 'texto_padrao' } });
+    const btn = el('button', { id: 'texto_padrao-2', attrs: { 'data-cmd': 'texto_padrao' },
+      onEvent: (t) => {
+        if (t === 'mousedown') selecionado = true;                       // Froala marca fr-selected
+        if (t === 'mouseup' && selecionado) { selecionado = false; criarPopoverFechado(); }  // comando roda
+        if (t === 'click' && popover) popover._hidden = !popover._hidden;  // trigger "click"
+      } });
+    painelOutro.append(btnOutro);
+    painelReceitas.append(btn);
+    body.append(painelOutro, painelReceitas);
+
+    const sb = {
+      document: { body, querySelectorAll: (s) => body.querySelectorAll(s), getElementById: () => null, dispatchEvent: () => {} },
+      getComputedStyle: (e) => ({ display: e._hidden ? 'none' : 'block', visibility: 'visible', opacity: '1', position: 'static' }),
+      MouseEvent: function (type) { this.type = type; },
+      KeyboardEvent: function () {}, Event: function (type) { this.type = type; },
+      setTimeout, Date, Set, Array, String,
+    };
+    vm2.createContext(sb);
+    vm2.runInContext('async ' + _extractFn(contentJsSource, '_escolherTextoPadraoReceita'), sb);
+
+    const r = await sb._escolherTextoPadraoReceita(n => n === 'RX XPM MXT CRM CMP OMG', painelReceitas);
+    expect(r.ok).toBe(true);
+    expect(inseridoNoEditor).toBe('RX XPM MXT CRM CMP OMG');
+    expect(itens['RX BFL CRM CMP OMG'].clicks).toBe(0);
+    expect(btnOutro.eventos.length).toBe(0);              // botão de outra aba não é tocado
+    // mouseup vem ANTES do click (ordem de um clique real)
+    expect(btn.eventos.indexOf('mouseup') >= 0 && btn.eventos.indexOf('mouseup') < btn.eventos.indexOf('click')).toBe(true);
+  });
+
+  test('[IMPRIMIR-PAINEL-1] imprime pelo botão do painel da aba "Receitas", não pelo 1º imprimirAtestado_botao da página (id repetido no SHOSP)', () => {
+    const vm2 = require('vm');
+    const mk = (id, extra = {}) => Object.assign({ id, clicks: 0, click() { this.clicks++; } }, extra);
+    const btnAnamnese = mk('imprimirAtestado_botao');
+    const btnReceitas = mk('imprimirAtestado_botao');
+    const painelAnamnese = mk('divCadastro-9', { querySelector: (s) => (/botaoImprimirItemProntuario|imprimirAtestado_botao/.test(s) ? btnAnamnese : null) });
+    const painelReceitas = mk('divCadastro-26', { querySelector: (s) => (/botaoImprimirItemProntuario|imprimirAtestado_botao/.test(s) ? btnReceitas : null) });
+    const abas = [
+      mk('tdCadastro-9', { textContent: ' Anamnese', getAttribute: (n) => (n === 'title' ? 'Anamnese' : null) }),
+      mk('tdCadastro-30', { textContent: ' Receita de óculos', getAttribute: (n) => (n === 'title' ? 'Receita de óculos' : null) }),
+      mk('tdCadastro-26', { textContent: ' Receitas', getAttribute: (n) => (n === 'title' ? 'Receitas' : null) }),
+    ];
+    const byId = { 'divCadastro-9': painelAnamnese, 'divCadastro-26': painelReceitas, imprimirAtestado_botao: btnAnamnese };
+    const sb = {
+      document: { querySelectorAll: () => abas, getElementById: (id) => byId[id] || null },
+      fieldDetector: { getTabId: () => 'tdCadastro-30' },
+      Array, String,
+    };
+    vm2.createContext(sb);
+    vm2.runInContext(_extractFn(contentJsSource, '_abaReceitasPlural'), sb);
+    vm2.runInContext(_extractFn(contentJsSource, '_botaoImprimirDoPainel'), sb);
+    const { tab, painel } = sb._abaReceitasPlural();
+    expect(tab.id).toBe('tdCadastro-26');
+    expect(painel.id).toBe('divCadastro-26');
+    sb._botaoImprimirDoPainel(painel).click();
+    expect(btnReceitas.clicks).toBe(1);
+    expect(btnAnamnese.clicks).toBe(0);
+    // os dois handlers da aba Receitas não usam mais o getElementById do id repetido
+    const ini = contentJsSource.indexOf("case 'injectReceitaOlhoIrritado':");
+    const fim = contentJsSource.indexOf("case 'injectReceitaOculos':", ini);
+    expect(contentJsSource.slice(ini, fim).includes("getElementById('imprimirAtestado_botao')")).toBe(false);
   });
 }
 

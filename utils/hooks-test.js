@@ -2283,6 +2283,30 @@ test('[REC-VOZ-16] colírio/remédio perto, negação e dúvida não disparam a 
   }
 });
 
+test('[REC-VOZ-18] "prescrever aqui o óculos" e "fazer a prescrição" disparam (log 2026-12-16)', () => {
+  const frases = [
+    'a diferenca de grau e pequena eu vou prescrever aqui o oculos multifocal para senhora',
+    'vou prescrever entao para senhora o oculos novo',
+    'o grau mudou pouco deixa eu so fazer a prescricao aqui ta bom',
+    'o oculos multifocal ta bom vou fazer sua receita aqui entao',
+  ];
+  for (const f of frases) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._injectCounts.receitaOculos !== 1) throw new Error(`não disparou: "${f}"`);
+  }
+  const naoDisparam = [
+    'o grau mudou vou prescrever aqui o colirio',
+    'o oculos ta bom vou fazer a prescricao do colirio para voce',
+    'nao vou prescrever aqui o oculos hoje',
+  ];
+  for (const f of naoDisparam) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._injectCounts.receitaOculos !== 0) throw new Error(`disparou indevidamente: "${f}"`);
+  }
+});
+
 test('[REC-VOZ-17] cópia que falha libera o gatilho; só uma frase NOVA tenta de novo', () => {
   ctx._receitaOculosRetorno = false;           // simula refração vazia / SHOSP sem resposta
   const t1 = 'vou fazer sua receita dos oculos';

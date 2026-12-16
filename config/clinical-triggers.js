@@ -941,13 +941,17 @@ const _RO_PAL = '[a-z]+';
 const _RO_GAP = (n) => `(?:${_RO_SEP}${_RO_PAL}){0,${n}}?${_RO_SEP}`;
 const _RO_INTENCAO = '\\b(?:vou|vamos|deixa|deixe)';
 const _RO_OCULOS = '(?:oculos|oculo|oclos|ocolos)\\b';
+// 'prescricao' vale como 'receita' (log 2026-12-16: "deixa eu so fazer a prescricao aqui").
+const _RO_RECEITA = '(?:receitas?|prescric(?:ao|oes))';
+// Palavras de enchimento entre o verbo e 'oculos' (log 2026-12-16: "vou prescrever aqui o oculos multifocal").
+const _RO_ENCHIMENTO = '(?:o|os|um|uns|seu|seus|sua|novo|novos|de|aqui|entao|agora|ja|para|pra|senhora|senhor|voce)';
 
 const RECEITA_OCULOS_REGEX_A = new RegExp(
-  `${_RO_INTENCAO}${_RO_GAP(3)}(?:fazer|passar|imprimir|preparar|prescrever|escrever|dar)${_RO_GAP(5)}receitas?${_RO_GAP(5)}${_RO_OCULOS}`, 'g');
+  `${_RO_INTENCAO}${_RO_GAP(3)}(?:fazer|passar|imprimir|preparar|prescrever|escrever|dar)${_RO_GAP(5)}${_RO_RECEITA}${_RO_GAP(5)}${_RO_OCULOS}`, 'g');
 const RECEITA_OCULOS_REGEX_B = new RegExp(
-  `${_RO_INTENCAO}${_RO_GAP(3)}(?:prescrever|receitar)${_RO_SEP}(?:(?:o|os|um|uns|seu|seus|novo|novos|de)${_RO_SEP}){0,2}${_RO_OCULOS}`, 'g');
+  `${_RO_INTENCAO}${_RO_GAP(3)}(?:prescrever|receitar)${_RO_SEP}(?:${_RO_ENCHIMENTO}${_RO_SEP}){0,4}${_RO_OCULOS}`, 'g');
 const RECEITA_OCULOS_REGEX_C = new RegExp(
-  `${_RO_INTENCAO}${_RO_GAP(3)}(?:fazer|passar|imprimir|preparar|escrever|dar)${_RO_SEP}(?:${_RO_PAL}${_RO_SEP}){0,3}receita\\b`, 'g');
+  `${_RO_INTENCAO}${_RO_GAP(3)}(?:fazer|passar|imprimir|preparar|escrever|dar)${_RO_SEP}(?:${_RO_PAL}${_RO_SEP}){0,3}${_RO_RECEITA}\\b`, 'g');
 
 // Negação ou dúvida DENTRO do trecho casado ("vamos ver se vou fazer a receita
 // dos oculos", "vou ver se nao..."): o runner só olha ANTES do início, então

@@ -24,8 +24,11 @@ startCameraBtn.addEventListener('click', startCameraCapture);
 stopCameraBtn.addEventListener('click', stopCameraCapture);
 
 if (manualCaptureBtn) {
-  manualCaptureBtn.addEventListener('click', captureAndProcess);
+  // Decide entre amostra grátis e ticket TOPCON (ver sidepanel-amostra.js)
+  manualCaptureBtn.addEventListener('click', onManualCaptureClick);
 }
+if (startAmostraBtn) startAmostraBtn.addEventListener('click', startAmostraCapture);
+if (amostraInjectBtn) amostraInjectBtn.addEventListener('click', injectAmostra);
 
 injectAllBtn.addEventListener('click', async () => {
   try { await injectAll(); } catch (e) { dbg('[UI] Erro na injeção manual:', e.message); }

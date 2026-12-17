@@ -177,6 +177,19 @@
             Capturar Agora
           </button>
           <button id="stopCameraBtn" class="btn btn-secondary hidden">Parar</button>
+          <button id="startAmostraBtn" class="btn btn-secondary" title="Mostre a caixa da amostra grátis para a câmera">
+            &#128138; Amostra grátis
+          </button>
+        </div>
+
+        <!-- Amostra grátis: revisão antes de lançar -->
+        <div id="amostraResultPanel" class="exam-section hidden">
+          <h4 class="exam-title">Amostra grátis — revise antes de lançar</h4>
+          <label for="amostraReceitaField">Receita</label>
+          <textarea id="amostraReceitaField" rows="6" style="width:100%;box-sizing:border-box;"></textarea>
+          <label for="amostraTratamentoField">Conduta &gt; Tratamento</label>
+          <textarea id="amostraTratamentoField" rows="3" style="width:100%;box-sizing:border-box;"></textarea>
+          <button id="amostraInjectBtn" class="btn btn-primary" style="margin-top:8px;width:100%;">Lançar no prontuário</button>
         </div>
       </div>
 
@@ -319,6 +332,7 @@
   <script src="scripts/sidepanel-speech.js"></script>
   <script src="scripts/sidepanel-audio-results.js"></script>
   <script src="scripts/sidepanel-camera.js"></script>
+  <script src="scripts/sidepanel-amostra.js"></script>
   <script src="scripts/sidepanel-injection.js"></script>
   <script src="scripts/sidepanel-cid.js"></script>
   <script src="scripts/sidepanel-clear.js"></script>

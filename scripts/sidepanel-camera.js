@@ -129,6 +129,7 @@ async function startCameraCapture() {
 }
 
 function stopCameraCapture() {
+  if (typeof resetAmostraMode === 'function') resetAmostraMode();
   if (AppState.cameraStream) {
     AppState.cameraStream.getTracks().forEach(t => t.stop());
     AppState.cameraStream = null;

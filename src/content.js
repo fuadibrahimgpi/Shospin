@@ -368,6 +368,18 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
       })();
       return true;
 
+    case 'injectAmostraGratis':
+      if (injector._injecting) {
+        sendResponse({ success: false, error: 'Injeção já em progresso' });
+        return false;
+      }
+      injector._injecting = true;
+      injector.injectAmostraGratis(message.data || {})
+        .then(r => sendResponse({ success: r.receita || r.tratamento, ...r }))
+        .catch(err => sendResponse({ success: false, error: err.message }))
+        .finally(() => { injector._injecting = false; });
+      return true;
+
     case 'injectReceitaOlhoIrritado':
       (async () => {
         try {

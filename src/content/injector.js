@@ -412,6 +412,63 @@ class ShospInjector {
     return allVisible;
   }
 
+  /**
+   * Amostra grátis (câmera): ACRESCENTA a receita da amostra na aba Receitas
+   * e o registro em Conduta > Tratamento (medicamento prescrito), sem apagar
+   * o que já estiver escrito. Não imprime.
+   * Retorna { receita: bool, tratamento: bool }.
+   */
+  async injectAmostraGratis(data) {
+    const result = { receita: false, tratamento: false };
+    const toHtml = (t) => String(t || '').trim().replace(/\n/g, '<br>');
+    const appendTo = async (el, text) => {
+      const atual = (el.innerText || '').trim();
+      const html = atual ? toHtml(atual) + '<br><br>' + toHtml(text) : toHtml(text);
+      await setFroalaValueSynced(el, html);
+      highlightElement(el);
+    };
+    const waitEditors = async (tabNumber, min) => {
+      let els = [];
+      for (let waited = 0; waited < 4000; waited += 200) {
+        els = this.findFrElementsInTab(tabNumber);
+        if (els.length >= min) break;
+        await new Promise(r => setTimeout(r, 200));
+      }
+      return els;
+    };
+
+    // 1. Receitas
+    if (data.receita) {
+      const tabId = this.detector.getTabId('receitas');
+      if (tabId && (await this.clickTab(tabId))) {
+        const els = await waitEditors(extractTabNumber(tabId), 1);
+        if (els.length > 0) {
+          await appendTo(els[0], data.receita);
+          result.receita = true;
+          contentLogger.success('Receita da amostra grátis injetada');
+        } else {
+          contentLogger.warn('Amostra: editor da aba Receitas não encontrado');
+        }
+      }
+    }
+
+    // 2. Conduta > Tratamento (segundo editor da aba Conduta)
+    if (data.tratamento) {
+      const tabId = this.detector.getTabId('conduta');
+      if (tabId && (await this.clickTab(tabId))) {
+        const els = await waitEditors(extractTabNumber(tabId), 2);
+        if (els.length > 1) {
+          await appendTo(els[1], data.tratamento);
+          result.tratamento = true;
+          contentLogger.success('Amostra registrada em Tratamento');
+        } else {
+          contentLogger.warn('Amostra: campo Tratamento não encontrado na aba Conduta');
+        }
+      }
+    }
+    return result;
+  }
+
   async injectConduta(data) {
     const tabId = this.detector.getTabId('conduta');
     if (!tabId || !(await this.clickTab(tabId))) return false;

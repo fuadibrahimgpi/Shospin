@@ -7,7 +7,9 @@
     "activeTab",
     "storage",
     "scripting",
-    "tabs"
+    "tabs",
+    "alarms",
+    "downloads"
   ],
   "host_permissions": [
     "https://sistema.shosp.com.br/*",
@@ -30,7 +32,7 @@
   "content_scripts": [
     {
       "matches": ["https://*.shosp.com.br/*"],
-      "js": ["src/content.js"],
+      "js": ["src/error-log.js", "src/content.js"],
       "css": ["styles/content.css"],
       "run_at": "document_idle"
     }

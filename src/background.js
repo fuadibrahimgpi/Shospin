@@ -9,6 +9,11 @@
  */
 "use strict";
 
+// Registro de erros: guarda os erros do worker e baixa o arquivo às 11h50 e 16h50
+// (lido pela rotina das 12h/17h). Instala sozinho ao carregar.
+import './error-log.js';
+self.ShospErrorLog?.agendarExportacao();
+
 const bgLogger = {
   info: (msg, data) => console.log(`[Background] ℹ️ ${msg}`, data ?? ''),
   error: (msg, data) => console.error(`[Background] ❌ ${msg}`, data ?? ''),
@@ -136,7 +141,7 @@ async function _reInjectContentScript(tabId, reason) {
     try {
       await chrome.scripting.executeScript({
         target: { tabId },
-        files: ['src/content.js']
+        files: ['src/error-log.js', 'src/content.js']
       });
       bgLogger.info(`Content script re-injetado na aba ${tabId} (${reason})`);
     } catch (err) {

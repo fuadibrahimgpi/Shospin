@@ -1635,7 +1635,8 @@ function detectaExameEmAndamento(text) {
 
 // Verbo da pergunta logo antes de "declaração/atestado de comparecimento".
 const _DECL_VERBO_PERGUNTA = '(?:precisa|precisar|precisaria|vai\\s+precisar|quer|queria|vai\\s+querer|deseja|necessita)';
-const _DECL_DOC = '(?:declaracao|atestado)\\s+de\\s+comparecimento';
+// Erros de voz vistos no log real (2026-12-17): "decoracao de comparecimento".
+const _DECL_DOC = '(?:declaracao|declaracoes|decoracao|decoracoes|de\\s+claracao|atestado)\\s+de\\s+comparecimento';
 const DECLARACAO_COMPARECIMENTO_PERGUNTA_RE = new RegExp(
   `\\b${_DECL_VERBO_PERGUNTA}\\s+(?:(?:de|da|a|uma|de\\s+uma)\\s+)?${_DECL_DOC}\\b`, 'g');
 // Prefixo que transforma a frase em PERGUNTA (usado pelo stop ancorado).
@@ -1691,10 +1692,27 @@ function _respostaDeclaracao(resto) {
  * @param {string} text fala (crua ou normalizada)
  * @returns {Array<{idx:number,label:'sim'}>} idx = início da pergunta respondida com sim
  */
+// O próprio médico diz que vai fazer/imprimir/dar a declaração: intenção
+// explícita, vale sozinha (o "sim" do paciente nem sempre chega ao microfone).
+const DECLARACAO_MEDICO_FAZ_RE = new RegExp(
+  `\\b(?:vou|vamos|deixa\\s+eu|deixe\\s+eu|eu\\s+vou|ja\\s+vou)\\s+(?:te\\s+|lhe\\s+|ja\\s+|aqui\\s+)?(?:fazer|imprimir|dar|passar|gerar|preparar|emitir|mandar|providenciar)\\s+(?:aqui\\s+)?(?:(?:a|sua|uma|essa|esta|tua|a\\s+sua)\\s+)?${_DECL_DOC}\\b`, 'g');
+// Depois da pergunta sem resposta reconhecível, o médico retoma o documento
+// ("aproveitando essa declaração de comparecimento"): confirma o pedido.
+const DECLARACAO_RETOMADA_RE = new RegExp(`\\b(?:essa|esta|sua|a)\\s+${_DECL_DOC}\\b`, 'g');
+// Distância máxima (caracteres) entre a pergunta e a retomada.
+const DECLARACAO_RETOMADA_JANELA = 400;
+
 function detectaPedidoDeclaracaoComparecimento(text) {
   if (typeof text !== 'string' || !text) return [];
   const t = normalizeText(text);
   const achados = [];
+  // 1) Intenção explícita do médico (não depende da pergunta).
+  DECLARACAO_MEDICO_FAZ_RE.lastIndex = 0;
+  let f;
+  while ((f = DECLARACAO_MEDICO_FAZ_RE.exec(t)) !== null) {
+    const depois = t.slice(f.index + f[0].length, f.index + f[0].length + 15);
+    if (!/^\s*(?:nao|ne)\b/.test(depois)) achados.push({ idx: f.index, label: 'medico' });
+  }
   DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = 0;
   let m;
   while ((m = DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.exec(t)) !== null) {
@@ -1704,8 +1722,21 @@ function detectaPedidoDeclaracaoComparecimento(text) {
     const prox = t.slice(fim).search(DECLARACAO_COMPARECIMENTO_PERGUNTA_RE);
     DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = fim;
     const resto = prox === -1 ? t.slice(fim) : t.slice(fim, fim + prox);
-    if (_respostaDeclaracao(resto) === 'sim') achados.push({ idx: m.index, label: 'sim' });
+    const resp = _respostaDeclaracao(resto);
+    if (resp === 'sim') { achados.push({ idx: m.index, label: 'sim' }); continue; }
+    if (resp === 'nao') continue;
+    // 2) Sem resposta reconhecível: retomada do documento pelo médico logo depois.
+    const janela = resto.slice(0, DECLARACAO_RETOMADA_JANELA);
+    DECLARACAO_RETOMADA_RE.lastIndex = 0;
+    let r;
+    while ((r = DECLARACAO_RETOMADA_RE.exec(janela)) !== null) {
+      const depois = janela.slice(r.index + r[0].length, r.index + r[0].length + 15);
+      if (/^\s*(?:nao|ne)\b/.test(depois)) continue;
+      achados.push({ idx: fim + r.index, label: 'retomada' });
+      break;
+    }
   }
+  achados.sort((a, b) => a.idx - b.idx);
   return achados;
 }
 

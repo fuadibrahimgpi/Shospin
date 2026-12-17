@@ -587,7 +587,11 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > preenchido; não repete se o mesmo atestado já está na ficha. Disparo único por consulta;
 > falha libera nova tentativa com pergunta NOVA. A pergunta no fim da fala não encerra a
 > gravação (`ignorarFim` do `stop_ancorado`); a entrega ("aqui está sua declaração de
-> comparecimento") continua encerrando. Testes `[DECL-1..7]`, `[ATEST-COMP-1..6]`.
+> comparecimento") continua encerrando. Testes `[DECL-1..10]`, `[ATEST-COMP-1..6]`.
+> **Rev. 2026-12-17 (log real, não disparou):** aceita o erro de voz "decoracao de
+> comparecimento"; o médico dizendo que vai fazer/imprimir/dar a declaração dispara sozinho;
+> pergunta sem "sim" reconhecível + retomada do médico ("aproveitando essa declaração de
+> comparecimento") em até ~400 caracteres dispara. Resposta "não" segue bloqueando a retomada.
 
 ### LENTE_LIMPA_COMMANDS
 ```

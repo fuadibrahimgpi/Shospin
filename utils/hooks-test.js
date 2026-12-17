@@ -2599,6 +2599,30 @@ test('[DECL-6] falha na inserção libera nova tentativa só com uma pergunta NO
   expect(ctx._atestadoComp).toBe(2);
 });
 
+test('[DECL-8] erro de voz "decoracao de comparecimento" (log 2026-12-17) ainda vale', () => {
+  speakSemCaptura('precisa de decoracao de comparecimento preciso sim');
+  expect(ctx._atestadoComp).toBe(1);
+});
+
+test('[DECL-9] sem o "sim" do paciente no microfone, o médico retomando "essa declaração" logo depois confirma (log 2026-12-17)', () => {
+  speakSemCaptura('precisa de declaracao de comparecimento aproveitando essa decoracao de comparecimento ja deixo aqui com a senhora');
+  expect(ctx._atestadoComp).toBe(1);
+});
+
+test('[DECL-10] médico diz que vai fazer a declaração → insere; "não" do paciente e entrega sem pergunta → nada', () => {
+  speakSemCaptura('vou fazer sua declaracao de comparecimento');
+  expect(ctx._atestadoComp).toBe(1);
+  for (const f of [
+    'precisa de declaracao de comparecimento nao entao sem essa declaracao de comparecimento',
+    'precisa de declaracao de comparecimento nao obrigado essa declaracao de comparecimento fica para outro dia',
+    'aqui esta sua declaracao de comparecimento',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
+  }
+});
+
 test('[DECL-7] manhã antes das 12h, tarde a partir das 12h (relógio da máquina)', () => {
   const p = ctx._BRIDGE.periodoAtestadoComparecimento;
   const M = ctx._BRIDGE.ATESTADO_COMPARECIMENTO_MODELOS;

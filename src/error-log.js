@@ -203,6 +203,12 @@
       alarms.onAlarm.addListener((alarme) => {
         try { if (alarme && String(alarme.name).startsWith(ALARME_PREFIXO)) exportar(); } catch (_) {}
       });
+      // Ao instalar/recarregar a extensão, salva o arquivo uma vez na hora:
+      // confirma o caminho até a rotina sem esperar 11h50.
+      const onInstalled = g.chrome.runtime && g.chrome.runtime.onInstalled;
+      if (onInstalled && typeof onInstalled.addListener === 'function') {
+        onInstalled.addListener(() => { try { setTimeout(() => exportar(), 5000); } catch (_) {} });
+      }
     } catch (_) {}
   }
 

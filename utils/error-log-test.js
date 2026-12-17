@@ -34,7 +34,8 @@ function carregar(opts = {}) {
     Date, JSON, Error, Object, Array, String, Math, encodeURIComponent, RegExp,
     addEventListener: (t, fn) => { ouvintes[t] = fn; },
     chrome: opts.semChrome ? undefined : {
-      runtime: { getManifest: () => ({ version: '9.9.9' }), lastError: undefined },
+      runtime: { getManifest: () => ({ version: '9.9.9' }), lastError: undefined,
+        onInstalled: { addListener: (fn) => { ouvintes.installed = fn; } } },
       storage: { local: {
         get: (k, cb) => cb(k === null ? { ...store } : { [k]: store[k] }),
         set: (o, cb) => { Object.assign(store, o); cb && cb(); },
@@ -152,6 +153,16 @@ test('[ERRLOG-9] alarme de outra coisa não exporta; alarme já existente não �
   eq(t.alarmes['shosp-exporta-erros-11h50'].when, 1);
   t.ouvintes.alarm({ name: 'outro' });
   eq(t.downloads.length, 0);
+});
+
+test('[ERRLOG-12] ao recarregar a extensão o arquivo é salvo na hora (teste sem esperar 11h50)', () => {
+  const t = carregar();
+  t.L.agendarExportacao();
+  ok(typeof t.ouvintes.installed === 'function', 'escuta onInstalled');
+  t.ouvintes.installed({ reason: 'update' });
+  t.flush();
+  eq(t.downloads.length, 1);
+  eq(t.downloads[0].filename, 'shosp-log/erros-extensao.json');
 });
 
 test('[ERRLOG-10] proximoHorario: antes do horário é hoje, depois é amanhã', () => {

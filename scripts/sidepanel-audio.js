@@ -371,6 +371,7 @@ async function startRecording() {
  */
 function stopRecording(keepStreamOpen = true) {
   isRecording = false;
+  _diagnosticoAtestadoNaoDisparado();
   if (silenceCheckInterval) { clearInterval(silenceCheckInterval); silenceCheckInterval = null; }
   if (silencePendingStop) { clearTimeout(silencePendingStop); silencePendingStop = null; }
 
@@ -387,6 +388,20 @@ function stopRecording(keepStreamOpen = true) {
   statusText.style.color = '#3b82f6';
   statusText.style.fontWeight = 'normal';
   stopTimer();
+}
+
+/**
+ * Diagnóstico (2026-12-18): "comparecimento" apareceu na fala e o atestado não
+ * disparou → registra no arquivo de erros (sem a fala), para separar falha do
+ * gatilho de falha da inserção no SHOSP. Nunca lança.
+ */
+function _diagnosticoAtestadoNaoDisparado() {
+  try {
+    if (typeof recognizedText !== 'string' || !recognizedText) return;
+    if (SessionFlags.atestadoComparecimentoInjetado) return;
+    if (!/comparecimento/.test(normalizeText(recognizedText))) return;
+    console.error('[AtestadoComparecimento] "comparecimento" foi dito, mas o gatilho não disparou nesta gravação');
+  } catch (_e) { /* só diagnóstico */ }
 }
 
 function stopRecordingCompletely() {

@@ -1636,12 +1636,15 @@ function detectaExameEmAndamento(text) {
 // Verbo da pergunta logo antes de "declaração/atestado de comparecimento".
 const _DECL_VERBO_PERGUNTA = '(?:precisa|precisar|precisaria|vai\\s+precisar|quer|queria|vai\\s+querer|deseja|necessita)';
 // Erros de voz vistos no log real (2026-12-17): "decoracao de comparecimento".
-const _DECL_DOC = '(?:declaracao|declaracoes|decoracao|decoracoes|de\\s+claracao|atestado)\\s+de\\s+comparecimento';
+// "atestado" e "comprovante" só valem COM "de comparecimento": "atestado"
+// sozinho pode ser de afastamento (2026-12-18).
+const _DECL_DOC = '(?:declaracao|declaracoes|decoracao|decoracoes|de\\s+claracao|atestado|atestados|comprovante)\\s+(?:de|do|da)\\s+comparecimento';
+const _DECL_ARTIGO_PERGUNTA = '(?:(?:de|da|do|a|o|uma|um|de\\s+uma|de\\s+um|alguma|algum)\\s+)?';
 const DECLARACAO_COMPARECIMENTO_PERGUNTA_RE = new RegExp(
-  `\\b${_DECL_VERBO_PERGUNTA}\\s+(?:(?:de|da|a|uma|de\\s+uma)\\s+)?${_DECL_DOC}\\b`, 'g');
+  `\\b${_DECL_VERBO_PERGUNTA}\\s+${_DECL_ARTIGO_PERGUNTA}${_DECL_DOC}\\b`, 'g');
 // Prefixo que transforma a frase em PERGUNTA (usado pelo stop ancorado).
 const DECLARACAO_PERGUNTA_PREFIXO_RE = new RegExp(
-  `\\b${_DECL_VERBO_PERGUNTA}\\s+(?:(?:de|da|a|uma|de\\s+uma)\\s+)?$`);
+  `\\b${_DECL_VERBO_PERGUNTA}\\s+${_DECL_ARTIGO_PERGUNTA}$`);
 // Respostas afirmativas do paciente (texto normalizado, sem acentos).
 const DECLARACAO_RESPOSTA_SIM_RE = /\b(?:sim|preciso|precisa\s+sim|quero|queria|vou\s+precisar|vou\s+querer|pode\s+ser|pode\s+fazer|pode\s+sim|por\s+favor|claro|com\s+certeza|uhum|aham|seria\s+bom|eu\s+preciso)\b/;
 const DECLARACAO_RESPOSTA_NAO_RE = /\b(?:nao|nem|dispenso|precisa\s+nao)\b/;
@@ -1694,10 +1697,20 @@ function _respostaDeclaracao(resto) {
  */
 // O próprio médico diz que vai fazer/imprimir/dar a declaração: intenção
 // explícita, vale sozinha (o "sim" do paciente nem sempre chega ao microfone).
+// Verbo de intenção: futuro ("vou fazer", "vou estar fazendo"), presente
+// ("faço", "estou fazendo", "imprimo") e "vou deixar/colocar" (2026-12-18).
+const _DECL_VERBO_INF = '(?:fazer|imprimir|dar|passar|gerar|preparar|emitir|mandar|providenciar|deixar|colocar|soltar|liberar)';
+const _DECL_VERBO_GER = '(?:fazendo|imprimindo|preparando|gerando|emitindo|providenciando|passando)';
+const _DECL_VERBO_MEDICO =
+  `(?:(?:vou|vamos|deixa\\s+eu|deixe\\s+eu|eu\\s+vou|ja\\s+vou|vou\\s+ja)\\s+(?:(?:te|lhe|ja|aqui|logo)\\s+)?(?:${_DECL_VERBO_INF}|estar\\s+${_DECL_VERBO_GER})` +
+  `|(?:ja\\s+)?(?:estou|to|tou|eu\\s+estou|eu\\s+to)\\s+${_DECL_VERBO_GER}` +
+  `|(?:ja\\s+|eu\\s+)?(?:faco|imprimo|preparo|emito|providencio))`;
+// Até 5 palavras entre o verbo e o documento ("aqui pra senhora a sua"),
+// nunca uma negação ("vou fazer o exame sem declaração...") nem o verbo de uma
+// pergunta ("vou fazer seu exame, precisa de declaração...?" espera a resposta).
+const _DECL_INTERVALO = '(?:\\s+(?!nao\\b|sem\\b|nunca\\b|ne\\b|precis|quer|querer|deseja|necessita)[a-z]+){0,5}?';
 const DECLARACAO_MEDICO_FAZ_RE = new RegExp(
-  // Artigos masculinos ("o/um/seu atestado de comparecimento") e "pra você"
-  // antes do documento também valem (2026-12-18: só os femininos casavam).
-  `\\b(?:vou|vamos|deixa\\s+eu|deixe\\s+eu|eu\\s+vou|ja\\s+vou)\\s+(?:te\\s+|lhe\\s+|ja\\s+|aqui\\s+)?(?:fazer|imprimir|dar|passar|gerar|preparar|emitir|mandar|providenciar)\\s+(?:aqui\\s+|(?:pra|para)\\s+(?:voce|senhora|o\\s+senhor|a\\s+senhora)\\s+)?(?:(?:a|o|sua|seu|uma|um|essa|esse|esta|este|tua|teu|a\\s+sua|o\\s+seu)\\s+)?${_DECL_DOC}\\b`, 'g');
+  `\\b${_DECL_VERBO_MEDICO}${_DECL_INTERVALO}\\s+${_DECL_DOC}\\b`, 'g');
 // Depois da pergunta sem resposta reconhecível, o médico retoma o documento
 // ("aproveitando essa declaração de comparecimento"): confirma o pedido.
 const DECLARACAO_RETOMADA_RE = new RegExp(`\\b(?:essa|esta|sua|a)\\s+${_DECL_DOC}\\b`, 'g');

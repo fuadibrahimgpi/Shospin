@@ -432,14 +432,20 @@ const VOICE_HOOKS = [
     priority: 23,
     commands: [],
     matcher: (src) => ClinicalTriggers.detectaPedidoDeclaracaoComparecimento(src),
+    // Lê também o texto provisório: costuma ser a última frase, e o
+    // encerramento ancorado para a gravação antes de ela virar final.
+    incluiInterim: true,
     minOffset: (s) => s.atestadoComparecimentoOffset,
     // "se precisar de declaração de comparecimento, me avisa" não é pergunta.
     bloqueiaCondicional: true,
     guard: (s) => s.atestadoComparecimentoInjetado,
     inject: () => _comRetentativaAtestadoComparecimento(injectAtestadoComparecimentoDirect()),
-    onMatch: (text, s) => {
+    onMatch: (text, s, _cmd, atual) => {
       s.atestadoComparecimentoInjetado = true;
-      s.atestadoComparecimentoOffset = typeof text === 'string' ? text.length : 0;
+      // A frase pode ainda estar no texto provisório: consome até o fim dele.
+      s.atestadoComparecimentoOffset = Math.max(
+        typeof text === 'string' ? text.length : 0,
+        typeof atual === 'string' ? atual.length : 0);
       s.lastTriggerTime = Date.now();
       console.log('[Hook] Declaração de comparecimento pedida — inserindo atestado padrão');
       return { statusMessage: 'Declaração de comparecimento! Inserindo atestado...', statusColor: '#16a34a' };

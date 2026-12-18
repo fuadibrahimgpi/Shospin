@@ -1681,7 +1681,7 @@ async function injectAtestadoComparecimentoDirect(agora) {
   console.log(`[AtestadoComparecimento] Período ${periodo === 'manha' ? 'MANHÃ' : 'TARDE'} (hora ${(agora && typeof agora.getHours === 'function' ? agora : new Date()).getHours()}h, corte ${ATESTADO_COMPARECIMENTO_CORTE_HORA}h) → "${modelo}"`);
   const tab = await _getShospTab();
   if (!tab) {
-    console.warn('[AtestadoComparecimento] Aba do SHOSP não encontrada.');
+    console.error('[AtestadoComparecimento] Aba do SHOSP não encontrada.');
     statusText.textContent = `${pref} (Shosp não encontrado)`;
     return false;
   }
@@ -1690,27 +1690,33 @@ async function injectAtestadoComparecimentoDirect(agora) {
     data: { modelo, imprimir: ATESTADO_COMPARECIMENTO_IMPRIMIR },
   });
   if (response === 'CONTEXT_INVALIDATED') {
-    console.warn('[AtestadoComparecimento] Contexto da extensão invalidado — dê F5 na aba do SHOSP.');
+    console.error('[AtestadoComparecimento] Contexto da extensão invalidado — dê F5 na aba do SHOSP.');
     statusText.textContent = `${pref} (dê F5 no SHOSP para o atestado de comparecimento)`;
     voltar(4000);
     return false;
   }
   if (!response) {
-    console.warn('[AtestadoComparecimento] SHOSP não respondeu.');
+    console.error('[AtestadoComparecimento] SHOSP não respondeu.');
     statusText.textContent = `${pref} (SHOSP não respondeu — atestado não inserido)`;
     voltar(4000);
     return false;
   }
   if (response.success) {
     console.log(`[AtestadoComparecimento] Inserido: "${modelo}"${response.impresso ? ' e enviado para impressão' : ''}`);
+    // Também no arquivo de erros (sem fala): confirma que o caminho inteiro rodou.
+    try {
+      if (typeof self !== 'undefined' && self.ShospErrorLog) {
+        self.ShospErrorLog.registrar('info', [`[AtestadoComparecimento] Inserido (${periodo})${response.impresso ? ' e impresso' : ''}`]);
+      }
+    } catch (_e) { /* só diagnóstico */ }
     if (ATESTADO_COMPARECIMENTO_IMPRIMIR && !response.impresso) {
-      console.warn('[AtestadoComparecimento] Não impresso — motivo:', response.printReason || 'desconhecido');
+      console.error(`[AtestadoComparecimento] Não impresso — motivo: ${response.printReason || 'desconhecido'}`);
     }
     statusText.textContent = `${pref} (atestado de comparecimento da ${periodo === 'manha' ? 'manhã' : 'tarde'} inserido${response.impresso ? ' e impresso' : ''})`;
     voltar(3000);
     return true;
   }
-  console.warn(`[AtestadoComparecimento] Não inserido — motivo: ${response.reason || 'desconhecido'}` +
+  console.error(`[AtestadoComparecimento] Não inserido — motivo: ${response.reason || 'desconhecido'}` +
     (response.disponiveis ? ` | atestados vistos: ${JSON.stringify(response.disponiveis)}` : '') +
     (response.error ? ` (${response.error})` : ''));
   statusText.textContent = response.reason === 'modelo_nao_encontrado'

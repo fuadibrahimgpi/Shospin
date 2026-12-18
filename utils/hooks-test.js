@@ -2636,6 +2636,48 @@ test('[DECL-11] "o/um/seu atestado de comparecimento" e "pra você a declaraçã
   }
 });
 
+test('[DECL-12] frase ainda provisória (interim) no fim da fala: o atestado dispara ANTES do encerramento (2026-12-18)', () => {
+  // O encerramento ancorado lê o texto provisório e para a gravação em 500ms;
+  // se o atestado esperasse o texto final, nunca chegaria a disparar.
+  speak('', 'vou fazer sua declaracao de comparecimento');
+  expect(ctx._atestadoComp).toBe(1);
+  // Mesma frase repetida em novos eventos (ainda provisória e depois final):
+  // não insere de novo.
+  speak('', 'vou fazer sua declaracao de comparecimento');
+  speak('vou fazer sua declaracao de comparecimento');
+  expect(ctx._atestadoComp).toBe(1);
+});
+
+test('[DECL-13] variações de verbo e "atestado" no contexto de comparecimento (2026-12-18)', () => {
+  for (const f of [
+    'faco a declaracao de comparecimento',
+    'vou estar fazendo sua declaracao de comparecimento',
+    'ja estou fazendo aqui a declaracao de comparecimento',
+    'vou fazer aqui pra senhora a sua declaracao de comparecimento',
+    'vou fazer seu atestado de comparecimento',
+    'vou deixar o atestado de comparecimento',
+    'vou fazer um comprovante de comparecimento',
+    'precisa de atestado de comparecimento sim preciso',
+    'precisa de um atestado de comparecimento preciso',
+    'vou imprimir a declaracao do comparecimento',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._atestadoComp !== 1) throw new Error(`não disparou: "${f}"`);
+  }
+  for (const f of [
+    'vou fazer seu atestado',                       // pode ser afastamento
+    'nao vou fazer a declaracao de comparecimento',
+    'se precisar de declaracao de comparecimento me avisa',
+    'vou fazer o exame sem declaracao de comparecimento',
+    'vou fazer seu exame precisa de declaracao de comparecimento nao obrigado',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
+  }
+});
+
 test('[DECL-7] manhã antes das 12h, tarde a partir das 12h (relógio da máquina)', () => {
   const p = ctx._BRIDGE.periodoAtestadoComparecimento;
   const M = ctx._BRIDGE.ATESTADO_COMPARECIMENTO_MODELOS;

@@ -123,18 +123,25 @@ function _hookMatches(hook, normalizedFinal, normalizedCurrent, recentTextBuffer
   // fim da fala (recentTextBuffer), dispara. Sem isso, o multiSource varreria o
   // transcript inteiro e qualquer menção retrospectiva pausaria a consulta.
   const fase2Tail = hook.fase2TailOnly && HOOK_STATE.fase2DilatacaoAtiva;
+  // incluiInterim: lê também o texto provisório (final + interim). Para frases
+  // que costumam ser as ÚLTIMAS da consulta (declaração de comparecimento): o
+  // encerramento ancorado lê o provisório e para a gravação em 500ms, antes de
+  // o texto virar final (caso real 2026-12-18: o atestado nunca disparava).
+  const fontesPadrao = hook.incluiInterim ? [normalizedFinal, normalizedCurrent] : [normalizedFinal];
   const sources = (hook.tailOnly || fase2Tail)
     ? [recentTextBuffer]
     : hook.multiSource
       ? [normalizedFinal, normalizedCurrent, recentTextBuffer]
-      : [normalizedFinal];
+      : fontesPadrao;
 
   // minOffset: ocorrências que começam antes desse ponto do texto final já
   // foram consumidas (ex.: receita de óculos que falhou — só uma frase NOVA,
-  // dita depois, tenta de novo). Vale só para a fonte normalizedFinal.
+  // dita depois, tenta de novo). Vale para normalizedFinal e, com
+  // incluiInterim, também para normalizedCurrent (começa pelo texto final).
   const minOff = typeof hook.minOffset === 'function' ? (hook.minOffset(HOOK_STATE) || 0) : 0;
   const _aceita = (src, idx) => {
-    if (minOff > 0 && src === normalizedFinal && idx < minOff) return false;
+    const fonteComOffset = src === normalizedFinal || (hook.incluiInterim && src === normalizedCurrent);
+    if (minOff > 0 && fonteComOffset && idx < minOff) return false;
     return _inicioDePalavra(src, idx) && !_negadoAntes(src, idx) &&
       !(hook.bloqueiaCondicional && _condicionalAntes(src, idx));
   };
@@ -465,7 +472,7 @@ function runHooks(normalizedFinal, normalizedCurrent, recentTextBuffer) {
     let hookResult = null;
     if (hook.onMatch) {
       try {
-        hookResult = hook.onMatch(normalizedFinal, state, matchedCmd);
+        hookResult = hook.onMatch(normalizedFinal, state, matchedCmd, normalizedCurrent);
       } catch (e) {
         console.error(`[HookRunner] Erro em onMatch do hook "${hook.id}":`, e);
       }

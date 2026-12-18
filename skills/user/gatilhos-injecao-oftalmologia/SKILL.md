@@ -592,6 +592,14 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > comparecimento"; o médico dizendo que vai fazer/imprimir/dar a declaração dispara sozinho;
 > pergunta sem "sim" reconhecível + retomada do médico ("aproveitando essa declaração de
 > comparecimento") em até ~400 caracteres dispara. Resposta "não" segue bloqueando a retomada.
+> **Rev. 2026-12-18 (ainda não saía):** o hook lê também o texto PROVISÓRIO (`incluiInterim`):
+> a frase costuma ser a última, e o `stop_ancorado` (que lê o provisório) parava a gravação
+> antes de ela virar texto final, então o atestado nunca disparava. Intenção do médico aceita
+> presente e gerúndio ("faço", "estou fazendo", "vou estar fazendo", "vou deixar"), até 5
+> palavras entre verbo e documento (sem negação nem verbo de pergunta no meio), artigos
+> masculinos ("o/um/seu atestado"), "comprovante de comparecimento" e "do comparecimento".
+> "Atestado" sem "de comparecimento" NÃO dispara (pode ser afastamento). Falhas da inserção e
+> "comparecimento dito sem disparo" vão para o arquivo de erros. Testes `[DECL-11..13]`.
 
 ### LENTE_LIMPA_COMMANDS
 ```

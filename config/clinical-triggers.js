@@ -1695,7 +1695,9 @@ function _respostaDeclaracao(resto) {
 // O próprio médico diz que vai fazer/imprimir/dar a declaração: intenção
 // explícita, vale sozinha (o "sim" do paciente nem sempre chega ao microfone).
 const DECLARACAO_MEDICO_FAZ_RE = new RegExp(
-  `\\b(?:vou|vamos|deixa\\s+eu|deixe\\s+eu|eu\\s+vou|ja\\s+vou)\\s+(?:te\\s+|lhe\\s+|ja\\s+|aqui\\s+)?(?:fazer|imprimir|dar|passar|gerar|preparar|emitir|mandar|providenciar)\\s+(?:aqui\\s+)?(?:(?:a|sua|uma|essa|esta|tua|a\\s+sua)\\s+)?${_DECL_DOC}\\b`, 'g');
+  // Artigos masculinos ("o/um/seu atestado de comparecimento") e "pra você"
+  // antes do documento também valem (2026-12-18: só os femininos casavam).
+  `\\b(?:vou|vamos|deixa\\s+eu|deixe\\s+eu|eu\\s+vou|ja\\s+vou)\\s+(?:te\\s+|lhe\\s+|ja\\s+|aqui\\s+)?(?:fazer|imprimir|dar|passar|gerar|preparar|emitir|mandar|providenciar)\\s+(?:aqui\\s+|(?:pra|para)\\s+(?:voce|senhora|o\\s+senhor|a\\s+senhora)\\s+)?(?:(?:a|o|sua|seu|uma|um|essa|esse|esta|este|tua|teu|a\\s+sua|o\\s+seu)\\s+)?${_DECL_DOC}\\b`, 'g');
 // Depois da pergunta sem resposta reconhecível, o médico retoma o documento
 // ("aproveitando essa declaração de comparecimento"): confirma o pedido.
 const DECLARACAO_RETOMADA_RE = new RegExp(`\\b(?:essa|esta|sua|a)\\s+${_DECL_DOC}\\b`, 'g');

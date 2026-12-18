@@ -2623,6 +2623,19 @@ test('[DECL-10] médico diz que vai fazer a declaração → insere; "não" do p
   }
 });
 
+test('[DECL-11] "o/um/seu atestado de comparecimento" e "pra você a declaração" disparam (2026-12-18)', () => {
+  for (const f of [
+    'vou fazer o atestado de comparecimento',
+    'vou fazer um atestado de comparecimento',
+    'vou fazer seu atestado de comparecimento',
+    'vou fazer pra voce a declaracao de comparecimento',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._atestadoComp !== 1) throw new Error(`não disparou: "${f}"`);
+  }
+});
+
 test('[DECL-7] manhã antes das 12h, tarde a partir das 12h (relógio da máquina)', () => {
   const p = ctx._BRIDGE.periodoAtestadoComparecimento;
   const M = ctx._BRIDGE.ATESTADO_COMPARECIMENTO_MODELOS;

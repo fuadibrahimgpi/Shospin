@@ -960,6 +960,13 @@ const RECEITA_OCULOS_DUVIDA_INTERNA_RE = /\b(?:nao|nunca)\b|\b(?:ver|saber|checa
 
 // Contexto de remédio: anula o disparo da receita de óculos.
 const RECEITA_OCULOS_CONTEXTO_REMEDIO_RE = /\b(?:colirios?|pomadas?|remedios?|comprimidos?|medicamentos?|medicac(?:ao|oes)|gotas?|lagrima|irritado|alergi[ac]o?)\b/;
+// Forma curta (C) — receita de outra coisa: "vou fazer sua receita do
+// lubrificante / do xampu / da declaração" não é a receita de óculos.
+const RECEITA_OCULOS_OUTRA_RECEITA_RE = /\b(?:lubrificantes?|xampu|shampoo|shampu|compressas?|omega|vitaminas?|declaracao|atestado|laudo|exames?|pedido|encaminhamento|escuros?|sol)\b/;
+// Forma curta (C) — óculos mantidos (log 2026-12-21): "pode manter o oculos",
+// "continua com o mesmo oculos", "nao precisa trocar" nos 150 caracteres antes
+// de "vou fazer a receita" — a receita pedida sem a palavra óculos é de outra coisa.
+const RECEITA_OCULOS_MANUTENCAO_RE = /\bmant\w*\b|\bcontinu\w*\s+(?:\w+\s+){0,3}?(?:oculos|oculo|grau)\b|\bmesmo\s+(?:oculos|oculo|grau)\b|\bnao\s+(?:\w+\s+){0,2}?(?:precisa|vai\s+precisar|tem\s+que)\s+(?:\w+\s+){0,2}?(?:trocar|mudar|fazer\s+(?:\w+\s+){0,2}?(?:oculos|oculo|lente))\b|\bgrau\s+(?:\w+\s+){0,2}?nao\s+(?:mudou|alterou|aumentou)\b/;
 // Contexto refrativo já dito na consulta: libera a forma curta (C).
 const RECEITA_OCULOS_CONTEXTO_REFRATIVO_RE = /\b(?:oculos|oculo|oclos|grau|graus|lentes?|refracao|multifocal|bifocal|miopia|miope|hipermetropia|astigmatismo|presbiopia|vista cansada)\b/;
 
@@ -993,6 +1000,8 @@ function matchReceitaOculosFlex(src) {
     if (depois.length < 2) continue;                       // ainda não dá para ver o que vem depois
     const vizinhanca = antes.slice(-100) + ' ' + c[0] + ' ' + depois.slice(0, 6).join(' ');
     if (RECEITA_OCULOS_CONTEXTO_REMEDIO_RE.test(vizinhanca)) continue;
+    if (RECEITA_OCULOS_OUTRA_RECEITA_RE.test(c[0] + ' ' + depois.slice(0, 6).join(' '))) continue;
+    if (RECEITA_OCULOS_MANUTENCAO_RE.test(antes.slice(-150))) continue;
     if (RECEITA_OCULOS_DUVIDA_INTERNA_RE.test(c[0])) continue;
     if (!RECEITA_OCULOS_CONTEXTO_REFRATIVO_RE.test(antes)) continue;
     hits.push({ idx: c.index, label: c[0] });

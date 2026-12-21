@@ -312,9 +312,20 @@ function tratamentoPadrao(data) {
  */
 function _clausulasPrescricaoOculos(conduta) {
   if (!conduta || typeof conduta !== 'string') return [];
-  const clausulas = conduta.split(/\r?\n|;/);
+  const clausulas = conduta.split(/\r?\n|;|\.(?!\d)/);
   const PRESCRICAO_RE = /\b(?:prescricao\s+de\s+(?:novos?\s+)?oculos|receita\s+de\s+(?:novos?\s+)?oculos|prescrever\s+(?:novos?\s+)?oculos|prescrit[oa]s?\s+oculos|atualizacao\s+de\s+grau|novo\s+grau)\b/;
   const NEGACAO_RE = /\b(?:sem|nao\s+(?:houve|ha|foi\s+(?:feita|prescrit[oa]?|indicad[oa]?|passad[oa]?)|foi|prescrev\w*|prescrit\w*|fazer|precisa|sera|indicad\w*)|nenhuma?)\s+(?:indicacao\s+de\s+|nova\s+|de\s+)?(?:prescricao\s+de\s+(?:novos?\s+)?oculos|receita\s+de\s+(?:novos?\s+)?oculos|(?:novos?\s+)?oculos)\b/;
+
+  // Manutenção dos óculos em uso (log 2026-12-21: óculos mantidos e a receita foi
+  // copiada assim mesmo). "Mantida a prescrição de óculos atual", "manter óculos",
+  // "receita de óculos anterior/vigente", "óculos em uso", "dispensada a prescrição"
+  // não são prescrição nova.
+  const MANUTENCAO_RE = /\bmant\w*\s+(?:\w+\s+){0,4}?(?:oculos|oculo|receita|prescricao|grau)\b|\b(?:oculos|oculo|receita|prescricao|grau)\s+(?:\w+\s+){0,3}?mantid\w*|\bmanutencao\b|\bvigente\b|\bem\s+uso\b|\bdispens\w*|\b(?:oculos|oculo)\s+(?:\w+\s+)?(?:atua(?:l|is)|anterior(?:es)?)\b|\b(?:receita|prescricao)\s+(?:de\s+oculos\s+)?(?:atual|anterior)\b/;
+  // Negação logo antes ou logo depois do trecho de prescrição: "sem necessidade de
+  // nova prescrição de óculos", "não foi necessário prescrever óculos", "receita de
+  // óculos não necessária", "sem novo grau".
+  const NEGACAO_ANTES_RE = /\b(?:nao|sem|nenhum\w*|desnecessari\w*)\b(?:\s+\w+){0,5}\s*$/;
+  const NEGACAO_DEPOIS_RE = /^\s*(?:\w+\s+){0,2}?(?:nao|desnecessari\w*|dispens\w*)\b/;
 
   const positivas = [];
   for (const raw of clausulas) {
@@ -325,9 +336,12 @@ function _clausulasPrescricaoOculos(conduta) {
       .replace(/\s+/g, ' ')
       .trim();
     if (!norm) continue;
-    if (PRESCRICAO_RE.test(norm) && !NEGACAO_RE.test(norm)) {
-      positivas.push(norm);
-    }
+    const m = PRESCRICAO_RE.exec(norm);
+    if (!m || NEGACAO_RE.test(norm) || MANUTENCAO_RE.test(norm)) continue;
+    const antes = norm.slice(0, m.index);
+    const depois = norm.slice(m.index + m[0].length);
+    if (NEGACAO_ANTES_RE.test(antes) || NEGACAO_DEPOIS_RE.test(depois)) continue;
+    positivas.push(norm);
   }
   return positivas;
 }

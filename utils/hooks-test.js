@@ -2307,6 +2307,23 @@ test('[REC-VOZ-18] "prescrever aqui o óculos" e "fazer a prescrição" disparam
   }
 });
 
+test('[REC-VOZ-19] óculos mantidos: receita de outra coisa não copia a refração (log 2026-12-21)', () => {
+  const naoDisparam = [
+    'seu oculos esta bom pode manter vou fazer sua receita do lubrificante pra voce',
+    'o grau nao mudou vamos manter o oculos vou fazer a receita aqui pra voce do xampu',
+    'seus oculos estao otimos deixa eu fazer a receita aqui da declaracao',
+    'continua com o mesmo oculos vou fazer a receita aqui pra senhora tudo bem',
+  ];
+  for (const f of naoDisparam) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._injectCounts.receitaOculos !== 0) throw new Error(`disparou indevidamente: "${f}"`);
+  }
+  resetState();
+  speakSemCaptura('o grau aumentou o oculos precisa trocar vou fazer sua receita agora pra voce');
+  if (ctx._injectCounts.receitaOculos !== 1) throw new Error('troca de óculos deixou de disparar');
+});
+
 test('[REC-VOZ-17] cópia que falha libera o gatilho; só uma frase NOVA tenta de novo', () => {
   ctx._receitaOculosRetorno = false;           // simula refração vazia / SHOSP sem resposta
   const t1 = 'vou fazer sua receita dos oculos';

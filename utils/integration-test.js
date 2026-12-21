@@ -11191,6 +11191,17 @@ async function _receitaFinalizacaoTests() {
     expect(condutaPrescreveuOculos('Não foi prescrito óculos')).toBe(false);
     expect(condutaPrescreveuOculos('Sem nova prescrição de óculos')).toBe(false);
     expect(condutaPrescreveuOculos('Manutenção do óculos atual')).toBe(false);
+    // log 2026-12-21: óculos mantidos, receita copiada indevidamente
+    expect(condutaPrescreveuOculos('Mantida a prescrição de óculos atual.')).toBe(false);
+    expect(condutaPrescreveuOculos('Manter uso dos óculos atuais, sem necessidade de nova prescrição de óculos.')).toBe(false);
+    expect(condutaPrescreveuOculos('Mantém óculos em uso; não houve mudança de grau, sem novo grau.')).toBe(false);
+    expect(condutaPrescreveuOculos('Óculos mantidos. Receita de óculos não necessária.')).toBe(false);
+    expect(condutaPrescreveuOculos('Dispensada a prescrição de óculos.')).toBe(false);
+    expect(condutaPrescreveuOculos('Orientado a manter óculos; não foi necessário prescrever óculos.')).toBe(false);
+    expect(condutaPrescreveuOculos('Mantida receita de óculos anterior.')).toBe(false);
+    expect(condutaPrescreveuOculos('Prescrição de novos óculos conforme refração atual')).toBe(true);
+    expect(condutaPrescreveuOculos('Prescrição de óculos: OD -1.00 esf. OE -0.75')).toBe(true);
+    expect(condutaPrescreveuOculos('Prescrição de óculos e manter lubrificante')).toBe(true);
     expect(condutaPrescreveuOculos('Retorno 6 meses')).toBe(false);
     expect(condutaPrescreveuOculos(null)).toBe(false);
     expect(condutaPrescreveuOculos('')).toBe(false);

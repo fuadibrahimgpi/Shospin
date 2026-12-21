@@ -602,6 +602,13 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > masculinos ("o/um/seu atestado"), "comprovante de comparecimento" e "do comparecimento".
 > "Atestado" sem "de comparecimento" NÃO dispara (pode ser afastamento). Falhas da inserção e
 > "comparecimento dito sem disparo" vão para o arquivo de erros. Testes `[DECL-11..13]`.
+> **Rev. 2026-12-21 (arquivo de erros: "comparecimento dito, gatilho não disparou"):** só o
+> "não" colado ao verbo nega (`negacaoSoImediata`): o "não" do paciente a uma pergunta
+> anterior ("mais alguma dúvida? não. então vou fazer sua declaração") bloqueava. O hook é
+> avaliado mesmo quando outro inject dispara na mesma fala (`sempreAvaliar`), antes do stop.
+> "... e a sua declaração de comparecimento" depois de outra entrega do médico vale. No
+> encerramento da gravação, `resgatarAtestadoNoEncerramento` relê a fala final com as mesmas
+> proteções e dispara o atestado se ele ficou para trás. Testes `[DECL-14..15]`.
 
 ### LENTE_LIMPA_COMMANDS
 ```

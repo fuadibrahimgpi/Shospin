@@ -435,6 +435,10 @@ const VOICE_HOOKS = [
     // Lê também o texto provisório: costuma ser a última frase, e o
     // encerramento ancorado para a gravação antes de ela virar final.
     incluiInterim: true,
+    // Só "não" colado ao verbo nega; o "não" de uma resposta anterior não.
+    negacaoSoImediata: true,
+    // Avaliado mesmo quando outro inject dispara na mesma fala (antes do stop).
+    sempreAvaliar: true,
     minOffset: (s) => s.atestadoComparecimentoOffset,
     // "se precisar de declaração de comparecimento, me avisa" não é pergunta.
     bloqueiaCondicional: true,

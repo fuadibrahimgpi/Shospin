@@ -106,6 +106,7 @@ var _BRIDGE = {
   cancelarReceitaBlefaritePendente: cancelarReceitaBlefaritePendente,
   normalizeText: normalizeText,
   runHooks: runHooks,
+  resgatarAtestadoNoEncerramento: resgatarAtestadoNoEncerramento,
   periodoAtestadoComparecimento: periodoAtestadoComparecimento,
   ATESTADO_COMPARECIMENTO_MODELOS: ATESTADO_COMPARECIMENTO_MODELOS,
 };
@@ -2691,6 +2692,41 @@ test('[DECL-13] variações de verbo e "atestado" no contexto de comparecimento 
   ]) {
     resetState();
     speakSemCaptura(f);
+    if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
+  }
+});
+
+test('[DECL-14] fim de consulta realista: "não" do paciente logo antes e outra receita na mesma fala (2026-12-21)', () => {
+  for (const [fin, interim] of [
+    ['mais alguma duvida nao entao vou fazer sua declaracao de comparecimento', ''],
+    ['nao nao doutor ta bom vou fazer sua declaracao de comparecimento', ''],
+    ['pode manter o oculos vou fazer sua receita do colirio lubrificante e a sua declaracao de comparecimento', ''],
+    ['pode manter o oculos', 'vou fazer sua receita e sua declaracao de comparecimento'],
+    ['o exame esta normal vou fazer sua declaracao de comparecimento', ''],
+    ['vou fazer a receita do oculos e vou fazer sua declaracao de comparecimento', ''],
+  ]) {
+    resetState();
+    speak(fin, interim);
+    if (ctx._atestadoComp !== 1) throw new Error(`não disparou: "${fin} | ${interim}"`);
+  }
+});
+
+test('[DECL-15] rede de segurança no encerramento: pedido na fala final e atestado não disparado → dispara (2026-12-21)', () => {
+  const R = ctx._BRIDGE.resgatarAtestadoNoEncerramento;
+  expect(R('tudo certo entao vou fazer sua declaracao de comparecimento')).toBe(true);
+  expect(ctx._atestadoComp).toBe(1);
+  // Já disparou: não repete.
+  expect(R('tudo certo entao vou fazer sua declaracao de comparecimento')).toBe(false);
+  expect(ctx._atestadoComp).toBe(1);
+  // Mesmas proteções do gatilho: negação, condicional, "não" do paciente.
+  for (const f of [
+    'nao vou fazer a declaracao de comparecimento',
+    'se precisar de declaracao de comparecimento me avisa',
+    'precisa de declaracao de comparecimento nao obrigado',
+    'consulta sem nada sobre documento',
+  ]) {
+    resetState();
+    expect(R(f)).toBe(false);
     if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
   }
 });

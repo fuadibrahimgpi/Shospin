@@ -139,10 +139,17 @@ function _hookMatches(hook, normalizedFinal, normalizedCurrent, recentTextBuffer
   // dita depois, tenta de novo). Vale para normalizedFinal e, com
   // incluiInterim, também para normalizedCurrent (começa pelo texto final).
   const minOff = typeof hook.minOffset === 'function' ? (hook.minOffset(HOOK_STATE) || 0) : 0;
+  // negacaoSoImediata: só nega o "não" COLADO no comando ("não vou fazer").
+  // Na fala corrida, o "não" do paciente a uma pergunta anterior ("mais alguma
+  // dúvida? não. então vou fazer sua declaração") caía na janela de 15
+  // caracteres e bloqueava o atestado (caso real 2026-12-21).
+  const _negado = hook.negacaoSoImediata
+    ? (src, idx) => /\b(?:nao|não|nunca)\s+$/.test(src.slice(Math.max(0, idx - 8), idx))
+    : _negadoAntes;
   const _aceita = (src, idx) => {
     const fonteComOffset = src === normalizedFinal || (hook.incluiInterim && src === normalizedCurrent);
     if (minOff > 0 && fonteComOffset && idx < minOff) return false;
-    return _inicioDePalavra(src, idx) && !_negadoAntes(src, idx) &&
+    return _inicioDePalavra(src, idx) && !_negado(src, idx) &&
       !(hook.bloqueiaCondicional && _condicionalAntes(src, idx));
   };
 
@@ -421,6 +428,67 @@ function _runStopCheck(normalizedFinal, normalizedCurrent, recentTextBuffer) {
 }
 
 /**
+ * Depois de um inject disparar, o loop para e o check de stop pode agendar o
+ * encerramento — e com o stop agendado nenhum outro hook roda depois. Hooks
+ * inject com `sempreAvaliar` (declaração de comparecimento, que costuma vir na
+ * mesma fala de outra receita: "vou fazer a receita do óculos e vou fazer sua
+ * declaração de comparecimento") são avaliados aqui ANTES do stop
+ * (caso real 2026-12-21).
+ */
+function _runInjectsSempreAvaliados(jaDisparado, normalizedFinal, normalizedCurrent, recentTextBuffer) {
+  for (const h of SORTED_HOOKS) {
+    if (h === jaDisparado || h.type !== 'inject' || !h.sempreAvaliar) continue;
+    if (h.guard && h.guard(HOOK_STATE)) continue;
+    if (_sessionTooShort(h)) continue;
+    const cmd = _hookMatches(h, normalizedFinal, normalizedCurrent, recentTextBuffer);
+    if (!cmd) continue;
+    let res = null;
+    try { res = h.onMatch ? h.onMatch(normalizedFinal, HOOK_STATE, cmd, normalizedCurrent) : null; }
+    catch (e) { console.error(`[HookRunner] Erro em onMatch do hook "${h.id}":`, e); }
+    if (res && res.statusMessage && typeof statusText !== 'undefined' && statusText) {
+      statusText.textContent = res.statusMessage;
+      if (res.statusColor) statusText.style.color = res.statusColor;
+    }
+    if (typeof h.inject !== 'function') continue;
+    const r = h.inject(normalizedFinal);
+    if (r && typeof r.catch === 'function') {
+      r.catch(err => console.error(`[HookRunner] Erro na injeção "${h.id}":`, err));
+    }
+  }
+}
+
+/**
+ * Rede de segurança no encerramento da gravação (2026-12-21): se a fala final
+ * contém o pedido da declaração de comparecimento e o atestado não disparou
+ * durante a gravação (stop agendado antes, outro inject na mesma fala...),
+ * dispara agora, com as MESMAS proteções do hook (negação, condicional,
+ * offset). Se ainda assim não casar e "comparecimento" foi dito, registra no
+ * arquivo de erros (sem a fala). Nunca lança.
+ * @param {string} textoFinal fala final acumulada (crua ou normalizada)
+ * @returns {boolean} true se o atestado foi disparado aqui
+ */
+function resgatarAtestadoNoEncerramento(textoFinal) {
+  try {
+    if (typeof textoFinal !== 'string' || !textoFinal) return false;
+    const hook = SORTED_HOOKS.find(h => h.id === 'declaracao_comparecimento');
+    if (!hook || (hook.guard && hook.guard(HOOK_STATE))) return false;
+    const norm = normalizeText(textoFinal);
+    const cmd = _hookMatches(hook, norm, norm, norm.slice(-500));
+    if (cmd) {
+      console.log('[HookRunner] Declaração de comparecimento achada no encerramento — disparando agora');
+      if (hook.onMatch) hook.onMatch(norm, HOOK_STATE, cmd, norm);
+      const r = hook.inject(norm);
+      if (r && typeof r.catch === 'function') r.catch(err => console.error('[HookRunner] Erro na injeção "declaracao_comparecimento":', err));
+      return true;
+    }
+    if (/comparecimento/.test(norm)) {
+      console.error('[AtestadoComparecimento] "comparecimento" foi dito, mas o gatilho não disparou nesta gravação');
+    }
+  } catch (_e) { /* só rede de segurança */ }
+  return false;
+}
+
+/**
  * Ponto de entrada chamado pelo onresult do speechRecognition.
  *
  * @param {string} normalizedFinal   - texto final acumulado (normalizado)
@@ -505,6 +573,7 @@ function runHooks(normalizedFinal, normalizedCurrent, recentTextBuffer) {
           statusText.style.color = '#dc2626';
         });
       }
+      _runInjectsSempreAvaliados(hook, normalizedFinal, normalizedCurrent, recentTextBuffer);
       _runStopCheck(normalizedFinal, normalizedCurrent, recentTextBuffer);
       injectedOrStopped = true;
       break;

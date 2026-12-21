@@ -1722,6 +1722,10 @@ const DECLARACAO_MEDICO_FAZ_RE = new RegExp(
   `\\b${_DECL_VERBO_MEDICO}${_DECL_INTERVALO}\\s+${_DECL_DOC}\\b`, 'g');
 // Depois da pergunta sem resposta reconhecível, o médico retoma o documento
 // ("aproveitando essa declaração de comparecimento"): confirma o pedido.
+// "... e a sua declaração de comparecimento" depois de outra entrega.
+const DECLARACAO_MEDICO_E_RE = new RegExp(
+  `\\b(?:e|e\\s+tambem|tambem|e\\s+ja)\\s+(?:(?:a|o|sua|seu|a\\s+sua|o\\s+seu|uma|um)\\s+)?${_DECL_DOC}\\b`, 'g');
+const DECLARACAO_VERBO_MEDICO_RE = new RegExp(`\\b${_DECL_VERBO_MEDICO}\\b`);
 const DECLARACAO_RETOMADA_RE = new RegExp(`\\b(?:essa|esta|sua|a)\\s+${_DECL_DOC}\\b`, 'g');
 // Distância máxima (caracteres) entre a pergunta e a retomada.
 const DECLARACAO_RETOMADA_JANELA = 400;
@@ -1736,6 +1740,21 @@ function detectaPedidoDeclaracaoComparecimento(text) {
   while ((f = DECLARACAO_MEDICO_FAZ_RE.exec(t)) !== null) {
     const depois = t.slice(f.index + f[0].length, f.index + f[0].length + 15);
     if (!/^\s*(?:nao|ne)\b/.test(depois)) achados.push({ idx: f.index, label: 'medico' });
+  }
+  // 1b) Documento somado a outra entrega do médico (2026-12-21): "vou fazer
+  // sua receita do colírio e a sua declaração de comparecimento". O verbo
+  // do médico precisa estar nos ~100 caracteres antes, sem negação no meio.
+  DECLARACAO_MEDICO_E_RE.lastIndex = 0;
+  let e;
+  while ((e = DECLARACAO_MEDICO_E_RE.exec(t)) !== null) {
+    const antes = t.slice(Math.max(0, e.index - 100), e.index);
+    const v = antes.search(DECLARACAO_VERBO_MEDICO_RE);
+    if (v === -1) continue;
+    if (/\b(?:nao|sem|nunca)\b/.test(antes.slice(v))) continue;
+    const depois = t.slice(e.index + e[0].length, e.index + e[0].length + 15);
+    if (/^\s*(?:nao|ne)\b/.test(depois)) continue;
+    const idx = Math.max(0, e.index - 100) + v;
+    if (!achados.some(a => a.idx === idx)) achados.push({ idx, label: 'medico' });
   }
   DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = 0;
   let m;

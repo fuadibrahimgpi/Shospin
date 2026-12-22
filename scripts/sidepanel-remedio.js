@@ -2,9 +2,11 @@
  * ============================================================================
  * SIDEPANEL — REMÉDIO PELA CÂMERA
  * ============================================================================
- * O médico mostra a caixa ou o frasco e clica em "Ler remédio". Duas perguntas
- * SEPARADAS ao Gemini, para a fala não influenciar a leitura do rótulo:
- *   1. foto → nome, princípio e concentração impressos;
+ * "Capturar Agora" serve para ticket e para remédio: a leitura da foto diz qual é
+ * (captureAndProcess, em sidepanel-camera.js). Se errar, o médico troca o tipo com um
+ * clique, sem nova foto. Duas perguntas SEPARADAS ao Gemini, para a fala não
+ * influenciar a leitura do rótulo:
+ *   1. foto → ticket ou remédio; se remédio, nome, princípio e concentração impressos;
  *   2. fala da consulta + nome → "em uso" ou "conduta", com o trecho que prova.
  * O trecho é conferido em código: se não estiver na transcrição, não há sugestão.
  * Quem decide é sempre o médico, clicando em um dos dois botões.
@@ -14,37 +16,40 @@
  *     injeção da consulta (antes, a injeção escreveria por cima);
  *   - sem consulta em andamento: na hora.
  *
- * Fluxo separado do ticket TOPCON (captureAndProcess).
  * Depende de: sidepanel-camera.js, sidepanel-injection.js, ApiService,
  * gemini-json-utils.js e config/medicamentos-lexico.js.
  */
 
-const remedioLerBtn = document.getElementById('remedioLerBtn');
 const remedioPainel = document.getElementById('remedioPainel');
 const remedioTexto = document.getElementById('remedioTexto');
 const remedioMotivo = document.getElementById('remedioMotivo');
 const remedioEmUsoBtn = document.getElementById('remedioEmUsoBtn');
 const remedioCondutaBtn = document.getElementById('remedioCondutaBtn');
+const remedioEhTicketBtn = document.getElementById('remedioEhTicketBtn');
 const remedioDescartarBtn = document.getElementById('remedioDescartarBtn');
 const remedioPendentesBox = document.getElementById('remedioPendentes');
 
 const REMEDIO_DESTINOS = { em_uso: 'Medicações em uso', conduta: 'Tratamento (Conduta)' };
 
-let _remedioLendo = false;
+let _remedioUltimaFoto = null;  // para reler a mesma foto como remédio
+let _remedioLerComoTicket = null; // conclui a mesma foto como ticket
 let _remedioAtual = null;       // { aliases } do remédio em revisão
 let _remediosPendentes = [];    // [{ destino, texto, aliases }] à espera da consulta
 let _remedioSessao = 0;         // muda na troca de paciente: leitura antiga é descartada
 
-const REMEDIO_FOTO_PROMPT = `A foto mostra a embalagem de um medicamento (caixa, frasco ou bisnaga) vendido no Brasil.
-Transcreva SOMENTE o que está impresso e legível. Responda só com JSON:
+const REMEDIO_FOTO_PROMPT = `Diga o que a foto mostra:
+- "ticket": papel impresso por aparelho oftalmológico (autorrefrator, tonômetro, paquímetro), com números de refração, pressão ou espessura. Se houver ticket na foto, é sempre "ticket";
+- "remedio": embalagem de medicamento (caixa, frasco, bisnaga ou cartela);
+- "outro": nenhum dos dois, ou dúvida.
+Se houver embalagem de medicamento, transcreva SOMENTE o que está impresso e legível nela. Responda só com JSON:
 {
-  "identificado": true,
+  "tipo": "ticket|remedio|outro",
   "nome_comercial": "marca impressa, ou \\"\\" se for genérico",
   "principio_ativo": "princípio(s) ativo(s) impresso(s), sem o sal; associações unidas por \\" + \\"",
   "concentracao": "como impressa, ex.: 5 mg/mL"
 }
 Não complete de memória: campo ilegível ou ausente recebe "".
-Se não houver medicamento com nome legível, responda {"identificado": false}.`;
+Sem medicamento na foto, os três campos do remédio recebem "".`;
 
 function _remedioPromptDestino(nome, fala) {
   return `Durante uma consulta oftalmológica, o médico fotografou a embalagem deste medicamento: ${JSON.stringify(nome)}.
@@ -66,7 +71,7 @@ function _remedioNormalizar(s) {
 
 /** Nome para o prontuário: "Princípio (Marca) concentração", só com o que foi lido. */
 function _remedioMontar(med) {
-  if (!med || med.identificado === false) return null;
+  if (!med) return null;
   const limpa = v => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '');
   const marca = limpa(med.nome_comercial);
   let principio = limpa(med.principio_ativo);
@@ -99,23 +104,6 @@ function _remedioStatus(texto, cor) {
   cameraStatusText.style.color = cor || '';
 }
 
-async function _remedioFoto() {
-  const imageCapture = new ImageCapture(cameraStream.getVideoTracks()[0]);
-  await new Promise(r => setTimeout(r, 600)); // foco
-  let blob;
-  try {
-    blob = await imageCapture.takePhoto();
-  } catch (_e) {
-    const bmp = await imageCapture.grabFrame();
-    const c = document.createElement('canvas');
-    c.width = bmp.width;
-    c.height = bmp.height;
-    c.getContext('2d').drawImage(bmp, 0, 0);
-    blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.95));
-  }
-  return (await prepareCaptureImage(blob, 2048, 0.92)).api;
-}
-
 async function _remedioSugerirDestino(nome) {
   const fala = String(recognizedText || '').trim();
   if (!fala) return null;
@@ -130,47 +118,92 @@ async function _remedioSugerirDestino(nome) {
   }
 }
 
-async function lerRemedio() {
-  if (_remedioLendo || !processingOverlay.classList.contains('hidden')) return;
-  if (!cameraStream) {
-    await startCameraCapture({ type: 'click' });
-    if (cameraStream) _remedioStatus('Mostre o nome do remédio para a câmera e clique de novo em "Ler remédio".', '#16a34a');
-    return;
-  }
+async function _remedioLerFoto(foto) {
+  const { text } = await apiService.callGeminiAPI(
+    [{ text: REMEDIO_FOTO_PROMPT }, { inlineData: { mimeType: 'image/jpeg', data: foto } }],
+    { modelTask: 'ocr', maxOutputTokens: 4096, thinkingLevel: 'LOW', mediaResolution: 'MEDIA_RESOLUTION_HIGH', responseMimeType: 'application/json' },
+    { maxRetries: 1 });
+  return _parseGeminiJSON(text, 'ticket ou remédio');
+}
 
-  _remedioLendo = true;
+/**
+ * A foto é de um remédio? Devolve null para ticket, dúvida ou falha: nesses casos
+ * segue o caminho do ticket, que tem as próprias conferências.
+ * @returns {Promise<null|{remedio: object|null, sugestao: object|null, sessao: number}>}
+ */
+async function reconhecerRemedio(foto) {
   const sessao = _remedioSessao;
-  remedioLerBtn.disabled = true;
-  if (manualCaptureBtn) manualCaptureBtn.disabled = true;
+  _remedioUltimaFoto = foto;
   remedioPainel.classList.add('hidden');
-  _remedioStatus('Lendo o remédio...');
   try {
-    const foto = await _remedioFoto();
-    const { text } = await apiService.callGeminiAPI(
-      [{ text: REMEDIO_FOTO_PROMPT }, { inlineData: { mimeType: 'image/jpeg', data: foto } }],
-      { modelTask: 'ocr', maxOutputTokens: 4096, thinkingLevel: 'LOW', mediaResolution: 'MEDIA_RESOLUTION_HIGH', responseMimeType: 'application/json' },
-      { maxRetries: 1 });
-    const remedio = _remedioMontar(_parseGeminiJSON(text, 'remédio'));
-    if (sessao !== _remedioSessao) return;
-    if (!remedio) {
-      console.error('[Remedio] Nome não legível na foto');
-      _remedioStatus('Não consegui ler o nome. Aproxime a caixa e clique de novo em "Ler remédio".', '#dc2626');
-      return; // câmera continua aberta
-    }
-    const sugestao = await _remedioSugerirDestino(remedio.texto);
-    if (sessao !== _remedioSessao) return;
-
-    // Com a refração estática armada a câmera fica aberta: fechá-la desarmaria.
-    if (_captureMode !== 'estatica') stopCameraCapture();
-    _remedioMostrar(remedio, sugestao);
-  } catch (error) {
-    console.error('[Remedio] Erro ao ler:', error);
-    if (sessao === _remedioSessao) _remedioStatus('Erro ao ler o remédio: ' + error.message, '#dc2626');
-  } finally {
-    _remedioLendo = false;
-    remedioLerBtn.disabled = false;
-    if (manualCaptureBtn) manualCaptureBtn.disabled = false;
+    const lido = await _remedioLerFoto(foto);
+    if (!lido || lido.tipo !== 'remedio') return null;
+    const remedio = _remedioMontar(lido);
+    return { remedio, sugestao: remedio ? await _remedioSugerirDestino(remedio.texto) : null, sessao };
+  } catch (e) {
+    console.warn('[Remedio] Tipo da foto não reconhecido, seguindo como ticket:', e && e.message);
+    return null;
   }
+}
+
+/** Mostra a leitura para revisão. `lerComoTicket` conclui a mesma foto como ticket. */
+function mostrarRemedioLido(leitura, lerComoTicket) {
+  if (leitura.sessao !== _remedioSessao) return; // paciente trocou durante a leitura
+  if (!leitura.remedio) {
+    console.error('[Remedio] Nome não legível na foto');
+    _remedioStatus('Parece um remédio, mas não consegui ler o nome. Aproxime a caixa e capture de novo.', '#dc2626');
+    return; // câmera continua aberta
+  }
+  _remedioLerComoTicket = lerComoTicket || null;
+  remedioEhTicketBtn.classList.toggle('hidden', !_remedioLerComoTicket);
+  _remedioMostrar(leitura.remedio, leitura.sugestao);
+}
+
+async function _remedioTrocarParaTicket() {
+  const concluir = _remedioLerComoTicket;
+  if (!concluir) return;
+  _remedioLerComoTicket = null;
+  _remedioAtual = null;
+  remedioPainel.classList.add('hidden');
+  _remedioStatus('Lendo como ticket...');
+  processingOverlay.classList.remove('hidden');
+  try {
+    await concluir();
+  } catch (error) {
+    console.error('[Camera] Erro ao ler como ticket:', error);
+    _remedioStatus('Erro: ' + error.message, '#dc2626');
+  } finally {
+    processingOverlay.classList.add('hidden');
+  }
+}
+
+/** Botão "É um remédio" no aviso de captura inválida do ticket. */
+function oferecerLeituraComoRemedio(banner) {
+  const foto = _remedioUltimaFoto;
+  if (!foto || !banner) return;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-secondary';
+  btn.style.width = '100%';
+  btn.textContent = 'É um remédio';
+  btn.addEventListener('click', async () => {
+    const sessao = _remedioSessao;
+    btn.disabled = true;
+    _remedioStatus('Lendo o remédio...');
+    try {
+      const remedio = _remedioMontar(await _remedioLerFoto(foto));
+      const sugestao = remedio ? await _remedioSugerirDestino(remedio.texto) : null;
+      if (sessao !== _remedioSessao) return;
+      if (remedio) banner.remove();
+      mostrarRemedioLido({ remedio, sugestao, sessao }, null);
+    } catch (error) {
+      console.error('[Remedio] Erro ao ler:', error);
+      if (sessao === _remedioSessao) _remedioStatus('Erro ao ler o remédio: ' + error.message, '#dc2626');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+  banner.appendChild(btn);
 }
 
 function _remedioMostrar(remedio, sugestao) {
@@ -291,13 +324,15 @@ function _remedioRenderPendentes() {
 function limparRemediosCamera() {
   _remedioSessao++;
   _remedioAtual = null;
+  _remedioUltimaFoto = null;
+  _remedioLerComoTicket = null;
   if (_remediosPendentes.length) console.warn('[Remedio] Descartados na troca de paciente:', _remediosPendentes.length);
   _remediosPendentes = [];
   remedioPainel.classList.add('hidden');
   _remedioRenderPendentes();
 }
 
-remedioLerBtn.addEventListener('click', lerRemedio);
+remedioEhTicketBtn.addEventListener('click', _remedioTrocarParaTicket);
 remedioEmUsoBtn.addEventListener('click', () => escolherDestinoRemedio('em_uso'));
 remedioCondutaBtn.addEventListener('click', () => escolherDestinoRemedio('conduta'));
 remedioDescartarBtn.addEventListener('click', () => {

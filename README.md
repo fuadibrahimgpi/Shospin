@@ -18,7 +18,7 @@ O ícone da extensão abre o painel numa janela própria. O painel tem três mod
 | Modo | O que faz |
 |---|---|
 | Áudio | grava a consulta, transcreve e injeta anamnese, diagnóstico (CID), conduta, tratamento e exames |
-| Câmera | fotografa o ticket TOPCON e injeta refração, tonometria e paquimetria; em "Ler remédio", lê a caixa e registra em medicações em uso ou no tratamento, à escolha do médico |
+| Câmera | reconhece sozinha o que foi fotografado: ticket TOPCON (injeta refração, tonometria e paquimetria) ou remédio (registra em medicações em uso ou no tratamento, à escolha do médico) |
 | OCT | recebe imagem ou PDF do OCT de glaucoma e injeta o laudo no campo OCT da aba Glaucoma |
 
 Atalhos de teclado:
@@ -93,7 +93,7 @@ Os testes rodam fora do Chrome, com navegador simulado. Eles não substituem a c
 
 ## Versão
 
-A versão da extensão é a do `manifest.json` (hoje 5.1.10). Números como v5.4.x e v5.5.0 que aparecem em comentários são marcos internos do OCR, não versões da extensão. O histórico de correções está em `CHANGELOG-v5.1.md` e em `vault/historico/`.
+A versão da extensão é a do `manifest.json` (hoje 5.1.11). Números como v5.4.x e v5.5.0 que aparecem em comentários são marcos internos do OCR, não versões da extensão. O histórico de correções está em `CHANGELOG-v5.1.md` e em `vault/historico/`.
 
 ## Para quem vai mexer no código
 

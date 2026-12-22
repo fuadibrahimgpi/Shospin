@@ -172,7 +172,7 @@ async function startCameraCapture(origem) {
     // mesmo lado, o OCR parte de uma orientação conhecida em vez de adivinhar.
     if (cameraFramingGuide) cameraFramingGuide.classList.remove('hidden');
 
-    cameraStatusText.textContent = 'Câmera pronta! Deite o ticket na moldura, cabeçalho à esquerda, e clique em "Capturar ticket"';
+    cameraStatusText.textContent = 'Câmera pronta! Mostre o ticket (deitado, cabeçalho à esquerda) ou a caixa do remédio e clique em "Capturar Agora"';
     cameraStatusText.style.color = '#16a34a';
 
   } catch (error) {
@@ -348,7 +348,7 @@ const PROCESSING_STEPS = [
   { icon: '\u{1F50D}', text: 'Focando câmera...', pct: 5 },
   { icon: '\u{1F4F8}', text: 'Capturando imagens...', pct: 15 },
   { icon: '\u{1F5DC}\uFE0F', text: 'Comprimindo imagens...', pct: 25 },
-  { icon: '\u{1F524}', text: 'Transcrevendo ticket...', pct: 45 },
+  { icon: '\u{1F524}', text: 'Lendo a imagem...', pct: 45 },
   { icon: '\u{1F9E0}', text: 'Extraindo dados...', pct: 70 },
   { icon: '\u2705', text: 'Validando resultados...', pct: 90 },
   { icon: '\u{1F4CA}', text: 'Concluído!', pct: 100 }
@@ -371,9 +371,110 @@ function updateProcessingStep(idx) {
 // CAPTURA E PROCESSAMENTO (BURST + OCR)
 // ============================================================================
 
+// Fim do fluxo do ticket: valida, mostra e injeta o que o OCR leu.
+async function _concluirTicket(examData, captureMode) {
+  updateProcessingStep(5);
+
+  // Passthrough de validação (defensivo)
+  const validated = validateAndFixEyeSwap(examData);
+
+  updateProcessingStep(6);
+
+  // Desligar câmera após processamento
+  stopProcessingTimer();
+  stopCameraCapture();
+  processingOverlay.classList.add('hidden');
+
+  // Caminho 1: captura falhou (duplicação detectada, valores absurdos, erro de API)
+  //            → mostrar mensagem "Refazer captura" e parar.
+  // IMPORTANTE: stopCameraCapture() acima já zerou _captureMode para 'normal'.
+  // Passamos o modo do snapshot para que o "Refazer captura" REARME a estática —
+  // sem isso, uma captura estática que falha na verificação (rotina: ~1 em 3
+  // neste log) faria a retentativa cair no injectAll normal e empurrar o grau
+  // dilatado para a receita de óculos / refração dinâmica.
+  if (validated._captureFailed) {
+    showCaptureFailedMessage(validated._reason || 'Captura inválida. Refaça a foto.', captureMode);
+    // Os avisos também valem aqui (v5.5.0): a captura falhou, mas "a foto tem
+    // mais de um ticket" explica POR QUE ela falhou e muda o que o médico faz
+    // na retentativa. Antes deste caminho chamar showExamWarnings, todo aviso
+    // de uma captura reprovada morria no console. O motivo já está no banner
+    // vermelho — não se repete na lista.
+    showExamWarnings((validated._avisos || []).filter(a => a !== validated._reason));
+    cameraStatusText.textContent = captureMode === 'estatica'
+      ? 'Captura estática falhou — refaça (segue em modo Refração ESTÁTICA)'
+      : 'Captura falhou — refaça';
+    return;
+  }
+
+  // Caminho 1b (v5.4.0): a REFRAÇÃO foi bloqueada mas tono/paqui sobreviveram.
+  // Antes isso caía no _captureFailed acima e o ticket inteiro era descartado
+  // (log 2026-08-03 17:46: tono 15/17 e paqui 517/515, sem conflito nenhum
+  // entre as leituras, perdidas por divergência no cilindro do OE). Agora o
+  // que foi conferido é injetado e o médico vê por que a refração ficou fora.
+  if (validated._refracaoBloqueada) {
+    showRefractionBlockedMessage(
+      validated._refracaoReason || 'Refração não pôde ser conferida.',
+      captureMode
+    );
+  } else {
+    document.getElementById('refractionBlockedBanner')?.remove();
+  }
+
+  // Avisos que não bloqueiam nada, mas incidem sobre valores que VÃO para o
+  // prontuário (cilindro implícito pelo S.E., sinal não confirmado, etc.).
+  showExamWarnings(validated._avisos);
+
+  // Caminho 2b: captura pós-dilatação → injeta SOMENTE a refração estática.
+  // Não passa por injectAll (nada de dinâmica/receita/tono/paqui/CID) e não
+  // deixa cameraData armado, para que um injectAll posterior não empurre este
+  // grau dilatado para a refração dinâmica.
+  if (captureMode === 'estatica') {
+    displayCameraResults(validated); // mostra os valores capturados p/ conferência
+    const refr = validated.refracao;
+    let ok = false;
+    if (refr && (refr.od || refr.oe)) {
+      try { ok = await injectRefracaoEstaticaDirect(refr); }
+      catch (e) { console.error('[Camera] Erro na injeção da refração estática:', e); }
+    }
+    cameraData = null;
+    cameraDataInjected = false;
+    cameraStatusText.textContent = ok
+      ? 'Refração estática (pós-dilatação) injetada!'
+      : 'Refração estática não injetada — confira os campos e o mapeamento.';
+    cameraStatusText.style.color = ok ? '#16a34a' : '#dc2626';
+    return;
+  }
+
+  // Caminho 2: captura OK → mostrar dados e auto-injetar
+  displayCameraResults(validated);
+  cameraStatusText.textContent = 'Processamento concluído!';
+
+  if (cameraData) {
+    try {
+      await injectAll();
+    } catch (e) {
+      if (e?.message === 'injectAll já em execução' && injectAll._runningPromise) {
+        await injectAll._runningPromise;
+        if (!cameraDataInjected && cameraData) {
+          try {
+            await injectAll();
+            return;
+          } catch (e2) {
+            console.error('[Camera] Erro na auto-injeção após espera:', e2);
+          }
+        }
+      } else {
+        console.error('[Camera] Erro na auto-injeção:', e);
+      }
+      if (!cameraDataInjected && cameraData && cameraStatusText) {
+        cameraStatusText.textContent = 'Processamento concluído — clique em Injetar para enviar ao SHOSP.';
+      }
+    }
+  }
+}
+
 async function captureAndProcess() {
   if (!cameraStream) return;
-  if (typeof _remedioLendo !== 'undefined' && _remedioLendo) return; // foto de remédio em curso
   if (!processingOverlay.classList.contains('hidden')) return; // evitar chamadas simultâneas
 
   // Desabilitar botão imediatamente para evitar duplo clique no frame
@@ -414,6 +515,7 @@ async function captureAndProcess() {
     const CAPTURE_DELAY = 200;  // +50ms entre capturas para estabilidade de foco
     const MAX_IMAGE_DIM = 3840; // teto do payload da API; o recorte usa a foto nativa
     const images = [];      // versões reduzidas → payload do Gemini
+    let fotoReduzida = null;  // versão leve → reconhecer ticket ou remédio
     const fullResImages = []; // fotos nativas → fonte do recorte da REF.DATA
 
     await new Promise(r => setTimeout(r, 1000)); // aguardar foco (era 800ms)
@@ -453,6 +555,7 @@ async function captureAndProcess() {
 
       updateProcessingStep(2);
       const prepared = await prepareCaptureImage(blob, MAX_IMAGE_DIM);
+      if (i === 0) fotoReduzida = (await prepareCaptureImage(blob, 2048, 0.92)).api;
       images.push(prepared.api);
       fullResImages.push(prepared.full);
       console.log(
@@ -467,106 +570,23 @@ async function captureAndProcess() {
 
     // Enviar para Gemini (v5.2: single-call, sem TWO-PASS)
     updateProcessingStep(4);
-    const examData = await window.GeminiService.extractExams(images, null, false, fullResImages);
-
-    updateProcessingStep(5);
-
-    // Passthrough de validação (defensivo)
-    const validated = validateAndFixEyeSwap(examData);
-
-    updateProcessingStep(6);
-
-    // Desligar câmera após processamento
-    stopProcessingTimer();
-    stopCameraCapture();
-    processingOverlay.classList.add('hidden');
-
-    // Caminho 1: captura falhou (duplicação detectada, valores absurdos, erro de API)
-    //            → mostrar mensagem "Refazer captura" e parar.
-    // IMPORTANTE: stopCameraCapture() acima já zerou _captureMode para 'normal'.
-    // Passamos o modo do snapshot para que o "Refazer captura" REARME a estática —
-    // sem isso, uma captura estática que falha na verificação (rotina: ~1 em 3
-    // neste log) faria a retentativa cair no injectAll normal e empurrar o grau
-    // dilatado para a receita de óculos / refração dinâmica.
-    if (validated._captureFailed) {
-      showCaptureFailedMessage(validated._reason || 'Captura inválida. Refaça a foto.', captureMode);
-      // Os avisos também valem aqui (v5.5.0): a captura falhou, mas "a foto tem
-      // mais de um ticket" explica POR QUE ela falhou e muda o que o médico faz
-      // na retentativa. Antes deste caminho chamar showExamWarnings, todo aviso
-      // de uma captura reprovada morria no console. O motivo já está no banner
-      // vermelho — não se repete na lista.
-      showExamWarnings((validated._avisos || []).filter(a => a !== validated._reason));
-      cameraStatusText.textContent = captureMode === 'estatica'
-        ? 'Captura estática falhou — refaça (segue em modo Refração ESTÁTICA)'
-        : 'Captura falhou — refaça';
+    // Ticket ou remédio? O reconhecimento corre JUNTO com o OCR do ticket, para o
+    // ticket (o caso comum) não ficar mais lento. Se for remédio, o OCR é ignorado,
+    // mas fica à mão para o botão "É um ticket".
+    const ocrTicket = window.GeminiService.extractExams(images, null, false, fullResImages);
+    ocrTicket.catch(() => {}); // tratado no await abaixo ou em "É um ticket"
+    const leitura = await reconhecerRemedio(fotoReduzida);
+    if (leitura) {
+      stopProcessingTimer();
+      processingOverlay.classList.add('hidden');
+      // Com a refração estática armada a câmera fica aberta: fechá-la desarmaria.
+      if (captureMode !== 'estatica' && leitura.remedio) stopCameraCapture();
+      mostrarRemedioLido(leitura, async () => _concluirTicket(await ocrTicket, captureMode));
       return;
     }
+    const examData = await ocrTicket;
 
-    // Caminho 1b (v5.4.0): a REFRAÇÃO foi bloqueada mas tono/paqui sobreviveram.
-    // Antes isso caía no _captureFailed acima e o ticket inteiro era descartado
-    // (log 2026-08-03 17:46: tono 15/17 e paqui 517/515, sem conflito nenhum
-    // entre as leituras, perdidas por divergência no cilindro do OE). Agora o
-    // que foi conferido é injetado e o médico vê por que a refração ficou fora.
-    if (validated._refracaoBloqueada) {
-      showRefractionBlockedMessage(
-        validated._refracaoReason || 'Refração não pôde ser conferida.',
-        captureMode
-      );
-    } else {
-      document.getElementById('refractionBlockedBanner')?.remove();
-    }
-
-    // Avisos que não bloqueiam nada, mas incidem sobre valores que VÃO para o
-    // prontuário (cilindro implícito pelo S.E., sinal não confirmado, etc.).
-    showExamWarnings(validated._avisos);
-
-    // Caminho 2b: captura pós-dilatação → injeta SOMENTE a refração estática.
-    // Não passa por injectAll (nada de dinâmica/receita/tono/paqui/CID) e não
-    // deixa cameraData armado, para que um injectAll posterior não empurre este
-    // grau dilatado para a refração dinâmica.
-    if (captureMode === 'estatica') {
-      displayCameraResults(validated); // mostra os valores capturados p/ conferência
-      const refr = validated.refracao;
-      let ok = false;
-      if (refr && (refr.od || refr.oe)) {
-        try { ok = await injectRefracaoEstaticaDirect(refr); }
-        catch (e) { console.error('[Camera] Erro na injeção da refração estática:', e); }
-      }
-      cameraData = null;
-      cameraDataInjected = false;
-      cameraStatusText.textContent = ok
-        ? 'Refração estática (pós-dilatação) injetada!'
-        : 'Refração estática não injetada — confira os campos e o mapeamento.';
-      cameraStatusText.style.color = ok ? '#16a34a' : '#dc2626';
-      return;
-    }
-
-    // Caminho 2: captura OK → mostrar dados e auto-injetar
-    displayCameraResults(validated);
-    cameraStatusText.textContent = 'Processamento concluído!';
-
-    if (cameraData) {
-      try {
-        await injectAll();
-      } catch (e) {
-        if (e?.message === 'injectAll já em execução' && injectAll._runningPromise) {
-          await injectAll._runningPromise;
-          if (!cameraDataInjected && cameraData) {
-            try {
-              await injectAll();
-              return;
-            } catch (e2) {
-              console.error('[Camera] Erro na auto-injeção após espera:', e2);
-            }
-          }
-        } else {
-          console.error('[Camera] Erro na auto-injeção:', e);
-        }
-        if (!cameraDataInjected && cameraData && cameraStatusText) {
-          cameraStatusText.textContent = 'Processamento concluído — clique em Injetar para enviar ao SHOSP.';
-        }
-      }
-    }
+    await _concluirTicket(examData, captureMode);
 
   } catch (error) {
     console.error('[Camera] Erro ao processar:', error);
@@ -810,7 +830,7 @@ function showRefractionBlockedMessage(reason, retryMode = 'normal') {
 }
 
 function showCaptureFailedMessage(reason, retryMode = 'normal') {
-  _buildFailureBanner({
+  const banner = _buildFailureBanner({
     id: 'refractionWarningBanner',
     titulo: 'Captura inválida',
     reason,
@@ -820,4 +840,6 @@ function showCaptureFailedMessage(reason, retryMode = 'normal') {
     cores: { fundo: '#7c2d12', borda: '#dc2626', texto: '#fef2f2' },
     retryMode
   });
+  // A câmera reconhece sozinha; se errou, o médico troca o tipo sem nova foto.
+  if (typeof oferecerLeituraComoRemedio === 'function') oferecerLeituraComoRemedio(banner);
 }

@@ -13,6 +13,7 @@ const Lexico = require('../config/medicamentos-lexico.js');
 const ler = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/\r\n/g, '\n');
 const contentJs = ler('src', 'content.js');
 const painelJs = ler('scripts', 'sidepanel-remedio.js');
+const cameraJs = ler('scripts', 'sidepanel-camera.js');
 const injecaoJs = ler('scripts', 'sidepanel-injection.js');
 
 let ok = 0, falhas = 0;
@@ -83,10 +84,10 @@ function criarPainel(o) {
     document: { getElementById: id => (els[id] = els[id] || el()), createElement: el },
     console: { log() {}, warn() {}, error() {} },
     setTimeout: fn => { fn(); return 0; },
-    ImageCapture: class { async takePhoto() { return {}; } },
-    prepareCaptureImage: async () => ({ api: 'FOTO' }),
+    ImageCapture: class { async getPhotoCapabilities() { return {}; } async takePhoto() { return {}; } },
     cameraStream: { getVideoTracks: () => [{}] },
-    startCameraCapture: async () => {}, stopCameraCapture() { amb.parou = true; },
+    window: { GeminiService: { extractExams: async () => { if (o.ocrFalha) throw new Error('ocr'); return { ocr: 1 }; } } },
+    concluidos: [],
     cameraStatusText: el(), processingOverlay: el(), manualCaptureBtn: el(),
     recognizedText: '', isRecording: false, _analiseEmAndamento: false, audioData: null,
     audioDataInjected: false, _captureMode: 'normal', MedicamentosLexico: Lexico,
@@ -104,21 +105,29 @@ function criarPainel(o) {
     sendToTab: async (_id, msg) => { enviadas.push(msg); return o.resposta === undefined ? { success: true } : o.resposta; },
   };
   vm.createContext(amb);
+  // captureAndProcess REAL; só câmera, canvas e o fim do fluxo do ticket são falsos.
+  const cam = cameraJs.slice(cameraJs.indexOf('async function captureAndProcess'));
+  vm.runInContext(cam.slice(0, cam.indexOf('\n}\n') + 3) + `
+    var startProcessingTimer = () => {}, stopProcessingTimer = () => {}, updateProcessingStep = () => {};
+    var prepareCaptureImage = async () => ({ api: 'FOTO', full: 'F', srcW: 1, srcH: 1, outW: 1, outH: 1 });
+    var parou = false; var stopCameraCapture = () => { parou = true; };
+    var _concluirTicket = async (dados, modo) => { concluidos.push([dados, modo]); };`, amb);
   vm.runInContext(painelJs, amb);
   return { amb, els, enviadas, pedidos, pend: () => vm.runInContext('_remediosPendentes.length', amb) };
 }
 
-const VIGADEXA = { identificado: true, nome_comercial: 'Vigadexa', principio_ativo: 'Moxifloxacino + dexametasona', concentracao: '5 mg/mL + 1 mg/mL' };
+const VIGADEXA = { tipo: 'remedio', nome_comercial: 'Vigadexa', principio_ativo: 'Moxifloxacino + dexametasona', concentracao: '5 mg/mL + 1 mg/mL' };
+const capturar = p => p.amb.captureAndProcess();
 const NOME = 'Moxifloxacino + dexametasona (Vigadexa) 5 mg/mL + 1 mg/mL';
 
 (async () => {
   await t('REM-1 nome sai no padrão do prontuário e só com o que foi lido', () => {
     const f = criarPainel({}).amb._remedioMontar;
     igual(f(VIGADEXA).texto, NOME);
-    igual(f({ identificado: true, nome_comercial: '', principio_ativo: 'Timolol', concentracao: '0,5%' }).texto, 'Timolol 0,5%');
-    igual(f({ identificado: true, nome_comercial: 'MarcaNova', principio_ativo: '' }).texto, 'MarcaNova');
-    igual(f({ identificado: false }), null);
-    igual(f({ identificado: true, nome_comercial: '', principio_ativo: '' }), null);
+    igual(f({ tipo: 'remedio', nome_comercial: '', principio_ativo: 'Timolol', concentracao: '0,5%' }).texto, 'Timolol 0,5%');
+    igual(f({ tipo: 'remedio', nome_comercial: 'MarcaNova', principio_ativo: '' }).texto, 'MarcaNova');
+    igual(f({ tipo: 'remedio' }), null);
+    igual(f({ tipo: 'remedio', nome_comercial: '', principio_ativo: '' }), null);
   });
 
   await t('REM-2 sugestão só vale com trecho que existe na fala', () => {
@@ -184,7 +193,7 @@ const NOME = 'Moxifloxacino + dexametasona (Vigadexa) 5 mg/mL + 1 mg/mL';
     const p = criarPainel({ foto: VIGADEXA, destino: { destino: 'conduta', trecho: 'vou te dar esse colírio' } });
     p.amb.isRecording = true;
     p.amb.recognizedText = 'então vou te dar esse colírio para pingar';
-    await p.amb.lerRemedio();
+    await capturar(p);
     igual(p.els.remedioTexto.value, NOME);
     igual(p.els.remedioCondutaBtn.classList.contains('btn-primary'), true);
     igual(p.els.remedioEmUsoBtn.classList.contains('btn-primary'), false);
@@ -199,12 +208,12 @@ const NOME = 'Moxifloxacino + dexametasona (Vigadexa) 5 mg/mL + 1 mg/mL';
 
   await t('REM-9 sem consulta em andamento registra na hora; falha mantém na lista', async () => {
     let p = criarPainel({ foto: VIGADEXA });
-    await p.amb.lerRemedio();
+    await capturar(p);
     igual(p.pedidos.length, 1); // sem fala, não há pergunta de destino
     await p.amb.escolherDestinoRemedio('em_uso');
     igual([p.enviadas.length, p.pend()], [1, 0]);
     p = criarPainel({ foto: VIGADEXA, resposta: null });
-    await p.amb.lerRemedio();
+    await capturar(p);
     await p.amb.escolherDestinoRemedio('em_uso');
     igual(p.pend(), 1);
     igual(p.amb.cameraStatusText.textContent.includes('NÃO registrado'), true);
@@ -212,19 +221,62 @@ const NOME = 'Moxifloxacino + dexametasona (Vigadexa) 5 mg/mL + 1 mg/mL';
 
   await t('REM-10 troca de paciente descarta guardados e leitura em curso', async () => {
     const p = criarPainel({ foto: VIGADEXA, durante: amb => amb.limparRemediosCamera() });
-    await p.amb.lerRemedio();
+    await capturar(p);
     igual(p.els.remedioPainel.classList.contains('hidden'), true);
     igual(ler('scripts', 'state-manager.js').includes('limparRemediosCamera()'), true);
   });
 
   await t('REM-11 foto ilegível deixa a câmera aberta; estática armada não é desarmada', async () => {
-    let p = criarPainel({ foto: { identificado: false } });
-    await p.amb.lerRemedio();
+    let p = criarPainel({ foto: { tipo: 'remedio' } });
+    await capturar(p);
     igual([!!p.amb.parou, p.els.remedioPainel.classList.contains('hidden')], [false, true]);
     p = criarPainel({ foto: VIGADEXA });
     p.amb._captureMode = 'estatica';
-    await p.amb.lerRemedio();
+    await capturar(p);
     igual(!!p.amb.parou, false);
+  });
+
+  await t('REM-13 o mesmo botão: ticket segue o caminho do ticket, remédio nunca é injetado como ticket', async () => {
+    let p = criarPainel({ foto: { tipo: 'ticket', nome_comercial: '' } });
+    await capturar(p);
+    igual(p.amb.concluidos, [[{ ocr: 1 }, 'normal']]);
+    igual(p.els.remedioPainel.classList.contains('hidden'), true);
+    p = criarPainel({ foto: VIGADEXA });
+    await capturar(p);
+    igual(p.amb.concluidos, []);
+    igual(p.els.remedioTexto.value, NOME);
+  });
+
+  await t('REM-14 dúvida ou falha no reconhecimento segue como ticket', async () => {
+    for (const foto of [{ tipo: 'outro', nome_comercial: 'X' }, {}, new Error('rede')]) {
+      const p = criarPainel({ foto });
+      await capturar(p);
+      igual(p.amb.concluidos.length, 1);
+    }
+  });
+
+  await t('REM-15 "É um ticket" conclui a mesma foto, no modo da captura, e só uma vez', async () => {
+    const p = criarPainel({ foto: VIGADEXA });
+    p.amb._captureMode = 'estatica';
+    await capturar(p);
+    await p.els.remedioEhTicketBtn.ouvintes.click();
+    await p.els.remedioEhTicketBtn.ouvintes.click();
+    igual(p.amb.concluidos, [[{ ocr: 1 }, 'estatica']]);
+    igual(p.els.remedioPainel.classList.contains('hidden'), true);
+    await p.amb.escolherDestinoRemedio('conduta');
+    igual(p.enviadas.length, 0);
+  });
+
+  await t('REM-16 "É um remédio" relê a mesma foto depois de captura inválida', async () => {
+    const o = { foto: { tipo: 'ticket' } };
+    const p = criarPainel(o);
+    await capturar(p);
+    const banner = { filhos: [], appendChild(b) { this.filhos.push(b); }, remove() { this.saiu = true; } };
+    p.amb.oferecerLeituraComoRemedio(banner);
+    o.foto = { ...VIGADEXA, tipo: 'outro' };
+    await banner.filhos[0].ouvintes.click();
+    igual([banner.saiu, p.els.remedioTexto.value], [true, NOME]);
+    igual(p.els.remedioEhTicketBtn.classList.contains('hidden'), true);
   });
 
   await t('REM-12 injectAll envia os guardados depois da consulta e antes do CID, nunca gravando', () => {

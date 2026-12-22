@@ -1075,6 +1075,12 @@ async function injectAll(force = false) {
       }
       showSuccess();
     }
+    // Remédios lidos pela câmera durante a consulta: entram DEPOIS da injeção (que
+    // escreve por cima dos campos) e ANTES da cadeia de CID. Gravando = esta injeção é
+    // de uma consulta anterior; os remédios guardados são do paciente atual.
+    if (combinedData.audio && !isRecording && typeof lancarRemediosPendentes === 'function') {
+      await lancarRemediosPendentes(tab, combinedData.audio.tipo);
+    }
     setTimeout(() => {
       // Capturar campo de diagnóstico ANTES do clearAll (os valores são preservados,
       // mas garantir referência antes de qualquer side-effect)
@@ -1413,6 +1419,7 @@ function clearAll(options = { clearAudio: true, clearCamera: true }) {
       const _warnBanner = document.getElementById('clinicalWarningBanner');
       if (_warnBanner) _warnBanner.remove();
       _bioOrfaSnapshot = null;
+      if (typeof limparRemediosCamera === 'function') limparRemediosCamera();
     }
 
     console.log('[ClearAll] Limpeza concluída', options);

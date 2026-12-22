@@ -749,3 +749,10 @@ body {
 .oct-botoes .btn { flex: 1; }
 .oct-dump { font-size: 11px; padding: 4px 8px; align-self: flex-start; }
 #octLaudo { font-family: inherit; font-size: 12px; line-height: 1.4; }
+
+/* Remédio lido pela câmera */
+.remedio-painel { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.remedio-painel textarea { width: 100%; box-sizing: border-box; font-family: inherit; }
+.remedio-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.remedio-linha .btn { flex: 0 0 auto; padding: 2px 8px; }
+.remedio-painel.hidden { display: none; }

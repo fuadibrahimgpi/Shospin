@@ -18,7 +18,7 @@ O ícone da extensão abre o painel numa janela própria. O painel tem três mod
 | Modo | O que faz |
 |---|---|
 | Áudio | grava a consulta, transcreve e injeta anamnese, diagnóstico (CID), conduta, tratamento e exames |
-| Câmera | fotografa o ticket TOPCON e injeta refração, tonometria e paquimetria |
+| Câmera | fotografa o ticket TOPCON e injeta refração, tonometria e paquimetria; em "Ler remédio", lê a caixa e registra em medicações em uso ou no tratamento, à escolha do médico |
 | OCT | recebe imagem ou PDF do OCT de glaucoma e injeta o laudo no campo OCT da aba Glaucoma |
 
 Atalhos de teclado:
@@ -87,13 +87,13 @@ npm run check
 npm test
 ```
 
-`npm run check` confere a sintaxe de todos os arquivos. `npm test` roda cinco suítes: integração, gatilhos de voz, agentes, readback e OCT.
+`npm run check` confere a sintaxe de todos os arquivos. `npm test` roda as suítes de integração, gatilhos de voz, agentes, readback, OCT, registro de erros e remédio pela câmera.
 
 Os testes rodam fora do Chrome, com navegador simulado. Eles não substituem a conferência na plataforma real: comportamento de tela, permissões e campos do SHOSP só se confirmam com a extensão recarregada e um prontuário aberto.
 
 ## Versão
 
-A versão da extensão é a do `manifest.json` (hoje 5.1.8). Números como v5.4.x e v5.5.0 que aparecem em comentários são marcos internos do OCR, não versões da extensão. O histórico de correções está em `CHANGELOG-v5.1.md` e em `vault/historico/`.
+A versão da extensão é a do `manifest.json` (hoje 5.1.9). Números como v5.4.x e v5.5.0 que aparecem em comentários são marcos internos do OCR, não versões da extensão. O histórico de correções está em `CHANGELOG-v5.1.md` e em `vault/historico/`.
 
 ## Para quem vai mexer no código
 

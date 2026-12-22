@@ -45,6 +45,7 @@ const MENSAGENS = {
     injectReceitaOculos:       'copia Refração Dinâmica para Receita de óculos durante a gravação; imprime se data.imprimir → { success, copied?, impresso?, modalConfirmado?, reason?, printReason?, printDiag?, writtenCount?, skippedCount?, error? }',
     injectRefracaoEstatica:    'só o bloco Refração ESTÁTICA (pós-dilatação) → { success, diag }',
     injectOctLaudo:            'laudo de OCT no campo OCT da aba Glaucoma → { success, campo?, readback?, ocupado? }',
+    injectRemedioCamera:       'remédio lido pela câmera: ACRESCENTA uma linha em medicações em uso ou em Tratamento (data: destino, texto, aliases, tipo) → { success, jaConstava?, error? }',
     searchCid:                 'busca e lança um CID → { success, skipped?, reason? }',
     setInjectedCids:           'redefine os CIDs já lançados (fronteira de paciente) → { success, codes }',
     dumpRefracaoBlocks:        'diagnóstico dos campos de refração → { success, candidatos }',

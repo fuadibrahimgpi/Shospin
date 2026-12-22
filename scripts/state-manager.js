@@ -61,6 +61,7 @@ const StateManager = {
     stopGateBlockCount = 0;
     if (typeof cancelarReceitaBlefaritePendente === 'function') cancelarReceitaBlefaritePendente();
     if (typeof limparReceitaConferirAviso === 'function') limparReceitaConferirAviso();
+    if (typeof limparRemediosCamera === 'function') limparRemediosCamera();
 
     // Contador de erros no-speech
     noSpeechCount = 0;

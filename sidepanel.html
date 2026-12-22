@@ -209,10 +209,24 @@
               <circle cx="12" cy="12" r="10" />
               <circle cx="12" cy="12" r="3" />
             </svg>
-            Capturar Agora
+            Capturar ticket
           </button>
+          <button id="remedioLerBtn" class="btn btn-secondary" type="button" title="Mostre a caixa ou o frasco para a câmera">&#128138; Ler remédio</button>
           <button id="stopCameraBtn" class="btn btn-secondary hidden">Parar</button>
         </div>
+
+        <!-- Remédio lido pela câmera (scripts/sidepanel-remedio.js) -->
+        <div id="remedioPainel" class="exam-section remedio-painel hidden">
+          <h4 class="exam-title">Remédio lido</h4>
+          <textarea id="remedioTexto" rows="2" aria-label="Remédio lido, editável"></textarea>
+          <p id="remedioMotivo" class="oct-hint"></p>
+          <div class="oct-botoes">
+            <button id="remedioEmUsoBtn" class="btn btn-secondary" type="button">Em uso</button>
+            <button id="remedioCondutaBtn" class="btn btn-secondary" type="button">Conduta</button>
+            <button id="remedioDescartarBtn" class="btn btn-secondary" type="button">Descartar</button>
+          </div>
+        </div>
+        <div id="remedioPendentes" class="exam-section remedio-painel hidden"></div>
       </div>
 
       <!-- Overlay de Processamento (fora do video-container para garantir visibilidade) -->
@@ -376,6 +390,7 @@
   <script src="scripts/sidepanel-audio.js"></script>
   <script src="scripts/sidepanel-camera.js"></script>
   <script src="scripts/sidepanel-injection.js"></script>
+  <script src="scripts/sidepanel-remedio.js"></script>
   <script src="scripts/sidepanel-init.js"></script>
   <script src="scripts/sidepanel-oct.js"></script>
 </body>

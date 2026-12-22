@@ -172,7 +172,7 @@ async function startCameraCapture(origem) {
     // mesmo lado, o OCR parte de uma orientação conhecida em vez de adivinhar.
     if (cameraFramingGuide) cameraFramingGuide.classList.remove('hidden');
 
-    cameraStatusText.textContent = 'Câmera pronta! Deite o ticket na moldura, cabeçalho à esquerda, e clique em "Capturar Agora"';
+    cameraStatusText.textContent = 'Câmera pronta! Deite o ticket na moldura, cabeçalho à esquerda, e clique em "Capturar ticket"';
     cameraStatusText.style.color = '#16a34a';
 
   } catch (error) {
@@ -373,6 +373,7 @@ function updateProcessingStep(idx) {
 
 async function captureAndProcess() {
   if (!cameraStream) return;
+  if (typeof _remedioLendo !== 'undefined' && _remedioLendo) return; // foto de remédio em curso
   if (!processingOverlay.classList.contains('hidden')) return; // evitar chamadas simultâneas
 
   // Desabilitar botão imediatamente para evitar duplo clique no frame

@@ -581,6 +581,44 @@ function _syncFroalaSourceTextarea(frElement) {
 }
 
 // ============================================================================
+// REMÉDIO LIDO PELA CÂMERA (2026-12-22)
+// ============================================================================
+
+function _normalizarRemedio(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+// O remédio já está escrito? Componente de associação não conta: "timolol" não
+// está registrado só porque existe "Brimonidina + timolol".
+function _remedioJaConsta(atual, aliases) {
+  const t = _normalizarRemedio(atual);
+  return (aliases || []).some(a => {
+    const alvo = _normalizarRemedio(a).replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/ /g, '[^a-z0-9]+');
+    return !!alvo && new RegExp('(?<![a-z0-9]|\\+ ?)' + alvo + '(?![a-z0-9]| ?\\+)').test(t);
+  });
+}
+
+// Acrescenta a linha ao que já existe. Só a negativa padrão é substituída, porque
+// contradiria o remédio. Pura (testada em utils/remedio-test.js).
+function _comporComRemedio(atual, linha, aliases) {
+  const texto = String(atual || '').replace(/\u00a0/g, ' ').trim();
+  const NEGATIVA = /^(?:nega (?:o )?uso de (?:medica|col[ií]rio|rem[eé]dio)[^\n.;,]*|sem prescri[cç][aã]o de tratamento)\.?$/i;
+  if (!texto || NEGATIVA.test(texto)) return { texto: linha, jaConstava: false };
+  if (_remedioJaConsta(texto, aliases)) return { texto, jaConstava: true };
+  return { texto: texto + '\n' + linha, jaConstava: false };
+}
+
+// A injeção da consulta escreve por cima do campo. Se a linha do remédio AINDA está
+// no editor (logo, é desta ficha), ela é mantida no texto novo.
+function _preservarRemediosCamera(editor, valor, campo) {
+  const atual = _normalizarRemedio(editor && editor.innerText);
+  if (!atual) return valor;
+  return (window.__shospRemediosCamera || [])
+    .filter(r => r.campo === campo && atual.includes(_normalizarRemedio(r.texto)))
+    .reduce((v, r) => _comporComRemedio(v, r.texto, r.aliases).texto, valor);
+}
+
+// ============================================================================
 // CAMPO OCT DA ABA GLAUCOMA (laudo de OCT, 2026-11-09)
 // ============================================================================
 // O ID do campo OCT nunca foi lido do DOM real. Em vez de inventar um ID (o erro
@@ -901,9 +939,77 @@ class ShospInjector {
       return false;
     }
 
+    if (typeof _preservarRemediosCamera === 'function' && (fieldName === 'medicacoes_em_uso' || fieldName === 'uso')) {
+      value = _preservarRemediosCamera(editor, value, fieldName);
+    }
     await setFroalaValueSynced(editor, this._toFroalaHtml(value));
     highlightElement(editor);
     return true;
+  }
+
+  /**
+   * Remédio lido pela câmera: ACRESCENTA uma linha, sem apagar o que existe.
+   * Só clica na aba se os editores ainda não estão na página: reabrir Atendimento
+   * faz o SHOSP remontar os editores e perder o que não foi salvo.
+   */
+  async injectRemedioCamera(data) {
+    const linha = String((data && data.texto) || '').trim();
+    if (!linha) return { success: false, error: 'remédio sem nome' };
+    await this.detector.refresh();
+
+    let aba = 'conduta';
+    let campo = 'tratamento';
+    if (data.destino === 'em_uso') {
+      aba = this._abaEmUso(data.tipo);
+      campo = aba === 'retorno' ? 'uso' : 'medicacoes_em_uso';
+    } else if (data.destino !== 'conduta') {
+      return { success: false, error: 'destino desconhecido' };
+    }
+
+    const tabId = this.detector.getTabId(aba);
+    if (!tabId) return { success: false, error: 'aba não encontrada' };
+    const num = extractTabNumber(tabId);
+    // Nas três abas (Atendimento, Retorno, Conduta) o campo é o SEGUNDO editor.
+    let editores = this.findFrElementsInTab(num);
+    if (editores.length < 2) {
+      await this.clickTab(tabId);
+      for (let w = 0; w < 4000; w += 200) {
+        editores = this.findFrElementsInTab(num);
+        if (editores.length >= 2) break;
+        await new Promise(r => setTimeout(r, 200));
+      }
+    }
+    const editor = editores[1];
+    if (!editor) return { success: false, error: 'campo não encontrado; abra o prontuário' };
+
+    const { texto, jaConstava } = _comporComRemedio(editor.innerText, linha, data.aliases);
+    if (jaConstava) return { success: true, jaConstava: true };
+    await setFroalaValueSynced(editor, this._toFroalaHtml(texto));
+    highlightElement(editor);
+    if (!_normalizarRemedio(editor.innerText).includes(_normalizarRemedio(linha))) {
+      return { success: false, error: 'o SHOSP não aceitou o texto' };
+    }
+    window.__shospRemediosCamera = [...(window.__shospRemediosCamera || []), { campo, texto: linha, aliases: data.aliases || [] }].slice(-50);
+    contentLogger.success(`Remédio da câmera registrado (${campo})`);
+    return { success: true };
+  }
+
+  // Onde fica "em uso": Retorno se a consulta é retorno. Sem essa informação, vale a
+  // aba aberta; senão, a que já tem texto; senão, Atendimento.
+  _abaEmUso(tipo) {
+    if (tipo === 'retorno') return 'retorno';
+    if (tipo === 'primeira_consulta') return 'atendimento';
+    const editores = nome => {
+      const id = this.detector.getTabId(nome);
+      const c = id && document.querySelector(`[id*="divTextoProntuarioServico${extractTabNumber(id)}"]`);
+      return c ? Array.from(c.querySelectorAll('.fr-element')) : [];
+    };
+    const ret = editores('retorno');
+    const at = editores('atendimento');
+    const visivel = els => els.some(e => e.offsetParent !== null);
+    const temTexto = els => els.some(e => (e.innerText || '').trim());
+    if (visivel(ret) !== visivel(at)) return visivel(ret) ? 'retorno' : 'atendimento';
+    return temTexto(ret) && !temTexto(at) ? 'retorno' : 'atendimento';
   }
 
   /**
@@ -1780,7 +1886,9 @@ class ShospInjector {
         }
       }
       if (frElements.length > 1) {
-        const tratamentoText = this._toFroalaHtml(data.tratamento);
+        const tratamentoText = this._toFroalaHtml(typeof _preservarRemediosCamera === 'function'
+          ? _preservarRemediosCamera(frElements[1], data.tratamento, 'tratamento')
+          : data.tratamento);
         await setFroalaValueSynced(frElements[1], tratamentoText);
         highlightElement(frElements[1]);
         successCount++;
@@ -2916,6 +3024,18 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
       injector.injectOctLaudo(message.data || {})
         .then(r => sendResponse(r))
         .catch(err => sendResponse({ success: false, error: err.message }));
+      return true;
+
+    case 'injectRemedioCamera':
+      if (injector._injecting) {
+        sendResponse({ success: false, error: 'outra injeção em andamento' });
+        return false;
+      }
+      injector._injecting = true;
+      injector.injectRemedioCamera(message.data || {})
+        .then(r => sendResponse(r))
+        .catch(err => sendResponse({ success: false, error: err.message }))
+        .finally(() => { injector._injecting = false; });
       return true;
 
     case 'dumpCamposGlaucoma':

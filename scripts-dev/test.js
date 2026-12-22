@@ -14,6 +14,7 @@ const SUITES = [
   ['agents',      path.join(ROOT, 'utils', 'agents-test.js')],
   ['readback',    path.join(ROOT, 'utils', 'readback-e2e-test.js')],
   ['oct',         path.join(ROOT, 'utils', 'oct-test.js')],
+  ['remedio',     path.join(ROOT, 'utils', 'remedio-test.js')],
   ['error-log',   path.join(ROOT, 'utils', 'error-log-test.js')],
 ];
 

@@ -1038,6 +1038,8 @@ async function processAudioInBackground(audioBlob, capturedText) {
     statusText.style.color = '#dc2626';
   } finally {
     _analiseEmAndamento = false;
+    // Consulta não injetada (erro/revisão): libera o "Registrar agora" dos remédios da câmera.
+    if (typeof _remedioRenderPendentes === 'function') _remedioRenderPendentes();
     processingIndicator.classList.add('hidden');
     seconds = 0;
     updateTimerDisplay();

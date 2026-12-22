@@ -363,6 +363,40 @@ const NOME = 'Moxifloxacino + dexametasona (Vigadexa) 5 mg/mL + 1 mg/mL';
     igual(p.els.remedioPendentes.filhos[0].textContent, 'Faltou entrar no prontuário');
   });
 
+  await t('REM-22 marcas da gaveta de amostras são reconhecidas com o princípio certo', () => {
+    const L = novoLexico();
+    const norm = v => L.normalizarLexico(v).replace(/ sodica$/, '');
+    for (const a of L.AMOSTRAS_GRATIS.filter(x => x.marca !== 'Druse')) {
+      const [r, ...resto] = L.encontrarMedicamentos('vou te dar o ' + a.marca + ' hoje');
+      igual([a.marca, resto.length, r && r.marca], [a.marca, 0, a.marca]);
+      if (r.classe !== 'lubrificante') igual(norm(r.principio), norm(a.principio));
+    }
+    igual(L.nomeRegistrado(L.encontrarMedicamentos('maxiflox d')[0]), 'Ciprofloxacino + dexametasona (Maxiflox-D)');
+    igual(L.aprenderMedicamento({ principio: 'Luteína', marca: 'Druse' }), false);
+    igual(L.encontrarMedicamentos('tem uma druse na macula'), []); // achado da retina, não remédio
+    const v = L.termosVocabularioAsr(70);
+    igual([v.includes('Systane'), v.includes('Cetorolaco'), v.includes('Zanty')], [true, true, false]);
+  });
+
+  await t('REM-23 painel lista as amostras; desmarcar guarda e reabrir mantém', async () => {
+    const js = ler('scripts', 'sidepanel-amostras.js');
+    const o = {};
+    const abrir = async () => {
+      const p = criarPainel(o);
+      vm.runInContext(js, p.amb);
+      await new Promise(r => setImmediate(r));
+      return p.els;
+    };
+    let els = await abrir();
+    igual(els.amostrasTitulo.textContent, 'Amostras disponíveis (20)');
+    const linha = els.amostrasLista.filhos.find(l => l.filhos.length && l.filhos[1].textContent.startsWith('Zanty'));
+    linha.filhos[0].checked = false;
+    await linha.filhos[0].ouvintes.change();
+    igual(o.salvo._shospAmostrasEmFalta, ['Zanty 5 mg/mL']);
+    els = await abrir();
+    igual(els.amostrasTitulo.textContent, 'Amostras disponíveis (19)');
+  });
+
   await t('REM-12 injectAll envia os guardados depois da consulta e antes do CID, nunca gravando', () => {
     const i = injecaoJs.indexOf('await lancarRemediosPendentes(tab, combinedData.audio.tipo)');
     igual(i > injecaoJs.indexOf("action: 'injectAll', data: combinedData"), true);

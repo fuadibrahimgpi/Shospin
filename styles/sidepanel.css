@@ -756,3 +756,10 @@ body {
 .remedio-linha { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 .remedio-linha .btn { flex: 0 0 auto; padding: 2px 8px; }
 .remedio-painel.hidden { display: none; }
+
+/* Amostras grátis para entregar ao paciente */
+.amostras { margin: 12px 0; padding: 8px 12px; border: 1px solid #e2e8f0; border-radius: 8px; font-size: 12px; }
+.amostras summary { cursor: pointer; font-weight: 600; }
+.amostras h5 { margin: 8px 0 2px; font-size: 12px; }
+.amostras label { display: flex; align-items: flex-start; gap: 6px; padding: 2px 0; }
+.amostras label.em-falta { color: #64748b; text-decoration: line-through; }

@@ -3703,7 +3703,7 @@ test('[MED-ASR-5] o texto que vai ao modelo é restaurado também na fase 2 da d
 test('[LEXICO-UNICO-3] o prompt enviado ao modelo carrega a base gerada', () => {
   const prompt = _intAgent._buildConsultationPrompt('paciente usa xalatan toda noite', false, false);
   expect(prompt.includes(_LexMed.montarBaseDoPrompt())).toBe(true);
-  expect(prompt.includes('Xalatan/Xalaprost (Latanoprosta)')).toBe(true);
+  expect(prompt.includes('Xalatan/Xalaprost/Volata (Latanoprosta)')).toBe(true);
 });
 
 test('[LEXICO-UNICO-7] correção de voz de nome de colírio mora no léxico: "brimo nidina" e "dorzo lamida"', () => {

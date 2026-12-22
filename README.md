@@ -47,7 +47,7 @@ OCT ──► Gemini (laudo) ──► alertas ──► injeção no campo OCT
 | Agente de exames | `src/gemini-exam-agent.js` | OCR do ticket, verificação e bloqueio por olho |
 | Agente de OCT | `src/gemini-oct-agent.js` | laudo de OCT para glaucoma |
 | DecisionEngine | `src/DecisionEngine.js` | guards: tiram da resposta o que a fala não sustenta |
-| Léxico de medicamentos | `config/medicamentos-lexico.js` | princípio ativo, marcas e variantes de reconhecimento de voz |
+| Léxico de medicamentos | `config/medicamentos-lexico.js` | princípio ativo, marcas e variantes de reconhecimento de voz; lista das amostras grátis disponíveis (`AMOSTRAS_GRATIS`) |
 | Recheck | `src/agents/recheck-agent.js` | compara o que foi enviado com o que ficou no prontuário |
 | Content script | `src/content.js` | escreve nos campos do SHOSP e lança os CIDs |
 | Background | `src/background.js` | abre o painel (um só) e repassa os atalhos |
@@ -93,7 +93,7 @@ Os testes rodam fora do Chrome, com navegador simulado. Eles não substituem a c
 
 ## Versão
 
-A versão da extensão é a do `manifest.json` (hoje 5.1.12). Números como v5.4.x e v5.5.0 que aparecem em comentários são marcos internos do OCR, não versões da extensão. O histórico de correções está em `CHANGELOG-v5.1.md` e em `vault/historico/`.
+A versão da extensão é a do `manifest.json` (hoje 5.1.13). Números como v5.4.x e v5.5.0 que aparecem em comentários são marcos internos do OCR, não versões da extensão. O histórico de correções está em `CHANGELOG-v5.1.md` e em `vault/historico/`.
 
 ## Para quem vai mexer no código
 

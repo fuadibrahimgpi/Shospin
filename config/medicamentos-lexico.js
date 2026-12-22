@@ -12,7 +12,7 @@
  *   classe     — 'hipotensor' | 'lubrificante' | 'corticoide' | 'antibiotico' |
  *                'associacao_atb_cortic' | 'aine' | 'antialergico' |
  *                'imunomodulador' | 'antiviral' | 'ciclopegico' |
- *                'aprendido' (incluído pela câmera, princípio fora desta lista)
+ *                'aprendido' (lido da embalagem, princípio fora das classes acima)
  *   nomes      — palavras que o médico pronuncia (princípio e marcas), SEM acento
  *   marcas     — subconjunto de `nomes` que são NOME COMERCIAL, com a grafia de exibição.
  *                Marca dita vai entre parênteses depois do princípio:
@@ -49,21 +49,21 @@ const MEDICAMENTOS_LEXICO = [
   { id: 'tobradex',   principio: 'Tobramicina + dexametasona',   classe: 'associacao_atb_cortic', nomes: ['tobradex', 'tobracort'], marcas: ['Tobradex', 'Tobracort'], asr: ['tobra\\s*-?\\s*dexa\\w*'],
     notaPrompt: 'também dito "Tobramicina-Dexa"' },
   { id: 'maxitrol',   principio: 'Neomicina + polimixina B + dexametasona', classe: 'associacao_atb_cortic', nomes: ['maxitrol'], marcas: ['Maxitrol'], asr: [] },
-  { id: 'cilodex',    principio: 'Ciprofloxacino + dexametasona', classe: 'associacao_atb_cortic', nomes: ['cilodex'], marcas: ['Cilodex'], asr: [] },
+  { id: 'cilodex',    principio: 'Ciprofloxacino + dexametasona', classe: 'associacao_atb_cortic', nomes: ['cilodex', 'duodex', 'maxiflox-d', 'maxiflox d'], marcas: ['Cilodex', 'Duodex', 'Maxiflox-D'], asr: [] },
 
   // ── Glaucoma: associações ──
   { id: 'combigan',   principio: 'Brimonidina + timolol',  classe: 'hipotensor', nomes: ['combigan'], marcas: ['Combigan'], asr: [] },
-  { id: 'cosopt',     principio: 'Dorzolamida + timolol',  classe: 'hipotensor', nomes: ['cosopt'], marcas: ['Cosopt'], asr: [] },
+  { id: 'cosopt',     principio: 'Dorzolamida + timolol',  classe: 'hipotensor', nomes: ['cosopt', 'drusolol lc', 'drusolol'], marcas: ['Cosopt', 'Drusolol LC', 'Drusolol'], asr: [] },
   { id: 'ganfort',    principio: 'Bimatoprosta + timolol', classe: 'hipotensor', nomes: ['ganfort'], marcas: ['Ganfort'], asr: [] },
 
   // ── Glaucoma: monoterapias ──
-  { id: 'latanoprosta', principio: 'Latanoprosta', classe: 'hipotensor', nomes: ['latanoprosta', 'xalatan', 'xalaprost'], marcas: ['Xalatan', 'Xalaprost'], asr: [] },
+  { id: 'latanoprosta', principio: 'Latanoprosta', classe: 'hipotensor', nomes: ['latanoprosta', 'xalatan', 'xalaprost', 'volata'], marcas: ['Xalatan', 'Xalaprost', 'Volata'], asr: [] },
   { id: 'travoprosta',  principio: 'Travoprosta',  classe: 'hipotensor', nomes: ['travoprosta', 'travatan'], marcas: ['Travatan'], asr: [] },
   // ASR (log 2026-11-09): "bimatoprosta com timolol" saiu como "bimato à próstata com timol" e
   // "hematotrófico continua lol". `restaurar` = a transcrição enviada ao modelo recebe o nome certo.
   // Log 2026-12-02: "bridematoprosta com timolol" — qualquer palavra com "matoprost" é bimatoprosta
   // (também cobre "havia matoprosta" → "matoprosta").
-  { id: 'bimatoprosta', principio: 'Bimatoprosta', classe: 'hipotensor', nomes: ['bimatoprosta', 'lumigan'], marcas: ['Lumigan'],
+  { id: 'bimatoprosta', principio: 'Bimatoprosta', classe: 'hipotensor', nomes: ['bimatoprosta', 'lumigan', 'visan'], marcas: ['Lumigan', 'Visan'],
     asr: ['bimato\\w*(?:\\s+(?:a|e|de)?\\s*prosta\\w*)?', '\\w*matoprost\\w*', 'hematotr\\w*'], restaurar: true },
   // "trometolol"/"timetolol" são TIMOLOL (caso Consulta 4, 2026-10-26). Ficam aqui, e não só
   // na correção de ASR do agente de entrevista: o curinga do cetorolaco ("trometol…", mais
@@ -73,19 +73,19 @@ const MEDICAMENTOS_LEXICO = [
   { id: 'timolol',      principio: 'Timolol',      classe: 'hipotensor', nomes: ['timolol', 'timoptol', 'glaucotrat'], marcas: ['Timoptol', 'Glaucotrat'],
     asr: ['timol\\w*', 'lol', 'trometolol', 'timetolol'], restaurar: true },
   { id: 'brimonidina',  principio: 'Brimonidina',  classe: 'hipotensor', nomes: ['brimonidina', 'alphagan'], marcas: ['Alphagan'], asr: ['brimo\\s+nidina'], restaurar: true },
-  { id: 'dorzolamida',  principio: 'Dorzolamida',  classe: 'hipotensor', nomes: ['dorzolamida', 'trusopt'], marcas: ['Trusopt'], asr: ['dorzo\\s+lamida'], restaurar: true },
+  { id: 'dorzolamida',  principio: 'Dorzolamida',  classe: 'hipotensor', nomes: ['dorzolamida', 'trusopt', 'ocupress'], marcas: ['Trusopt', 'Ocupress'], asr: ['dorzo\\s+lamida'], restaurar: true },
   { id: 'brinzolamida', principio: 'Brinzolamida', classe: 'hipotensor', nomes: ['brinzolamida', 'azopt'], marcas: ['Azopt'], asr: [] },
 
   // ── Corticoides ──
   { id: 'dexametasona',  principio: 'Dexametasona',  classe: 'corticoide', nomes: ['dexametasona', 'maxidex'], marcas: ['Maxidex'], asr: [] },
-  { id: 'prednisolona',  principio: 'Prednisolona',  classe: 'corticoide', nomes: ['prednisolona', 'pred fort', 'predfort'], marcas: ['Pred Fort', 'Predfort'], asr: [] },
-  { id: 'fluormetolona', principio: 'Fluormetolona', classe: 'corticoide', nomes: ['fluormetolona', 'fml'], marcas: ['FML'], asr: [] },
+  { id: 'prednisolona',  principio: 'Prednisolona',  classe: 'corticoide', nomes: ['prednisolona', 'pred fort', 'predfort', 'visiopred'], marcas: ['Pred Fort', 'Predfort', 'Visiopred'], asr: [] },
+  { id: 'fluormetolona', principio: 'Fluormetolona', classe: 'corticoide', nomes: ['fluormetolona', 'fml', 'flutinol'], marcas: ['FML', 'Flutinol'], asr: [] },
   { id: 'loteprednol',   principio: 'Loteprednol',   classe: 'corticoide', nomes: ['loteprednol', 'loteprol'], marcas: ['Loteprol'], asr: [] },
 
   // ── Antibióticos ──
   { id: 'gatifloxacino',  principio: 'Gatifloxacino',  classe: 'antibiotico', nomes: ['gatifloxacino', 'zymar'], marcas: ['Zymar'], asr: [], radicais: ['gatiflox'] },
-  { id: 'moxifloxacino',  principio: 'Moxifloxacino',  classe: 'antibiotico', nomes: ['moxifloxacino', 'vigamox'], marcas: ['Vigamox'], asr: [], radicais: ['moxifl'] },
-  { id: 'tobramicina',    principio: 'Tobramicina',    classe: 'antibiotico', nomes: ['tobramicina', 'tobrex'], marcas: ['Tobrex'], asr: ['tropa\\s+d[oa]\\s+ensino'] /* log 2026-12-11: 'associacao de tropa do ensino com corticoide' */, radicais: ['tobra'] },
+  { id: 'moxifloxacino',  principio: 'Moxifloxacino',  classe: 'antibiotico', nomes: ['moxifloxacino', 'vigamox', 'zanty', 'oftalmox'], marcas: ['Vigamox', 'Zanty', 'Oftalmox'], asr: [], radicais: ['moxifl'] },
+  { id: 'tobramicina',    principio: 'Tobramicina',    classe: 'antibiotico', nomes: ['tobramicina', 'tobrex', 'tobracin'], marcas: ['Tobrex', 'Tobracin'], asr: ['tropa\\s+d[oa]\\s+ensino'] /* log 2026-12-11: 'associacao de tropa do ensino com corticoide' */, radicais: ['tobra'] },
   { id: 'ciprofloxacino', principio: 'Ciprofloxacino', classe: 'antibiotico', nomes: ['ciprofloxacino', 'ciloxan'], marcas: ['Ciloxan'], asr: [], radicais: ['cipro'] },
   { id: 'ofloxacino',     principio: 'Ofloxacino',     classe: 'antibiotico', nomes: ['ofloxacino', 'oflox'], marcas: ['Oflox'], asr: [] },
   { id: 'vancomicina',    principio: 'Vancomicina',    classe: 'antibiotico', nomes: ['vancomicina', 'vancocin'], marcas: ['Vancocin'], asr: [] },
@@ -93,7 +93,7 @@ const MEDICAMENTOS_LEXICO = [
   // ── AINEs ──
   // "trometamol/trometamina" é o sufixo do cetorolaco; o ASR devolve "trometolou"
   // (log 2026-10-22: retirada de corpo estranho, "3 vezes ao dia por 5 dias").
-  { id: 'cetorolaco',  principio: 'Cetorolaco',  classe: 'aine', nomes: ['cetorolaco', 'acular'], marcas: ['Acular'], asr: ['trometa\\w*', 'trometo\\w*', 'trometol\\w*'],
+  { id: 'cetorolaco',  principio: 'Cetorolaco',  classe: 'aine', nomes: ['cetorolaco', 'acular', 'cetrolac md', 'cetrolac', 'terolac', 'optilar'], marcas: ['Acular', 'Cetrolac MD', 'Cetrolac', 'Terolac', 'Optilar'], asr: ['trometa\\w*', 'trometo\\w*', 'trometol\\w*'],
     notaPrompt: '"trometamol"/"trometamina"/"trometamino" e variantes de ASR como "trometolou" são o Cetorolaco trometamina — o sufixo trometamina é do cetorolaco' },
   { id: 'nepafenaco',  principio: 'Nepafenaco',  classe: 'aine', nomes: ['nepafenaco', 'nevanac'], marcas: ['Nevanac'], asr: [] },
   { id: 'diclofenaco', principio: 'Diclofenaco', classe: 'aine', nomes: ['diclofenaco', 'still'], marcas: ['Still'], asr: [] },
@@ -120,11 +120,11 @@ const MEDICAMENTOS_LEXICO = [
   { id: 'lubrificante_padrao', principio: LUBRIFICANTE_PADRAO, classe: 'lubrificante',
     nomes: ['lubrificante', 'lubrificantes'], marcas: [], asr: [] },
   { id: 'lubrificante', principio: 'Lubrificante ocular', classe: 'lubrificante',
-    nomes: ['systane', 'hylo', 'hyabak', 'artelac', 'optive fusion', 'optive', 'refresh', 'lacrifilm', 'lagrima artificial', 'lagrimas artificiais',
+    nomes: ['systane', 'hylo', 'hyabak', 'artelac', 'optive fusion', 'optive', 'refresh', 'lacrifilm', 'plenigell', 'lagrima artificial', 'lagrimas artificiais',
       // Termos LEIGOS do paciente (2026-11-15): só frases com o produto; "lágrima" solta é sintoma (lacrimejamento) e NÃO entra.
       'colirio de lagrima', 'colirio para limpar o olho', 'colirio pra limpar o olho', 'colirio para limpar', 'colirio pra limpar',
       'colirio para hidratar', 'colirio pra hidratar', 'colirio para lubrificar', 'colirio pra lubrificar'],
-    marcas: ['Systane', 'Hylo', 'Hyabak', 'Artelac', 'Optive Fusion', 'Optive', 'Refresh', 'Lacrifilm'], asr: [] },
+    marcas: ['Systane', 'Hylo', 'Hyabak', 'Artelac', 'Optive Fusion', 'Optive', 'Refresh', 'Lacrifilm', 'Plenigell'], asr: [] },
 
   // ── Antivirais ──
   { id: 'aciclovir', principio: 'Aciclovir', classe: 'antiviral', nomes: ['aciclovir', 'zovirax'], marcas: ['Zovirax'], asr: [] },
@@ -132,7 +132,42 @@ const MEDICAMENTOS_LEXICO = [
   // ── Ciclopégicos / midriáticos ──
   { id: 'atropina',   principio: 'Atropina',   classe: 'ciclopegico', nomes: ['atropina'], asr: [] },
   { id: 'tropicamida', principio: 'Tropicamida', classe: 'ciclopegico', nomes: ['tropicamida'], asr: [] },
+
+  // ── Lidos da embalagem (gaveta de amostras, 2026-12-22): só reconhecidos, nenhum guard os usa para nomear ──
+  { id: 'dexpantenol', principio: 'Dexpantenol', classe: 'aprendido', nomes: ['dexpantenol', 'epithelize'], marcas: ['Epithelize'], asr: [] },
+  { id: 'luteal', principio: 'Luteína + zeaxantina + vitaminas e minerais', classe: 'aprendido', nomes: ['luteal'], marcas: ['Luteal'], asr: [] },
 ];
+
+/**
+ * AMOSTRAS GRÁTIS que o médico tem para entregar (foto da gaveta, 2026-12-22). É o que o
+ * painel mostra em "Amostras disponíveis"; não entra no prompt nem decide tratamento.
+ * Atualizar = editar aqui. O que acabou o médico desmarca no painel (CHAVE_AMOSTRAS_EM_FALTA).
+ * "Druse" NÃO tem entrada no léxico de propósito: o médico diz "druse" para a drusa da
+ * retina, e o achado viraria remédio.
+ */
+const AMOSTRAS_GRATIS = [
+  { grupo: 'Anti-inflamatório (cetorolaco)', marca: 'Cetrolac', principio: 'Cetorolaco', concentracao: '5 mg/mL' },
+  { grupo: 'Anti-inflamatório (cetorolaco)', marca: 'Cetrolac MD', principio: 'Cetorolaco', concentracao: '4 mg/mL' },
+  { grupo: 'Anti-inflamatório (cetorolaco)', marca: 'Optilar', principio: 'Cetorolaco', concentracao: '4 mg/mL' },
+  { grupo: 'Anti-inflamatório (cetorolaco)', marca: 'Optilar', principio: 'Cetorolaco', concentracao: '5 mg/mL' },
+  { grupo: 'Anti-inflamatório (cetorolaco)', marca: 'Terolac', principio: 'Cetorolaco', concentracao: '5 mg/mL' },
+  { grupo: 'Corticoide', marca: 'Flutinol', principio: 'Fluormetolona', concentracao: '1 mg/mL' },
+  { grupo: 'Corticoide', marca: 'Visiopred', principio: 'Prednisolona', concentracao: '10 mg/mL' },
+  { grupo: 'Antibiótico', marca: 'Oftalmox', principio: 'Moxifloxacino', concentracao: '5 mg/mL' },
+  { grupo: 'Antibiótico', marca: 'Zanty', principio: 'Moxifloxacino', concentracao: '5 mg/mL' },
+  { grupo: 'Antibiótico', marca: 'Tobracin', principio: 'Tobramicina', concentracao: '3 mg/mL' },
+  { grupo: 'Antibiótico + corticoide', marca: 'Duodex', principio: 'Ciprofloxacino + dexametasona', concentracao: '3,5 mg/mL + 1 mg/mL' },
+  { grupo: 'Antibiótico + corticoide', marca: 'Maxiflox-D', principio: 'Ciprofloxacino + dexametasona', concentracao: '3,5 mg/mL + 1 mg/mL' },
+  { grupo: 'Glaucoma', marca: 'Drusolol LC', principio: 'Dorzolamida + timolol', concentracao: '20 mg/mL + 5 mg/mL' },
+  { grupo: 'Glaucoma', marca: 'Ocupress', principio: 'Dorzolamida', concentracao: '2%' },
+  { grupo: 'Glaucoma', marca: 'Visan', principio: 'Bimatoprosta', concentracao: '0,3 mg/mL' },
+  { grupo: 'Glaucoma', marca: 'Volata', principio: 'Latanoprosta', concentracao: '50 mcg/mL' },
+  { grupo: 'Lubrificante e regenerador', marca: 'Plenigell', principio: 'Carmelose sódica', concentracao: '5 mg/mL' },
+  { grupo: 'Lubrificante e regenerador', marca: 'Epithelize', principio: 'Dexpantenol', concentracao: '50 mg/g' },
+  { grupo: 'Suplemento (cápsulas)', marca: 'Druse', principio: 'Luteína + zeaxantina + vitaminas e minerais', concentracao: '' },
+  { grupo: 'Suplemento (cápsulas)', marca: 'Luteal', principio: 'Luteína + zeaxantina + vitaminas e minerais', concentracao: '' },
+];
+const CHAVE_AMOSTRAS_EM_FALTA = '_shospAmostrasEmFalta';
 
 /** Minúsculo, sem acento, espaços colapsados — a forma em que tudo é comparado. */
 function normalizarLexico(texto) {
@@ -145,7 +180,7 @@ function normalizarLexico(texto) {
 
 // Chave de comparação de marca: sem acento, minúscula e sem espaços ("Pred Fort" = "predfort").
 function _chaveMarca(s) {
-  return normalizarLexico(s).replace(/\s+/g, '');
+  return normalizarLexico(s).replace(/[\s-]+/g, '');
 }
 
 /** Grafia de exibição da marca se o termo dito é um nome comercial da entrada; senão null. */
@@ -194,6 +229,7 @@ function aprenderMedicamento(remedio) {
   const principio = _nomeAprendivel(remedio && remedio.principio);
   const marca = _nomeAprendivel(remedio && remedio.marca);
   if (!principio && !marca) return false;
+  if (_chaveMarca(marca || principio) === 'druse') return false; // igual ao achado da retina (ver AMOSTRAS_GRATIS)
   const conhecido = n => MEDICAMENTOS_LEXICO.some(e =>
     [...e.nomes, ...(e.marcas || [])].some(x => _chaveMarca(x) === _chaveMarca(n)));
   if (marca && conhecido(marca)) return false;
@@ -488,8 +524,11 @@ function termosVocabularioAsr(limite = 70) {
     add(a.marca || a.principio);
     if (out.length >= max) return out;
   }
+  // Marcas de amostra ficam para o fim: não podem tirar do limite as que já cabiam.
+  const deAmostra = new Set(AMOSTRAS_GRATIS.map(a => a.marca));
   for (const e of MEDICAMENTOS_LEXICO) {
     for (const m of e.marcas || []) {
+      if (deAmostra.has(m)) continue;
       add(m);
       if (out.length >= max) return out;
     }
@@ -500,6 +539,10 @@ function termosVocabularioAsr(limite = 70) {
       }
     }
   }
+  for (const m of deAmostra) {
+    if (out.length >= max) return out;
+    if (encontrarMedicamentos(m).length) add(m);
+  }
   return out;
 }
 
@@ -508,6 +551,7 @@ const MedicamentosLexico = {
   normalizarLexico, encontrarMedicamentos, nomeRegistrado, restaurarVariantesAsr,
   entradaPorId, protocolo, fonteDeClasse, fonteDoRemedio, fonteDoPrincipio, radicaisDoPrincipio, contarMencoes, montarBaseDoPrompt, termosVocabularioAsr,
   CHAVE_APRENDIDOS, aprenderMedicamento, versaoLexico,
+  AMOSTRAS_GRATIS, CHAVE_AMOSTRAS_EM_FALTA,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

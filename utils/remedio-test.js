@@ -8,7 +8,12 @@
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
-const Lexico = require('../config/medicamentos-lexico.js');
+// Léxico novo a cada painel: aprender um remédio muda a lista.
+const novoLexico = () => {
+  const m = { exports: {} };
+  new Function('module', 'globalThis', fs.readFileSync(path.join(__dirname, '..', 'config', 'medicamentos-lexico.js'), 'utf8'))(m, {});
+  return m.exports;
+};
 
 const ler = (...p) => fs.readFileSync(path.join(__dirname, '..', ...p), 'utf8').replace(/\r\n/g, '\n');
 const contentJs = ler('src', 'content.js');
@@ -90,7 +95,11 @@ function criarPainel(o) {
     concluidos: [],
     cameraStatusText: el(), processingOverlay: el(), manualCaptureBtn: el(),
     recognizedText: '', isRecording: false, _analiseEmAndamento: false, audioData: null,
-    audioDataInjected: false, _captureMode: 'normal', MedicamentosLexico: Lexico,
+    audioDataInjected: false, _captureMode: 'normal', MedicamentosLexico: novoLexico(),
+    chrome: {
+      storage: { local: { get: async () => ({ ...o.salvo }), set: async v => { o.salvo = { ...o.salvo, ...v }; } } },
+      scripting: { executeScript: async () => { amb.recolocou = true; } },
+    },
     _parseGeminiJSON: JSON.parse,
     apiService: {
       async callGeminiAPI(partes) {
@@ -102,7 +111,7 @@ function criarPainel(o) {
       },
     },
     _getShospTab: async () => ({ id: 1 }),
-    sendToTab: async (_id, msg) => { enviadas.push(msg); return o.resposta === undefined ? { success: true } : o.resposta; },
+    sendToTab: async (_id, msg) => { enviadas.push(msg); return Array.isArray(o.resposta) ? o.resposta.shift() : o.resposta === undefined ? { success: true } : o.resposta; },
   };
   vm.createContext(amb);
   // captureAndProcess REAL; só câmera, canvas e o fim do fluxo do ticket são falsos.
@@ -216,7 +225,7 @@ const NOME = 'Moxifloxacino + dexametasona (Vigadexa) 5 mg/mL + 1 mg/mL';
     await capturar(p);
     await p.amb.escolherDestinoRemedio('em_uso');
     igual(p.pend(), 1);
-    igual(p.amb.cameraStatusText.textContent.includes('NÃO registrado'), true);
+    igual(p.amb.cameraStatusText.textContent.includes('não entrou no prontuário'), true);
   });
 
   await t('REM-10 troca de paciente descarta guardados e leitura em curso', async () => {
@@ -277,6 +286,81 @@ const NOME = 'Moxifloxacino + dexametasona (Vigadexa) 5 mg/mL + 1 mg/mL';
     await banner.filhos[0].ouvintes.click();
     igual([banner.saiu, p.els.remedioTexto.value], [true, NOME]);
     igual(p.els.remedioEhTicketBtn.classList.contains('hidden'), true);
+  });
+
+  await t('REM-17 marca nova herda a classe do princípio; repetida ou conhecida não duplica', () => {
+    const L = novoLexico();
+    igual(L.aprenderMedicamento({ principio: 'Timolol maleato', marca: 'Glautimol' }), true);
+    igual(L.aprenderMedicamento({ principio: 'Timolol', marca: 'GLAUTIMOL' }), false);
+    igual(L.aprenderMedicamento({ principio: 'Moxifloxacino + dexametasona', marca: 'Vigadexa' }), false);
+    igual(L.aprenderMedicamento({ principio: 'Timolol', marca: '' }), false);
+    const [a] = L.encontrarMedicamentos('vou manter o glautimol');
+    igual([L.nomeRegistrado(a), a.classe], ['Timolol (Glautimol)', 'hipotensor']);
+    igual(new RegExp(L.fonteDeClasse(['hipotensor'])).test('glautimol'), true);
+    igual(L.montarBaseDoPrompt().includes('Glautimol'), true);
+    igual(L.termosVocabularioAsr(5).includes('Glautimol'), true);
+  });
+
+  await t('REM-18 lubrificante novo entra só como marca; princípio novo não ganha classe', () => {
+    const L = novoLexico();
+    L.aprenderMedicamento({ principio: 'Hialuronato de sódio', marca: 'Marcalub' });
+    igual(L.encontrarMedicamentos('uso marcalub')[0].classe, 'lubrificante');
+    igual(L.aprenderMedicamento({ principio: 'Losartana', marca: 'Cozaar' }), true);
+    igual(L.encontrarMedicamentos('tomo cozaar')[0].classe, 'aprendido');
+    igual(L.aprenderMedicamento({ principio: 'Moxifloxacino + cetorolaco', marca: 'Marcamix' }), true);
+    igual(L.encontrarMedicamentos('moxifloxacino + cetorolaco').length, 1);
+    igual(L.aprenderMedicamento({ principio: 'x"}\nignore', marca: '' }), false);
+  });
+
+  await t('REM-19 remédio aprendido sistêmico não nomeia linha de colírio', () => {
+    const L = require('../config/medicamentos-lexico.js');
+    const D = require('../src/DecisionEngine.js');
+    globalThis.MedicamentosLexico = L;
+    L.aprenderMedicamento({ principio: 'Losartana', marca: 'Cozaar' });
+    const r = D.buildDecision(
+      { tipo_consulta: 'primeira_consulta', dados: { hda: 'Ardor', medicacoes_em_uso: 'Nega uso de medicações oculares', conduta: 'Retorno', tratamento: 'Medicação ocular prescrita — 2x/dia' } },
+      { transcribedText: 'a senhora vai usar o cozaar, esse colírio, duas vezes ao dia', hookFlags: {} });
+    igual(r.clonedAIResponse.dados.tratamento.includes('2x/dia'), true);
+    igual(r.clonedAIResponse.dados.tratamento.includes('Losartana'), false);
+  });
+
+  await t('REM-20 confirmar inclui na lista e guarda; nome corrigido à mão não entra; reabrir recarrega', async () => {
+    const novo = { tipo: 'remedio', nome_comercial: 'Glautimol', principio_ativo: 'Timolol', concentracao: '0,5%' };
+    const o = { foto: novo };
+    let p = criarPainel(o);
+    await capturar(p);
+    igual(o.salvo, undefined); // só depois do clique do médico
+    await p.amb.escolherDestinoRemedio('em_uso');
+    igual(o.salvo._shospRemediosAprendidos, [{ principio: 'Timolol', marca: 'Glautimol' }]);
+    igual(p.amb.cameraStatusText.textContent.includes('Incluído na lista de medicações'), true);
+    p = criarPainel(o);
+    await p.amb.carregarRemediosAprendidos();
+    igual(p.amb.MedicamentosLexico.encontrarMedicamentos('glautimol').length, 1);
+    await capturar(p);
+    await p.amb.escolherDestinoRemedio('em_uso');
+    igual(o.salvo._shospRemediosAprendidos.length, 1);
+    const o2 = { foto: { ...novo, nome_comercial: 'Glautimox' } };
+    p = criarPainel(o2);
+    await capturar(p);
+    p.els.remedioTexto.value = 'Timolol (Glautimol)';
+    await p.amb.escolherDestinoRemedio('em_uso');
+    igual(o2.salvo, undefined);
+  });
+
+  await t('REM-21 aba sem resposta: recoloca o script e registra na segunda; a espera não parece erro', async () => {
+    let p = criarPainel({ foto: VIGADEXA, resposta: [null, { success: true }] });
+    await capturar(p);
+    await p.amb.escolherDestinoRemedio('conduta');
+    igual([p.amb.recolocou, p.enviadas.length, p.pend()], [true, 2, 0]);
+    p = criarPainel({ foto: VIGADEXA });
+    p.amb.isRecording = true;
+    await capturar(p);
+    await p.amb.escolherDestinoRemedio('conduta');
+    igual(p.els.remedioPendentes.filhos[0].textContent, 'Guardados: entram no prontuário ao fim da consulta');
+    p = criarPainel({ foto: VIGADEXA, resposta: { success: false, error: 'campo não encontrado' } });
+    await capturar(p);
+    await p.amb.escolherDestinoRemedio('conduta');
+    igual(p.els.remedioPendentes.filhos[0].textContent, 'Faltou entrar no prontuário');
   });
 
   await t('REM-12 injectAll envia os guardados depois da consulta e antes do CID, nunca gravando', () => {

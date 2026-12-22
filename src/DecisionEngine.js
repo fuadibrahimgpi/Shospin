@@ -64,10 +64,12 @@
   // Todas as regex abaixo são para texto MINÚSCULO E SEM ACENTO (_normalizeForGuard).
   let _listasMedCache = null;
   function _listasDoLexico() {
-    if (_listasMedCache) return _listasMedCache;
     const L = _lexico();
+    // Remédio aprendido pela câmera muda o léxico com o painel aberto.
+    if (_listasMedCache && _listasMedCache.versaoLexico === L.versaoLexico()) return _listasMedCache;
     const prot = L.protocolo('blefarite');
     _listasMedCache = {
+      versaoLexico: L.versaoLexico(),
       // Nome registrado do colírio do protocolo da blefarite ("Tobramicina + dexametasona").
       protocoloNome: prot.principio,
       // Linha do tratamento que COMEÇA com o nome do protocolo.
@@ -862,7 +864,7 @@
   const _MED_NEGADO_ANTES_RE = /\b(?:nao|sem|nunca|parou|parar|pare|suspend\w*|interromp\w*|trocar|troca|trocou|tirar|tire|alergi\w*|intoleran\w*|reacao)\b/;
   // Negação DEPOIS do nome: "o timolol suspenso", "o timolol ela não pode usar".
   const _MED_SUSPENSO_DEPOIS_RE = /^\s*(?:\w+\s+){0,3}(?:nao\s+(?:pode|deve|usa|usar|toler\w*|consegue|funcion\w*|serve)|nunca|suspens\w*|suspend\w*|parar|parou|interromp\w*|contraindic\w*)/;
-  const _CLASSES_FORA_DO_GUARD = ['lubrificante', 'ciclopegico'];
+  const _CLASSES_FORA_DO_GUARD = ['lubrificante', 'ciclopegico', 'aprendido'];
 
   function _medicamentosCitadosNaFala(fala) {
     const Lexico = typeof globalThis !== 'undefined' ? globalThis.MedicamentosLexico : null;

@@ -33,8 +33,8 @@ const REMEDIO_DESTINOS = { em_uso: 'Medicações em uso', conduta: 'Tratamento (
 
 let _remedioUltimaFoto = null;  // para reler a mesma foto como remédio
 let _remedioLerComoTicket = null; // conclui a mesma foto como ticket
-let _remedioAtual = null;       // { aliases } do remédio em revisão
-let _remediosPendentes = [];    // [{ destino, texto, aliases }] à espera da consulta
+let _remedioAtual = null;       // { aliases, marca, principio } do remédio em revisão
+let _remediosPendentes = [];    // [{ destino, texto, aliases, motivo? }] à espera da consulta
 let _remedioSessao = 0;         // muda na troca de paciente: leitura antiga é descartada
 
 const REMEDIO_FOTO_PROMPT = `Diga o que a foto mostra:
@@ -86,7 +86,7 @@ function _remedioMontar(med) {
   const nome = principio && marca && !mesma ? `${principio} (${marca})` : (principio || marca);
   const aliases = [...new Set([marca, principio, achado && achado.marca ? achado.principio : '']
     .map(_remedioNormalizar).filter(a => a.length >= 3))];
-  return { texto: [nome, limpa(med.concentracao)].filter(Boolean).join(' '), aliases };
+  return { texto: [nome, limpa(med.concentracao)].filter(Boolean).join(' '), aliases, marca: mesma ? '' : marca, principio };
 }
 
 /** Aceita a sugestão só se o trecho citado estiver mesmo na fala. */
@@ -207,7 +207,7 @@ function oferecerLeituraComoRemedio(banner) {
 }
 
 function _remedioMostrar(remedio, sugestao) {
-  _remedioAtual = { aliases: remedio.aliases };
+  _remedioAtual = { aliases: remedio.aliases, marca: remedio.marca, principio: remedio.principio };
   remedioTexto.value = remedio.texto;
   remedioMotivo.textContent = sugestao
     ? `Sugestão: ${REMEDIO_DESTINOS[sugestao.destino]}, pela fala "${sugestao.trecho}"`
@@ -221,6 +221,41 @@ function _remedioMostrar(remedio, sugestao) {
   _remedioStatus('Remédio lido. Confira o nome e escolha onde registrar.', '#16a34a');
 }
 
+/**
+ * Inclui o remédio CONFIRMADO na lista de medicações (config/medicamentos-lexico.js):
+ * a transcrição e a análise das próximas consultas passam a conhecer o nome. Se o
+ * médico corrigiu o nome no painel, a leitura estava errada e não entra.
+ * @returns {Promise<boolean>} true se era novo e foi incluído
+ */
+async function _remedioIncluirNaLista(atual, texto) {
+  try {
+    const t = _remedioNormalizar(texto);
+    const nomes = [atual.marca, atual.principio].filter(Boolean);
+    if (!nomes.length || !nomes.every(n => t.includes(_remedioNormalizar(n)))) return false;
+    const novo = { principio: atual.principio || '', marca: atual.marca || '' };
+    if (!MedicamentosLexico.aprenderMedicamento(novo)) return false;
+    const chave = MedicamentosLexico.CHAVE_APRENDIDOS;
+    const salvo = await chrome.storage.local.get([chave]);
+    const lista = Array.isArray(salvo && salvo[chave]) ? salvo[chave] : [];
+    await chrome.storage.local.set({ [chave]: [...lista, novo] });
+    return true;
+  } catch (e) {
+    console.error('[Remedio] Lista de medicações não atualizada:', e && e.message);
+    return false;
+  }
+}
+
+/** Ao abrir o painel: devolve à lista os remédios incluídos antes. */
+async function carregarRemediosAprendidos() {
+  try {
+    const chave = MedicamentosLexico.CHAVE_APRENDIDOS;
+    const salvo = await chrome.storage.local.get([chave]);
+    for (const r of (salvo && salvo[chave]) || []) MedicamentosLexico.aprenderMedicamento(r);
+  } catch (e) {
+    console.error('[Remedio] Lista de medicações incluídas não carregada:', e && e.message);
+  }
+}
+
 /** A consulta ainda vai ser injetada? Então o remédio espera por ela. */
 function _remedioDeveEsperar() {
   return !!(isRecording || _analiseEmAndamento || (audioData && !audioDataInjected));
@@ -229,18 +264,41 @@ function _remedioDeveEsperar() {
 async function escolherDestinoRemedio(destino) {
   const texto = remedioTexto.value.trim();
   if (!texto || !_remedioAtual) return;
-  const item = { destino, texto, aliases: _remedioAtual.aliases };
+  const atual = _remedioAtual;
+  const sessao = _remedioSessao;
+  const item = { destino, texto, aliases: atual.aliases };
   _remedioAtual = null;
   remedioPainel.classList.add('hidden');
+  const incluido = await _remedioIncluirNaLista(atual, texto) ? ' Incluído na lista de medicações.' : '';
+  if (sessao !== _remedioSessao) return; // paciente trocou
 
   if (_remedioDeveEsperar()) {
     _remediosPendentes.push(item);
     _remedioRenderPendentes();
-    _remedioStatus('Guardado. Entra no prontuário junto com a consulta.', '#16a34a');
+    _remedioStatus('Guardado. Entra no prontuário ao fim da consulta.' + incluido, '#16a34a');
     return;
   }
   _remediosPendentes.push(item);
   await lancarRemediosPendentes(null, audioData && audioData.tipo_consulta);
+  if (incluido && sessao === _remedioSessao) cameraStatusText.textContent += incluido;
+}
+
+/**
+ * Envia um remédio à aba. Sem resposta = a aba ficou com a versão anterior da extensão:
+ * recoloca o script e tenta mais uma vez. Repetir é seguro, a aba não duplica remédio.
+ */
+async function _remedioEnviar(aba, item, tipo) {
+  const msg = { action: 'injectRemedioCamera', data: { destino: item.destino, texto: item.texto, aliases: item.aliases, tipo: tipo || null } };
+  const r = await sendToTab(aba.id, msg);
+  if (r) return r;
+  try {
+    await chrome.scripting.executeScript({ target: { tabId: aba.id }, files: ['src/content.js'] });
+    await new Promise(ok => setTimeout(ok, 700));
+  } catch (e) {
+    console.warn('[Remedio] Script não recolocado na aba:', e && e.message);
+    return null;
+  }
+  return sendToTab(aba.id, msg);
 }
 
 /**
@@ -257,24 +315,24 @@ async function lancarRemediosPendentes(tab, tipo) {
   try {
     const aba = tab || await _getShospTab();
     for (const item of fila) {
-      const r = aba ? await sendToTab(aba.id, { action: 'injectRemedioCamera', data: { ...item, tipo: tipo || null } }) : null;
+      const r = aba ? await _remedioEnviar(aba, item, tipo) : null;
       if (r && r.success) {
         avisos.push(r.jaConstava
           ? `${item.texto}: já constava em ${REMEDIO_DESTINOS[item.destino]}, não repeti`
           : `${item.texto}: registrado em ${REMEDIO_DESTINOS[item.destino]}`);
       } else {
-        falhas.push(item);
         const motivo = !aba ? 'SHOSP não encontrado'
           : r === 'CONTEXT_INVALIDATED' ? 'recarregue a aba do SHOSP (F5)'
           : (r && r.error) || 'o SHOSP não respondeu';
-        avisos.push(`${item.texto}: NÃO registrado (${motivo})`);
+        falhas.push({ ...item, motivo });
+        avisos.push(`${item.texto}: não entrou no prontuário (${motivo})`);
         console.error('[Remedio] Não registrado:', motivo);
       }
     }
   } catch (e) {
     console.error('[Remedio] Erro ao registrar:', e);
     avisos.push('Erro ao registrar o remédio: ' + e.message);
-    for (const item of fila) if (!falhas.includes(item)) falhas.push(item);
+    for (const item of fila) if (!falhas.some(f => f.texto === item.texto && f.destino === item.destino)) falhas.push({ ...item, motivo: e.message });
   }
   if (sessao !== _remedioSessao) return; // paciente trocou durante o envio
   _remediosPendentes = [...falhas, ..._remediosPendentes];
@@ -287,13 +345,15 @@ function _remedioRenderPendentes() {
   remedioPendentesBox.classList.toggle('hidden', !_remediosPendentes.length);
   if (!_remediosPendentes.length) return;
   const titulo = document.createElement('strong');
-  titulo.textContent = 'Remédios ainda não registrados';
+  titulo.textContent = _remediosPendentes.some(x => x.motivo)
+    ? 'Faltou entrar no prontuário'
+    : 'Guardados: entram no prontuário ao fim da consulta';
   remedioPendentesBox.appendChild(titulo);
   _remediosPendentes.forEach(item => {
     const linha = document.createElement('div');
     linha.className = 'remedio-linha';
     const nome = document.createElement('span');
-    nome.textContent = `${item.texto} → ${REMEDIO_DESTINOS[item.destino]}`;
+    nome.textContent = `${item.texto} → ${REMEDIO_DESTINOS[item.destino]}${item.motivo ? ` (${item.motivo})` : ''}`;
     const tirar = document.createElement('button');
     tirar.type = 'button';
     tirar.className = 'btn btn-secondary';
@@ -340,3 +400,5 @@ remedioDescartarBtn.addEventListener('click', () => {
   remedioPainel.classList.add('hidden');
   _remedioStatus('Remédio descartado.');
 });
+
+carregarRemediosAprendidos();

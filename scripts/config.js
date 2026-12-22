@@ -112,6 +112,29 @@ document.addEventListener('DOMContentLoaded', () => {
     testApiKey(apiKey);
   });
 
+  // ── Remédios incluídos pela câmera ────────────────────────────────────
+  async function mostrarRemediosAprendidos() {
+    const ul = document.getElementById('remediosAprendidos');
+    const chave = MedicamentosLexico.CHAVE_APRENDIDOS;
+    const salvo = await chrome.storage.local.get([chave]);
+    const lista = Array.isArray(salvo[chave]) ? salvo[chave] : [];
+    ul.textContent = lista.length ? '' : 'Nenhum ainda.';
+    lista.forEach((r, i) => {
+      const li = document.createElement('li');
+      li.textContent = (r.principio && r.marca ? `${r.principio} (${r.marca})` : r.principio || r.marca) + ' ';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = 'Remover';
+      btn.addEventListener('click', async () => {
+        await chrome.storage.local.set({ [chave]: lista.filter((_r, k) => k !== i) });
+        await mostrarRemediosAprendidos();
+      });
+      li.appendChild(btn);
+      ul.appendChild(li);
+    });
+  }
+
   // ── Inicializar ───────────────────────────────────────────────────────
   loadSavedKey();
+  mostrarRemediosAprendidos().catch(e => console.error('[Config] Lista de remédios:', e));
 });

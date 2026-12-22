@@ -11,7 +11,8 @@
  *   principio  — nome registrado no prontuário (princípio ativo, já formatado)
  *   classe     — 'hipotensor' | 'lubrificante' | 'corticoide' | 'antibiotico' |
  *                'associacao_atb_cortic' | 'aine' | 'antialergico' |
- *                'imunomodulador' | 'antiviral' | 'ciclopegico'
+ *                'imunomodulador' | 'antiviral' | 'ciclopegico' |
+ *                'aprendido' (incluído pela câmera, princípio fora desta lista)
  *   nomes      — palavras que o médico pronuncia (princípio e marcas), SEM acento
  *   marcas     — subconjunto de `nomes` que são NOME COMERCIAL, com a grafia de exibição.
  *                Marca dita vai entre parênteses depois do princípio:
@@ -163,10 +164,73 @@ function _escapar(s) {
 }
 
 // Regex por entrada, montada uma vez. Nomes literais + fragmentos de ASR.
-const _REGEX_POR_ID = new Map(MEDICAMENTOS_LEXICO.map(e => {
+function _regexDaEntrada(e) {
   const partes = [...e.nomes.map(n => _escapar(normalizarLexico(n)).replace(/ /g, '\\s+')), ...e.asr];
-  return [e.id, new RegExp(`\\b(?:${partes.join('|')})\\b`, 'g')];
-}));
+  return new RegExp(`\\b(?:${partes.join('|')})\\b`, 'g');
+}
+const _REGEX_POR_ID = new Map(MEDICAMENTOS_LEXICO.map(e => [e.id, _regexDaEntrada(e)]));
+
+// ============================================================================
+// REMÉDIOS APRENDIDOS PELA CÂMERA (2026-12-22)
+// ============================================================================
+// O médico lê a embalagem, confirma o nome no painel, e o remédio entra na lista. Fica
+// em chrome.storage.local (CHAVE_APRENDIDOS) e é recarregado ao abrir o painel; dá para
+// tirar em config.html. Aqui só entra nome, nunca dado de paciente.
+//   - marca nova de princípio conhecido: entra na entrada que já existe (herda a classe);
+//   - marca nova de lubrificante: entra nas marcas de lubrificante, sem princípio;
+//   - princípio desconhecido: classe 'aprendido', que NENHUM guard usa para nomear linha
+//     de tratamento (pode ser remédio sistêmico).
+const CHAVE_APRENDIDOS = '_shospRemediosAprendidos';
+const _aprendidos = [];
+let _versaoLexico = 0; // muda a cada nome aprendido: quem guarda regex pronta refaz
+
+function _nomeAprendivel(v) {
+  const s = String(v || '').replace(/\s+/g, ' ').trim();
+  return s.length >= 4 && s.length <= 80 && /^[\p{L}\d][\p{L}\d +\-.,/]*$/u.test(s) ? s : '';
+}
+
+/** @returns {boolean} true se o nome era novo e entrou na lista */
+function aprenderMedicamento(remedio) {
+  const principio = _nomeAprendivel(remedio && remedio.principio);
+  const marca = _nomeAprendivel(remedio && remedio.marca);
+  if (!principio && !marca) return false;
+  const conhecido = n => MEDICAMENTOS_LEXICO.some(e =>
+    [...e.nomes, ...(e.marcas || [])].some(x => _chaveMarca(x) === _chaveMarca(n)));
+  if (marca && conhecido(marca)) return false;
+
+  const partes = s => normalizarLexico(s).split(/\s*\+\s*/).filter(Boolean).sort();
+  const comps = partes(principio);
+  // "Timolol maleato" e "Hialuronato de sódio" são o princípio da lista com o sal.
+  let entrada = comps.length ? MEDICAMENTOS_LEXICO.find(e => {
+    const p = partes(e.principio);
+    return p.length === comps.length && p.every((x, i) => (comps[i] + ' ').startsWith(x + ' '));
+  }) : null;
+  const ehLubrificante = (entrada && entrada.classe === 'lubrificante') ||
+    (comps.length > 0 && comps.every(c => EXTRAS_DE_CLASSE.lubrificante.some(x => c.includes(x))));
+  if (ehLubrificante) entrada = MEDICAMENTOS_LEXICO.find(e => e.classe === 'lubrificante' && (e.marcas || []).length);
+
+  if (entrada) {
+    if (!marca) return false;
+    entrada.marcas = [...(entrada.marcas || []), marca];
+    entrada.nomes = [...entrada.nomes, normalizarLexico(marca)];
+  } else {
+    const nomes = [principio, marca].filter(n => n && !conhecido(n)).map(normalizarLexico);
+    if (!nomes.length) return false;
+    entrada = {
+      id: 'camera_' + _chaveMarca(marca || principio), principio: principio || marca, classe: 'aprendido',
+      nomes: [...new Set(nomes)], marcas: principio && marca ? [marca] : [], asr: [],
+    };
+    // Associação antes dos componentes, como no resto da lista.
+    if (comps.length > 1) MEDICAMENTOS_LEXICO.unshift(entrada);
+    else MEDICAMENTOS_LEXICO.push(entrada);
+  }
+  _REGEX_POR_ID.set(entrada.id, _regexDaEntrada(entrada));
+  _aprendidos.push({ principio, marca });
+  _versaoLexico++;
+  return true;
+}
+
+function versaoLexico() { return _versaoLexico; }
 
 /**
  * Acha os remédios do léxico num texto, na ordem em que aparecem.
@@ -366,6 +430,7 @@ const _CLASSES_NO_PROMPT = [
   ['antialergico', 'ANTIALÉRGICOS'],
   ['imunomodulador', 'OLHO SECO / IMUNOMODULADORES'],
   ['antiviral', 'ANTIVIRAIS'],
+  ['aprendido', 'INCLUÍDOS PELO MÉDICO A PARTIR DA EMBALAGEM (podem ser sistêmicos: valem as mesmas regras de destino)'],
 ];
 
 /**
@@ -418,6 +483,11 @@ function termosVocabularioAsr(limite = 70) {
     vistos.add(chave);
     out.push(s);
   };
+  // Os que o médico incluiu vêm primeiro: a lista completa não cabe no limite.
+  for (const a of _aprendidos.slice(-20)) {
+    add(a.marca || a.principio);
+    if (out.length >= max) return out;
+  }
   for (const e of MEDICAMENTOS_LEXICO) {
     for (const m of e.marcas || []) {
       add(m);
@@ -437,6 +507,7 @@ const MedicamentosLexico = {
   MEDICAMENTOS_LEXICO, LUBRIFICANTE_PADRAO, PALAVRAS_DE_CLASSE, EXTRAS_DE_CLASSE, PROTOCOLOS,
   normalizarLexico, encontrarMedicamentos, nomeRegistrado, restaurarVariantesAsr,
   entradaPorId, protocolo, fonteDeClasse, fonteDoRemedio, fonteDoPrincipio, radicaisDoPrincipio, contarMencoes, montarBaseDoPrompt, termosVocabularioAsr,
+  CHAVE_APRENDIDOS, aprenderMedicamento, versaoLexico,
 };
 
 if (typeof module !== 'undefined' && module.exports) {

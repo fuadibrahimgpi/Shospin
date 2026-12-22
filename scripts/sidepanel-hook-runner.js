@@ -482,7 +482,11 @@ function resgatarAtestadoNoEncerramento(textoFinal) {
       return true;
     }
     if (/comparecimento/.test(norm)) {
-      console.error('[AtestadoComparecimento] "comparecimento" foi dito, mas o gatilho não disparou nesta gravação');
+      // Esqueleto da frase (só palavras de lista fixa; o resto vira "·"):
+      // mostra a forma da frase sem levar fala do paciente ao arquivo.
+      const esq = typeof ClinicalTriggers.esqueletoMencaoComparecimento === 'function'
+        ? ClinicalTriggers.esqueletoMencaoComparecimento(norm) : '';
+      console.error(`[AtestadoComparecimento] não disparou | frase: ${esq}`);
     }
   } catch (_e) { /* só rede de segurança */ }
   return false;

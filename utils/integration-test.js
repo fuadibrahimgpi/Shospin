@@ -940,6 +940,13 @@ test('[BLEF-PAD-2] com colírio: mesmo pacote + tobramicina + dexametasona após
   expect(t.indexOf('Higiene') < t.indexOf('Tobramicina')).toBe(true);
 });
 
+test('[BLEF-GEL-3] "em vez do xampu, o gel" registra gel no prontuário, igual à receita; "em vez do gel" fica no xampu', () => {
+  require('../config/clinical-triggers.js'); // no painel carrega antes do DecisionEngine
+  const base = 'Compressa morna\nHigiene palpebral';
+  expect(_blefPadrao('blefarite, compressa morna e em vez do xampu usa o gel de higiene', base)).toContain('Higiene palpebral com gel de higiene palpebral');
+  expect(_blefPadrao('blefarite, compressa morna e em vez do gel usa o xampu na higiene', base)).toContain('Higiene palpebral com xampu infantil');
+});
+
 test('[BLEF-PAD-3] higiene com gel: Blephagel e Hialurop vêm da fala', () => {
   const base = 'Compressa morna\nHigiene palpebral com shampoo infantil';
   expect(_blefPadrao('blefarite, compressa morna e higiene com o blephagel', base)).toContain('Higiene palpebral com gel de higiene palpebral (Blephagel)');
@@ -11906,6 +11913,9 @@ await testAsync('[REC-BLEF-HIG-1] higiene + lubrificante pede o texto "RX XMP CR
     vm3.runInContext(consts.slice(ini, consts.indexOf('});', ini) + 3) + '\nthis.M = RECEITA_BLEFARITE_MODELOS;', cx);
     expect(cx.M.higiene).toBe('RX XMP CRM');
     expect(cx.M.simples).toBe('RX BFL CRM CMP OMG');
+    expect(cx.M.simples_gel).toBe('BLG HLN CMP OMG');
+    expect(cx.M.colirio_gel).toBe('BLF BLG MXT CRM OMG');
+    expect(cx.M.higiene_gel).toBe('BLG HLN');
     const enviados = [];
     const sb = {
       statusText: { textContent: '', style: {} }, isRecording: true,

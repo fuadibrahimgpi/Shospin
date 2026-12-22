@@ -1043,7 +1043,7 @@ function corrigirCompressaVoz(norm) {
   return t;
 }
 
-const BLEF_TRAT_CUIDADO_RE = /\b(?:xampu|shampoo|shampu|higiene|sabonete|blephagel|blefagel|hialurop)\b|\b(?:lav|limp)\w*\s+(?:\w+\s+){0,3}(?:cilios?|palpebras?|bordo)\b/;
+const BLEF_TRAT_CUIDADO_RE = /\b(?:xampu|shampoo|shampu|higiene|sabonete|blephagel|blefagel|blefos|h(?:ia|i|y)?l[ou]r[ou]p\w*)\b|\bgel\s+(?:\w+\s+){0,4}(?:cilios?|palpebras?)\b|\b(?:lav|limp)\w*\s+(?:\w+\s+){0,3}(?:cilios?|palpebras?|bordo)\b/;
 const BLEF_TRAT_COMPRESSA_RE = /\bcompressas?\b/g;
 const BLEF_TRAT_COMPRESSA_NEGADA_RE = /\b(?:nao|sem|parar?|pare|suspend\w*|tirar)\b(?:\s+\w+){0,3}\s*$/;
 const BLEF_TRAT_COLIRIO_3X_RE = /\b(?:colirios?|ping\w*|gotas?)\b[^.?!]{0,60}?(?:\b(?:3|tres)\s*(?:x|vezes)\b|\b(?:de\s+)?(?:8|oito)\s+em\s+(?:8|oito)\b|\b(?:a\s+)?cada\s+(?:8|oito)\s+horas\b)|(?:\b(?:3|tres)\s*(?:x|vezes)\b|\b(?:8|oito)\s+em\s+(?:8|oito)\b)[^.?!]{0,40}?\b(?:colirios?|ping\w*|gotas?)\b/;
@@ -1053,7 +1053,8 @@ const BLEF_TRAT_COLIRIO_NEGADO_RE = /\b(?:sem|nada\s+de|nao\s+(?:vai\s+)?(?:pode
 /**
  * Reconhece, no texto da fala, as orientações do tratamento da blefarite.
  * @param {string} text fala (crua ou normalizada)
- * @returns {Array<{idx:number,label:'simples'|'colirio'}>} um achado por compressa válida
+ * @returns {Array<{idx:number,label:string}>} um achado por compressa válida; label =
+ *   'simples'|'colirio'|'higiene', com sufixo '_gel' quando o produto dito é o gel
  *   (idx = início da compressa que valeu; label = variante da receita)
  */
 function detectaTratamentoBlefariteNaFala(text) {
@@ -1072,7 +1073,7 @@ function detectaTratamentoBlefariteNaFala(text) {
     // Cuidado da pálpebra na mesma orientação (até ~300 chars antes, 400 depois).
     const janela = t.slice(Math.max(0, idx - 300), idx + 400);
     if (!BLEF_TRAT_CUIDADO_RE.test(janela)) continue;
-    achados.push({ idx, label: _varianteTratamentoBlefarite(t.slice(Math.max(0, idx - 200))) });
+    achados.push({ idx, label: _comProdutoHigiene(_varianteTratamentoBlefarite(t.slice(Math.max(0, idx - 200))), janela) });
   }
 
   // Só higiene palpebral + lubrificante, SEM compressa (pedido do médico em
@@ -1090,14 +1091,52 @@ function detectaTratamentoBlefariteNaFala(text) {
     if (BLEF_HIG_RELATO_RE.test(t.slice(Math.max(0, idx - 40), idx))) continue;
     if (achados.some(a => a.idx >= idx - 300 && a.idx <= idx + 400)) continue;
     if (_varianteTratamentoBlefarite(t.slice(Math.max(0, idx - 200), idx + 400)) === 'colirio') continue;
-    if (achados.some(a => a.label === 'higiene' && Math.abs(a.idx - idx) < 250)) continue;
-    achados.push({ idx, label: 'higiene' });
+    if (achados.some(a => /^higiene/.test(a.label) && Math.abs(a.idx - idx) < 250)) continue;
+    achados.push({ idx, label: _comProdutoHigiene('higiene', janela) });
   }
   return achados.sort((a, b) => a.idx - b.idx);
 }
 
+// Produto da higiene: GEL no lugar do xampu infantil (pedido do médico,
+// 2026-12-22; caso real das 10:28: "gel de higiene" dito e a receita impressa
+// saiu com xampu). Só vale quando o gel é DITO como orientação: marca, ou "gel"
+// perto de palavra de limpeza da pálpebra. Não valem gel lubrificante/oftálmico,
+// gel negado ou trocado ("em vez do gel") nem relato ("estava usando o gel").
+// Sem gel dito, segue o xampu infantil.
+const GEL_HIG_RE = /\b(?:blephagel|blefagel|blefa\s+gel|blefos|h(?:ia|i|y)?l[ou]r[ou]p\w*|gel)\b/g;
+const GEL_HIG_CONTEXTO_RE = /higiene|\blimp|\blav|cilio|palpebr|espum|enxag|massag|xampu|shampoo|shampu/;
+const GEL_HIG_NAO_E_RE = /(?:lubrific\w*|lagrima\w*|colirio|oftalmic\w*|pomada)\s+(?:\w+\s+){0,2}$/;
+const GEL_HIG_NAO_E_DEPOIS_RE = /^\s+(?:lubrific|oftalmic|ocular|de\s+lagrima|dentro\s+d)/;
+const GEL_HIG_NEGADO_RE = /\b(?:nao\s+(?:vai|precisa|usa|usar|use|quero|passa|passar|pode)|sem|par(?:a|ar|e|ou)|suspend\w*|tirar)(?:\s+(?!xampu\b|shampoo\b|shampu\b|usa\b|usar\b|use\b|passa\b|mas\b|e\b|so\b)\w+){0,3}\s*$|\b(?:em\s+vez|no\s+lugar|ao\s+inves)\s+d[eoa]\s+(?:usar\s+)?(?:o\s+)?$/;
+
+/**
+ * true se a fala orienta GEL de higiene palpebral (e não xampu).
+ * @param {string} text fala crua ou normalizada
+ */
+function gelHigieneNaFala(text) {
+  if (typeof text !== 'string' || !text) return false;
+  const t = normalizeText(text);
+  GEL_HIG_RE.lastIndex = 0;
+  let m;
+  while ((m = GEL_HIG_RE.exec(t)) !== null) {
+    const antes = t.slice(Math.max(0, m.index - 60), m.index);
+    const depois = t.slice(m.index + m[0].length, m.index + m[0].length + 80);
+    if (GEL_HIG_NEGADO_RE.test(antes) || BLEF_HIG_RELATO_RE.test(antes)) continue;
+    if (m[0] === 'gel') {
+      if (GEL_HIG_NAO_E_RE.test(antes) || GEL_HIG_NAO_E_DEPOIS_RE.test(depois)) continue;
+      if (!GEL_HIG_CONTEXTO_RE.test(antes + ' ' + depois)) continue;
+    }
+    return true;
+  }
+  return false;
+}
+
+function _comProdutoHigiene(variante, janela) {
+  return gelHigieneNaFala(janela) ? variante + '_gel' : variante;
+}
+
 // Higiene palpebral dita (xampu/shampoo/higiene/limpar os cílios ou pálpebras).
-const BLEF_HIG_CUIDADO_RE = /\b(?:xampu|shampoo|shampu|higiene|sabonete|blephagel|blefagel)\b|\b(?:lav|limp)\w*\s+(?:\w+\s+){0,3}(?:cilios?|palpebras?|bordo)\b/g;
+const BLEF_HIG_CUIDADO_RE = /\b(?:xampu|shampoo|shampu|higiene|sabonete|blephagel|blefagel|blefos|h(?:ia|i|y)?l[ou]r[ou]p\w*)\b|\bgel\s+(?:\w+\s+){0,4}(?:cilios?|palpebras?)\b|\b(?:lav|limp)\w*\s+(?:\w+\s+){0,3}(?:cilios?|palpebras?|bordo)\b/g;
 // Lubrificante dito pela palavra; nomes comerciais vêm do léxico (classe lubrificante).
 const BLEF_HIG_LUBRIF_RE = /\blubrific\w*|\blagrimas?\s+artificia/g;
 const BLEF_HIG_LUBRIF_NEGADO_RE = /\b(?:nao|sem|parar?|pare|suspend\w*|tirar)\b(?:\s+\w+){0,3}\s*$/;
@@ -1813,6 +1852,7 @@ const ClinicalTriggers = {
   matchReceitaOculosFlex,
   corrigirCompressaVoz,
   detectaTratamentoBlefariteNaFala,
+  gelHigieneNaFala,
   detectaPedidoDeclaracaoComparecimento,
   ehPerguntaDeclaracaoComparecimento,
   STOP_GATE,

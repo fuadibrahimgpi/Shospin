@@ -60,6 +60,7 @@ const StateManager = {
     stopGateOffset = 0;
     stopGateBlockCount = 0;
     if (typeof cancelarReceitaBlefaritePendente === 'function') cancelarReceitaBlefaritePendente();
+    if (typeof limparReceitaConferirAviso === 'function') limparReceitaConferirAviso();
 
     // Contador de erros no-speech
     noSpeechCount = 0;

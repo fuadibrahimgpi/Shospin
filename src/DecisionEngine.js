@@ -588,11 +588,19 @@
     omega3: 'Ômega 3 (EPA+DHA) 1000 mg — 1 comprimido no almoço e 1 no jantar por 30 dias',
   };
 
+  // Gel orientado na fala: mesma regra que escolhe a receita (ClinicalTriggers), para o
+  // prontuário e a receita impressa não divergirem ("em vez do xampu, usa o gel").
+  function _gelHigieneDito(fala) {
+    const CT = typeof globalThis !== 'undefined' ? globalThis.ClinicalTriggers : null;
+    if (CT && typeof CT.gelHigieneNaFala === 'function') return CT.gelHigieneNaFala(fala);
+    return /blephagel|blefagel|blefa\s*gel|blefos|hialurop|\bgel\b/.test(fala) && !/xampu|shampoo|shampu/.test(fala);
+  }
+
   function _produtoHigieneDaFala(fala) {
     if (/blephagel|blefagel|blefa\s*gel/.test(fala)) return 'gel de higiene palpebral (Blephagel)';
     if (/hialurop/.test(fala)) return 'gel de higiene palpebral (Hialurop)';
-    if (/\bgel\b/.test(fala) && !/xampu|shampoo|shampu/.test(fala)) return 'gel de higiene palpebral';
-    return 'xampu infantil';
+    if (/blefos/.test(fala)) return 'gel de higiene palpebral (Blefos)';
+    return 'gel de higiene palpebral';
   }
 
   function _guardBlefaritePadrao(cloned, ctx, log) {
@@ -629,7 +637,7 @@
       novas.push(pelada ? _BLEF_PAD.compressa + _BLEF_PAD.compressaPosologiaPadrao : cat.compressa);
     }
     if (cat.higiene) {
-      const gelDito = /blephagel|blefagel|blefa\s*gel|hialurop|\bgel\b/.test(fala) && !/xampu|shampoo|shampu/.test(fala);
+      const gelDito = _gelHigieneDito(fala);
       const m = cat.higiene.match(/^(\s*(?:[-•*]\s*)?higiene(?:\s+palpebral)?)(?:\s+com\s+(.+?))?(\s[—-]\s.*|\s\d.*)?$/i);
       let linhaH = cat.higiene;
       if (m) {

@@ -155,6 +155,8 @@ const SESSION_FLAG_DEFAULTS = Object.freeze({
   receitaOculosOffset: 0,
   receitaBlefariteInjetada: false,
   receitaBlefariteOffset: 0,
+  receitaBlefariteVariante: null,
+  receitaBlefariteAvisada: false,
   atestadoComparecimentoInjetado: false,
   atestadoComparecimentoOffset: 0,
   catarataDetectada: false,
@@ -417,6 +419,11 @@ const RECEITA_BLEFARITE_MODELOS = Object.freeze({
   simples: 'RX BFL CRM CMP OMG',
   colirio: 'RX XPM MXT CRM CMP OMG',
   higiene: 'RX XMP CRM',
+  // GEL de higiene no lugar do xampu, só quando o médico diz gel (2026-12-22).
+  // Nomes lidos na lista do SHOSP em 2026-12-22.
+  simples_gel: 'BLG HLN CMP OMG',
+  colirio_gel: 'BLF BLG MXT CRM OMG',
+  higiene_gel: 'BLG HLN',
 });
 // Depois de inserir a receita da blefarite, já manda imprimir (pedido do médico,
 // 2026-12-11). Só imprime se o texto padrão entrou.

@@ -167,7 +167,8 @@ na fala; não existe frase-gatilho. O sistema padroniza o texto de cada item que
 
 - **Produto da higiene, lido da fala:** `xampu infantil`; `gel de higiene palpebral (Hialurop)`;
   `gel de higiene palpebral (Blephagel)`; "gel" sem marca → `gel de higiene palpebral`. Higiene
-  orientada sem produto dito → `xampu infantil`.
+  orientada sem produto dito → `xampu infantil`. A receita impressa segue a mesma regra (22/12/2026):
+  gel dito → texto padrão do SHOSP com gel; "em vez do gel" ou relato de uso não contam.
 - **O que foi dito vence o padrão.** Posologia, tempo, produto ou dose ditos ficam como o médico
   disse; só a linha "pelada" (`Compressa morna`, `Higiene palpebral`, `Ômega 3`) recebe o texto padrão.
 - **A confirmar com o médico:** as frequências da tabela (compressa 2x/dia, higiene 3x/dia, colírio

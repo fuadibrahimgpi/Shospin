@@ -95,11 +95,11 @@ function _comRetentativaAtestadoComparecimento(resultado) {
 // Janela fixa de espera para o médico ditar eventual colírio após a orientação (ms).
 const BLEF_TRAT_ESPERA_MS = 12000;
 let _receitaBlefariteTimer = null;
-let _receitaBlefaritePendente = null; // { variante: 'simples'|'colirio'|'higiene', fimDoTexto: number }
+let _receitaBlefaritePendente = null; // { variante: 'simples'|'colirio'|'higiene' (+ '_gel'), fimDoTexto: number }
 
 /** Variante conhecida da receita da blefarite; qualquer outra vira 'simples'. */
 function _varianteReceitaBlefarite(v) {
-  return v === 'colirio' || v === 'higiene' ? v : 'simples';
+  return /^(?:simples|colirio|higiene)(?:_gel)?$/.test(v || '') ? v : 'simples';
 }
 
 /** Trecho da fala (já corrigida) em volta da orientação que valeu, para o log. */
@@ -138,11 +138,12 @@ function _executarReceitaBlefaritePendente(origem) {
   }
   SessionFlags.receitaBlefariteInjetada = true;
   SessionFlags.receitaBlefariteOffset = fimDoTexto;
+  SessionFlags.receitaBlefariteVariante = variante;
   console.log(`[Hook] Tratamento da blefarite disparado${origem ? ' (' + origem + ')' : ''} — variante: ${variante}`);
   if (isRecording && typeof statusText !== 'undefined' && statusText) {
-    statusText.textContent = variante === 'colirio'
+    statusText.textContent = /^colirio/.test(variante)
       ? 'Blefarite! Inserindo receita com colírio...'
-      : variante === 'higiene'
+      : /^higiene/.test(variante)
         ? 'Higiene + lubrificante! Inserindo receita...'
         : 'Blefarite! Inserindo receita...';
     statusText.style.color = '#eab308';
@@ -193,12 +194,42 @@ function _armarReceitaBlefarite(text, variante) {
 }
 
 /**
+ * A receita já saiu e a fala seguinte mudou a orientação (caso real 2026-12-22:
+ * colírio dito 6s depois da impressão). Não insere nem imprime de novo: avisa,
+ * uma vez, para o médico conferir a receita antes de entregar.
+ */
+function _avisarReceitaBlefariteMudou(varianteNova) {
+  const antes = SessionFlags.receitaBlefariteVariante;
+  const nova = _varianteReceitaBlefarite(varianteNova);
+  if (!antes || antes === nova) return false;
+  const faltas = [];
+  if (/^colirio/.test(nova) && !/^colirio/.test(antes)) faltas.push('saiu SEM o colírio de antibiótico + corticoide');
+  if (/_gel$/.test(nova) && !/_gel$/.test(antes)) faltas.push('saiu com XAMPU, e você falou em gel');
+  if (/^higiene/.test(antes) && !/^higiene/.test(nova)) faltas.push('saiu SEM a compressa');
+  if (!faltas.length) return false;
+  SessionFlags.receitaBlefariteAvisada = true;
+  const msg = `Confira a receita antes de entregar: ${faltas.join('; ')}.`;
+  console.warn(`[ReceitaBlefarite] Orientação mudou depois da receita (${antes} → ${nova}). ${msg}`);
+  if (typeof showReceitaConferirAviso === 'function') showReceitaConferirAviso(msg);
+  return true;
+}
+
+/**
  * Se a consulta encerrou antes do fim da janela de espera, insere a receita
  * pendente no ato do encerramento (reavaliando o texto final caso o colírio
  * tenha entrado nos últimos instantes).
  */
 function flushReceitaBlefaritePendente(textoFinal) {
-  if (!_receitaBlefaritePendente) return false;
+  if (!_receitaBlefaritePendente) {
+    // Receita já saiu: a última fala pode ter mudado a orientação.
+    if (SessionFlags.receitaBlefariteInjetada && !SessionFlags.receitaBlefariteAvisada && typeof textoFinal === 'string') {
+      try {
+        const h = (ClinicalTriggers.detectaTratamentoBlefariteNaFala(textoFinal) || [])[0];
+        if (h) _avisarReceitaBlefariteMudou(h.label);
+      } catch (_e) { /* só aviso */ }
+    }
+    return false;
+  }
   if (_receitaBlefariteTimer) {
     clearTimeout(_receitaBlefariteTimer);
     _receitaBlefariteTimer = null;
@@ -418,6 +449,18 @@ const VOICE_HOOKS = [
       _armarReceitaBlefarite(text, _varianteReceitaBlefarite(variante));
       return null;
     },
+  },
+
+  {
+    // Conferência depois da receita da blefarite: se a mesma orientação passou a
+    // pedir outro modelo (colírio, gel ou compressa ditos tarde), só avisa.
+    id: 'tratamento_blefarite_conferencia',
+    type: 'flag',
+    priority: 23,
+    commands: [],
+    matcher: (src) => ClinicalTriggers.detectaTratamentoBlefariteNaFala(src),
+    guard: (s) => !s.receitaBlefariteInjetada || s.receitaBlefariteAvisada,
+    onMatch: (_text, _s, variante) => { _avisarReceitaBlefariteMudou(variante); return null; },
   },
 
   {

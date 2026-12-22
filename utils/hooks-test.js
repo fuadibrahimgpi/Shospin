@@ -52,6 +52,8 @@ var _blefTrat = [];
 var _blefTratRetorno = undefined;
 function injectReceitaBlefariteDirect(v) { _blefTrat.push(v); return _blefTratRetorno; }
 function injectReceitaOculosDirect(text)  { _injectCounts.receitaOculos++; _lastReceitaOculosText = text; return _receitaOculosRetorno; }
+var _avisosReceita = [];
+function showReceitaConferirAviso(m) { _avisosReceita.push(m); }
 var _atestadoComp = 0;
 var _atestadoCompRetorno = undefined;
 function injectAtestadoComparecimentoDirect() { _atestadoComp++; return _atestadoCompRetorno; }
@@ -2540,6 +2542,62 @@ test('[BLEF-HIG-4] encerramento antes do prazo insere a variante higiene no flus
   flushTimeouts();
   expect(ctx._BRIDGE.flushReceitaBlefaritePendente(t1 + ' retorno em tres meses')).toBe(true);
   expect(ctx._blefTrat.join(',')).toBe('higiene');
+});
+
+// Gel de higiene no lugar do xampu (pedido do médico 2026-12-22)
+test('[BLEF-GEL-1] gel dito escolhe a receita com gel nas três variantes; xampu dito segue no xampu', () => {
+  for (const [f, v] of [
+    ['faz compressa morna e depois a higiene com o gel faz uma espuminha e enxagua', 'simples_gel'],
+    ['compressa morna e em vez do xampu usa o gel de higiene nos cilios', 'simples_gel'],
+    ['compressa morna limpa os cilios com blephagel e pinga esse colirio tres vezes ao dia', 'colirio_gel'],
+    ['faz a higiene com o gel e pinga o lubrificante quatro vezes ao dia', 'higiene_gel'],
+    ['compressa morna e lava os cilios com xampu infantil', 'simples'],
+    ['compressa morna e em vez do gel usa o xampu infantil nos cilios', 'simples'],
+    ['compressa morna nao precisa do gel lava os cilios com xampu', 'simples'],
+    ['voce estava usando o gel agora faz compressa e lava os cilios com xampu', 'simples'],
+    ['compressa morna lava os cilios com xampu e a noite usa o lubrificante em gel', 'simples'],
+    ['lava os cilios com xampu e pinga o gel lubrificante a noite', 'higiene'],
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    flushTimeouts();
+    if (ctx._blefTrat.join(',') !== v) throw new Error(`"${f}" → ${ctx._blefTrat} (esperado ${v})`);
+    if (ctx._injectCounts.receitaOculos !== 0) throw new Error(`receita de óculos indevida: "${f}"`);
+  }
+});
+
+test('[BLEF-GEL-2] colírio, gel ou compressa ditos DEPOIS da receita: avisa uma vez, sem inserir de novo (caso 2026-12-22 10:28)', () => {
+  const t1 = 'faz compressa morna e a higiene com o gel';
+  for (const [a, b, trecho] of [
+    [t1, ' e pinga esse colirio tres vezes ao dia', 'SEM o colírio'],
+    ['faz compressa morna e lava os cilios', ' com o gel de higiene', 'XAMPU'],
+  ]) {
+    resetState();
+    ctx._avisosReceita.length = 0;
+    speakSemCaptura(a);
+    flushTimeouts();
+    expect(ctx._avisosReceita.length).toBe(0);
+    speakSemCaptura(a + b);
+    speakSemCaptura(a + b + ' ta bom');
+    flushTimeouts();
+    expect(ctx._blefTrat.length).toBe(1);
+    expect(ctx._avisosReceita.length).toBe(1);
+    expect(ctx._avisosReceita[0].includes(trecho)).toBe(true);
+  }
+  // só chegou na última fala, já no encerramento
+  resetState();
+  ctx._avisosReceita.length = 0;
+  speakSemCaptura(t1);
+  flushTimeouts();
+  ctx._BRIDGE.flushReceitaBlefaritePendente(t1 + ' e pinga esse colirio tres vezes ao dia');
+  expect(ctx._avisosReceita.length).toBe(1);
+  // sem mudança, sem aviso
+  resetState();
+  ctx._avisosReceita.length = 0;
+  speakSemCaptura(t1);
+  flushTimeouts();
+  speakSemCaptura(t1 + ' retorno em tres meses');
+  expect(ctx._avisosReceita.length).toBe(0);
 });
 
 test('[BLEF-LOG-1] log do disparo traz o trecho que valeu (o log [Speech] corta em 120 caracteres; log 2026-12-15)', () => {

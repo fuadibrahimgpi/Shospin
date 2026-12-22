@@ -1615,15 +1615,36 @@ async function injectReceitaOlhoIrritadoDirect() {
   }
 }
 
+/** Aviso que fica na tela (sem sumir sozinho) para conferir a receita já impressa. */
+function showReceitaConferirAviso(msg) {
+  limparReceitaConferirAviso();
+  const banner = document.createElement('div');
+  banner.id = 'receitaConferirBanner';
+  banner.setAttribute('style', 'background:#fee2e2;border:1px solid #dc2626;border-radius:8px;padding:10px 12px;margin:10px 0;color:#991b1b;font-weight:700;font-size:13px');
+  banner.textContent = msg;
+  if (statusText && statusText.parentNode) statusText.parentNode.insertBefore(banner, statusText.nextSibling);
+  else document.body.appendChild(banner);
+}
+
+function limparReceitaConferirAviso() {
+  const el = document.getElementById('receitaConferirBanner');
+  if (el && typeof el.remove === 'function') el.remove();
+}
+
 /**
  * Tratamento da blefarite durante a gravação: escolhe no SHOSP o texto padrão
  * da receita (RECEITA_BLEFARITE_MODELOS) pelo nome exato e, se
  * RECEITA_BLEFARITE_IMPRIMIR, manda imprimir logo depois (só se o texto entrou).
- * @param {'simples'|'colirio'|'higiene'} variante
+ * @param {string} variante 'simples'|'colirio'|'higiene', com '_gel' se o produto é gel
  * @returns {Promise<boolean>} true se o texto padrão foi inserido
  */
 async function injectReceitaBlefariteDirect(variante) {
-  const modelo = RECEITA_BLEFARITE_MODELOS[variante] || RECEITA_BLEFARITE_MODELOS.simples;
+  // Variante sem modelo não cai no xampu: outra receita impressa é pior que nenhuma.
+  const modelo = RECEITA_BLEFARITE_MODELOS[variante];
+  if (!modelo) {
+    console.warn(`[ReceitaBlefarite] Sem texto padrão para a variante "${variante}" — nada inserido.`);
+    return false;
+  }
   const pref = isRecording ? 'Gravando...' : 'Processando...';
   const tab = await _getShospTab();
   if (!tab) {
@@ -1647,9 +1668,9 @@ async function injectReceitaBlefariteDirect(variante) {
   }
   if (response.success) {
     console.log(`[ReceitaBlefarite] Texto padrão inserido: "${modelo}" (variante ${variante})${response.impresso ? ' e enviado para impressão' : ''}`);
-    statusText.textContent = variante === 'colirio'
+    statusText.textContent = /^colirio/.test(variante)
       ? `${pref} (receita da blefarite com colírio inserida${response.impresso ? ' e impressa' : ''})`
-      : variante === 'higiene'
+      : /^higiene/.test(variante)
         ? `${pref} (receita de higiene + lubrificante inserida${response.impresso ? ' e impressa' : ''})`
         : `${pref} (receita da blefarite inserida${response.impresso ? ' e impressa' : ''})`;
     voltar(3000);

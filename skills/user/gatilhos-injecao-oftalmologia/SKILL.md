@@ -609,6 +609,13 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > "... e a sua declaração de comparecimento" depois de outra entrega do médico vale. No
 > encerramento da gravação, `resgatarAtestadoNoEncerramento` relê a fala final com as mesmas
 > proteções e dispara o atestado se ele ficou para trás. Testes `[DECL-14..15]`.
+> **Rev. 2026-12-22 (5.1.7 ainda registrava "dito sem disparo"):** qualquer menção AFIRMATIVA
+> de "comparecimento" dispara ("aqui está sua declaração", "doutor, preciso de uma
+> declaração", "me dá um comprovante de comparecimento"), exceto pergunta ainda sem resposta,
+> negação/recusa ("não preciso", "sem", "dispensa") até 3 palavras antes, condicional ("se
+> precisar...") e documento já recusado numa pergunta próxima. Resposta SIM ampliada ("isso",
+> "seria ótimo", "tá bom", "pode", "se puder", "obrigado"). Quando nada casa, o arquivo de erros
+> grava o esqueleto da frase (só palavras de lista fixa, o resto vira "·"). Testes `[DECL-16..17]`.
 
 ### LENTE_LIMPA_COMMANDS
 ```

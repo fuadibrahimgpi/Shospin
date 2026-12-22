@@ -1694,7 +1694,9 @@ const DECLARACAO_COMPARECIMENTO_PERGUNTA_RE = new RegExp(
 const DECLARACAO_PERGUNTA_PREFIXO_RE = new RegExp(
   `\\b${_DECL_VERBO_PERGUNTA}\\s+${_DECL_ARTIGO_PERGUNTA}$`);
 // Respostas afirmativas do paciente (texto normalizado, sem acentos).
-const DECLARACAO_RESPOSTA_SIM_RE = /\b(?:sim|preciso|precisa\s+sim|quero|queria|vou\s+precisar|vou\s+querer|pode\s+ser|pode\s+fazer|pode\s+sim|por\s+favor|claro|com\s+certeza|uhum|aham|seria\s+bom|eu\s+preciso)\b/;
+// 2026-12-22: + "isso", "seria ótimo", "tá bom", "se puder", "precisaria",
+// "obrigado(a)" (um "não" antes ou logo depois continua vencendo).
+const DECLARACAO_RESPOSTA_SIM_RE = /\b(?:sim|preciso|precisa\s+sim|quero|queria|vou\s+precisar|vou\s+querer|pode\s+ser|pode\s+fazer|pode\s+sim|pode|por\s+favor|por\s+gentileza|claro|com\s+certeza|uhum|aham|seria\s+bom|seria\s+otimo|seria\s+otima|eu\s+preciso|precisaria|isso|ta\s+bom|ta|se\s+puder|se\s+possivel|obrigado|obrigada|pra\s+(?:o\s+)?trabalho|para\s+(?:o\s+)?trabalho)\b/;
 const DECLARACAO_RESPOSTA_NAO_RE = /\b(?:nao|nem|dispenso|precisa\s+nao)\b/;
 // Janela da resposta logo depois da pergunta (caracteres).
 const DECLARACAO_RESPOSTA_JANELA = 80;
@@ -1818,8 +1820,69 @@ function detectaPedidoDeclaracaoComparecimento(text) {
       break;
     }
   }
+  // 3) Menção afirmativa de "comparecimento" (2026-12-22: o arquivo de erros
+  // seguia mostrando "comparecimento dito, gatilho não disparou" com frases
+  // fora dos padrões acima). Qualquer menção que NÃO seja pergunta ainda sem
+  // resposta, negação, condicional ou documento recusado conta como pedido:
+  // "aqui está sua declaração de comparecimento", "doutor, preciso de uma
+  // declaração de comparecimento", "o senhor me dá um comprovante de
+  // comparecimento?". O atestado de comparecimento não é dado clínico.
+  const recusas = [];
+  DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = 0;
+  let q;
+  while ((q = DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.exec(t)) !== null) {
+    if (_respostaDeclaracao(t.slice(q.index + q[0].length)) === 'nao') recusas.push(q.index);
+  }
+  DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = 0;
+  const reMencao = /\bcomparecimento\b/g;
+  let c;
+  while ((c = reMencao.exec(t)) !== null) {
+    // Início da expressão: até 2 palavras antes ("declaracao de", "comprovante do").
+    const antes2 = /(?:\b[a-z]+\s+(?:de|do|da)\s+)$/.exec(t.slice(Math.max(0, c.index - 30), c.index));
+    const ini = antes2 ? c.index - antes2[0].length : c.index;
+    const prefixo = t.slice(Math.max(0, ini - 40), ini);
+    // Pergunta do médico: tratada acima (vale o sim, a retomada ou nada).
+    if (/\b(?:precisa|precisar|precisaria|quer|queria|querer|deseja|necessita)\b(?:\s+[a-z]+){0,3}\s*$/.test(prefixo)) continue;
+    // Negação ou recusa logo antes: "não preciso de...", "sem essa declaração".
+    if (/\b(?:nao|nem|sem|nunca|dispenso|dispensa|dispensada)\b(?:\s+[a-z]+){0,3}\s*$/.test(prefixo)) continue;
+    // Condicional: "se precisar de declaração de comparecimento, me avisa".
+    if (/\bse\s+(?:[a-z]+\s+){0,4}$/.test(prefixo + ' ')) continue;
+    const depois = t.slice(c.index + c[0].length, c.index + c[0].length + 15);
+    if (/^\s*(?:nao|ne)\b/.test(depois)) continue;
+    // Documento já recusado numa pergunta anterior próxima.
+    if (recusas.some(r => r < ini && ini - r <= DECLARACAO_RETOMADA_JANELA)) continue;
+    if (!achados.some(a => Math.abs(a.idx - ini) < 60)) achados.push({ idx: ini, label: 'mencao' });
+  }
   achados.sort((a, b) => a.idx - b.idx);
   return achados;
+}
+
+/**
+ * Esqueleto da fala em volta da última menção de "comparecimento", para o
+ * arquivo de erros: só palavras de uma lista fixa (verbos, artigos, nomes do
+ * documento, sim/não) aparecem; qualquer outra vira "·". Assim dá para ver a
+ * forma da frase sem levar fala do paciente para fora do Chrome.
+ * @param {string} text fala
+ * @returns {string} ex.: "· · vou · sua declaracao de comparecimento ·"
+ */
+const _DECL_ESQUELETO_PALAVRAS = new Set((
+  'a o as os um uma sua seu suas seus essa esse esta este de do da e ja eu te lhe aqui ' +
+  'vou vamos vai faco fazer fazendo faz imprimir imprimo dar da passar gerar preparar emitir mandar deixar ' +
+  'estou to estar pode posso precisa preciso precisar precisaria quer quero queria deseja necessita ' +
+  'declaracao declaracoes decoracao atestado atestados comprovante papel documento comparecimento presenca ' +
+  'sim nao nem sem se claro isso ta bom obrigado obrigada favor por voce senhora senhor doutor doutora'
+).split(/\s+/));
+function esqueletoMencaoComparecimento(text) {
+  try {
+    const t = normalizeText(String(text || ''));
+    const i = t.lastIndexOf('comparecimento');
+    if (i === -1) return '';
+    const antes = t.slice(0, i).split(/\s+/).filter(Boolean).slice(-8);
+    const depois = t.slice(i + 'comparecimento'.length).split(/\s+/).filter(Boolean).slice(0, 4);
+    return [...antes, 'comparecimento', ...depois]
+      .map(w => _DECL_ESQUELETO_PALAVRAS.has(w.replace(/[^a-z]/g, '')) ? w.replace(/[^a-z]/g, '') : '·')
+      .join(' ');
+  } catch (_e) { return ''; }
 }
 
 // ============================================================================
@@ -1855,6 +1918,7 @@ const ClinicalTriggers = {
   gelHigieneNaFala,
   detectaPedidoDeclaracaoComparecimento,
   ehPerguntaDeclaracaoComparecimento,
+  esqueletoMencaoComparecimento,
   STOP_GATE,
   CONDUTA_FALA_MARKERS,
   CONDUTA_FALA_REGEXES,

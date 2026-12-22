@@ -2641,7 +2641,7 @@ test('[DECL-3] resposta negativa, sem resposta ou frase que não é pergunta →
     'precisa de declaracao de comparecimento ou nao nao precisa',
     'se precisar de declaracao de comparecimento me avisa sim',
     'voce nao precisa de declaracao de comparecimento ne sim',
-    'aqui esta sua declaracao de comparecimento sim',
+    // "aqui está sua declaração" passou a disparar em 2026-12-22 ([DECL-16]).
   ]) {
     resetState();
     speakSemCaptura(f);
@@ -2685,13 +2685,12 @@ test('[DECL-9] sem o "sim" do paciente no microfone, o médico retomando "essa d
   expect(ctx._atestadoComp).toBe(1);
 });
 
-test('[DECL-10] médico diz que vai fazer a declaração → insere; "não" do paciente e entrega sem pergunta → nada', () => {
+test('[DECL-10] médico diz que vai fazer a declaração → insere; "não" do paciente → nada', () => {
   speakSemCaptura('vou fazer sua declaracao de comparecimento');
   expect(ctx._atestadoComp).toBe(1);
   for (const f of [
     'precisa de declaracao de comparecimento nao entao sem essa declaracao de comparecimento',
     'precisa de declaracao de comparecimento nao obrigado essa declaracao de comparecimento fica para outro dia',
-    'aqui esta sua declaracao de comparecimento',
   ]) {
     resetState();
     speakSemCaptura(f);
@@ -2787,6 +2786,42 @@ test('[DECL-15] rede de segurança no encerramento: pedido na fala final e atest
     expect(R(f)).toBe(false);
     if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
   }
+});
+
+test('[DECL-16] menção afirmativa de comparecimento dispara; pergunta sem resposta, negação e condicional não (2026-12-22)', () => {
+  for (const f of [
+    'aqui esta sua declaracao de comparecimento',
+    'doutor eu preciso de uma declaracao de comparecimento',
+    'o senhor me da um comprovante de comparecimento',
+    'pode me dar a declaracao de comparecimento',
+    'ja deixei pronta a sua declaracao de comparecimento',
+    'a moca da recepcao vai te entregar a declaracao de comparecimento',
+    'precisa de declaracao de comparecimento ah seria otimo',
+    'precisa de declaracao de comparecimento isso doutor',
+    'precisa de declaracao de comparecimento pode ser',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._atestadoComp !== 1) throw new Error(`não disparou: "${f}"`);
+  }
+  for (const f of [
+    'precisa de declaracao de comparecimento',
+    'nao precisa de declaracao de comparecimento',
+    'eu nao preciso de declaracao de comparecimento',
+    'se precisar de declaracao de comparecimento me avisa',
+    'se a senhora precisar de uma declaracao de comparecimento e so pedir',
+    'precisa de declaracao de comparecimento nao obrigada',
+    'dispensa a declaracao de comparecimento',
+  ]) {
+    resetState();
+    speakSemCaptura(f);
+    if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
+  }
+});
+
+test('[DECL-17] esqueleto para o arquivo de erros: só palavras da lista fixa, o resto vira "·"', () => {
+  const esq = ctx.ClinicalTriggers.esqueletoMencaoComparecimento('o paciente joao tem glaucoma vou fazer sua declaracao de comparecimento ta');
+  expect(esq).toBe('· · · vou fazer sua declaracao de comparecimento ta');
 });
 
 test('[DECL-7] manhã antes das 12h, tarde a partir das 12h (relógio da máquina)', () => {

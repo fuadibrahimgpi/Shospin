@@ -574,48 +574,21 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > relato do que já usa ("está usando higiene e lubrificante") ou colírio de antibiótico +
 > corticoide. Mesma janela de 12 s, impressão e disparo único. Testes `[BLEF-HIG-1..4]`, `[REC-BLEF-HIG-1]`.
 
-### Declaração de comparecimento (hook `declaracao_comparecimento`, 2026-12-15)
-> Pergunta do médico + resposta do paciente. Pergunta: verbo de pergunta (precisa, vai
-> precisar, quer, deseja, necessita) + "declaração/atestado de comparecimento". Resposta: só
-> vale um SIM nas primeiras palavras logo depois da pergunta (sim, preciso, precisa sim, quero,
-> vou precisar, pode fazer, pode ser, por favor, claro, com certeza, uhum). "Não", "não
-> preciso", "preciso não", "não, obrigado" ou nenhuma resposta: nada. "... ou não?" do próprio
-> médico é descartado antes de ler a resposta. Negação antes da pergunta ("você não precisa de
-> declaração") e condicional ("se precisar de declaração, me avisa") não disparam.
+### Declaração de comparecimento (hook `declaracao_comparecimento`, rev. 2026-12-23)
+> **Só a fala de intenção do médico** (pedido dele: "fica mais seguro"): "vou fazer sua
+> declaração" ou "vou fazer seu atestado", com ou sem "de comparecimento". Valem as variações
+> do verbo (vou imprimir/dar/deixar, faço, estou fazendo), "vou fazer sua receita e a sua
+> declaração" e o erro de voz "decoração".
+> NÃO dispara: pergunta + resposta do paciente, menção solta de "comparecimento", negação
+> ("não vou fazer", "... não precisa"), "se precisar", e outro tipo de documento (atestado
+> médico, com CID, de N dias, repouso, acompanhante, conjuntivite, pós-op, saúde, laudo).
 > Ação: aba Atestados → "Adicionar atestado padrão" do primeiro bloco VAZIO → nome exato
 > `ATESTADO DE COMPARECIMENTO MANHA` (antes das 12h no relógio da máquina) ou
-> `ATESTADO DE COMPARECIMENTO TARDE` (12h em diante) → "Imprimir" do MESMO bloco → prévia
-> em PDF impressa. Nunca o genérico `ATESTADO DE COMPARECIMENTO`; nunca sobrescreve bloco
-> preenchido; não repete se o mesmo atestado já está na ficha. Disparo único por consulta;
-> falha libera nova tentativa com pergunta NOVA. A pergunta no fim da fala não encerra a
-> gravação (`ignorarFim` do `stop_ancorado`); a entrega ("aqui está sua declaração de
-> comparecimento") continua encerrando. Testes `[DECL-1..10]`, `[ATEST-COMP-1..6]`.
-> **Rev. 2026-12-17 (log real, não disparou):** aceita o erro de voz "decoracao de
-> comparecimento"; o médico dizendo que vai fazer/imprimir/dar a declaração dispara sozinho;
-> pergunta sem "sim" reconhecível + retomada do médico ("aproveitando essa declaração de
-> comparecimento") em até ~400 caracteres dispara. Resposta "não" segue bloqueando a retomada.
-> **Rev. 2026-12-18 (ainda não saía):** o hook lê também o texto PROVISÓRIO (`incluiInterim`):
-> a frase costuma ser a última, e o `stop_ancorado` (que lê o provisório) parava a gravação
-> antes de ela virar texto final, então o atestado nunca disparava. Intenção do médico aceita
-> presente e gerúndio ("faço", "estou fazendo", "vou estar fazendo", "vou deixar"), até 5
-> palavras entre verbo e documento (sem negação nem verbo de pergunta no meio), artigos
-> masculinos ("o/um/seu atestado"), "comprovante de comparecimento" e "do comparecimento".
-> "Atestado" sem "de comparecimento" NÃO dispara (pode ser afastamento). Falhas da inserção e
-> "comparecimento dito sem disparo" vão para o arquivo de erros. Testes `[DECL-11..13]`.
-> **Rev. 2026-12-21 (arquivo de erros: "comparecimento dito, gatilho não disparou"):** só o
-> "não" colado ao verbo nega (`negacaoSoImediata`): o "não" do paciente a uma pergunta
-> anterior ("mais alguma dúvida? não. então vou fazer sua declaração") bloqueava. O hook é
-> avaliado mesmo quando outro inject dispara na mesma fala (`sempreAvaliar`), antes do stop.
-> "... e a sua declaração de comparecimento" depois de outra entrega do médico vale. No
-> encerramento da gravação, `resgatarAtestadoNoEncerramento` relê a fala final com as mesmas
-> proteções e dispara o atestado se ele ficou para trás. Testes `[DECL-14..15]`.
-> **Rev. 2026-12-22 (5.1.7 ainda registrava "dito sem disparo"):** qualquer menção AFIRMATIVA
-> de "comparecimento" dispara ("aqui está sua declaração", "doutor, preciso de uma
-> declaração", "me dá um comprovante de comparecimento"), exceto pergunta ainda sem resposta,
-> negação/recusa ("não preciso", "sem", "dispensa") até 3 palavras antes, condicional ("se
-> precisar...") e documento já recusado numa pergunta próxima. Resposta SIM ampliada ("isso",
-> "seria ótimo", "tá bom", "pode", "se puder", "obrigado"). Quando nada casa, o arquivo de erros
-> grava o esqueleto da frase (só palavras de lista fixa, o resto vira "·"). Testes `[DECL-16..17]`.
+> `ATESTADO DE COMPARECIMENTO TARDE` (12h em diante) → "Imprimir" do MESMO bloco. Nunca o
+> genérico `ATESTADO DE COMPARECIMENTO`; nunca sobrescreve bloco preenchido; não repete.
+> Disparo único por consulta; falha libera nova tentativa com a frase repetida. A pergunta
+> "precisa de declaração de comparecimento?" no fim da fala não encerra a gravação.
+> Testes `[DECL-*]`, `[ATEST-COMP-*]`.
 
 ### LENTE_LIMPA_COMMANDS
 ```

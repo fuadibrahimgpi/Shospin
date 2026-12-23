@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Shosp Oftalmologia - Transcrição",
-  "version": "5.1.13",
-  "description": "Transcrição de consultas e OCR de exames com IA para sistema Shosp (v5.1.13)",
+  "version": "5.1.14",
+  "description": "Transcrição de consultas e OCR de exames com IA para sistema Shosp (v5.1.14)",
   "permissions": [
     "activeTab",
     "storage",

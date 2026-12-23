@@ -84,7 +84,7 @@ function _comRetentativaAtestadoComparecimento(resultado) {
   const liberar = (ok) => {
     if (ok === false) {
       SessionFlags.atestadoComparecimentoInjetado = false;
-      console.log('[Hook] Atestado de comparecimento não inserido — pergunte de novo para tentar outra vez.');
+      console.log('[Hook] Atestado de comparecimento não inserido — repita a frase para tentar outra vez.');
     }
     return ok;
   };
@@ -464,12 +464,11 @@ const VOICE_HOOKS = [
   },
 
   {
-    // Declaração de comparecimento (pedido do médico, 2026-12-15): o médico
-    // pergunta "precisa de declaração de comparecimento?" e o paciente responde
-    // que precisa → insere o atestado padrão de comparecimento da MANHÃ ou da
-    // TARDE (relógio da máquina, corte ATESTADO_COMPARECIMENTO_CORTE_HORA) na
-    // aba Atestados e imprime. Resposta "não" ou nenhuma resposta: nada. Um só
-    // disparo por consulta; se falhar, uma pergunta NOVA tenta de novo.
+    // Declaração de comparecimento: o médico diz "vou fazer sua declaração" ou
+    // "vou fazer seu atestado" (2026-12-23; antes valia a resposta do paciente)
+    // → insere o atestado padrão de comparecimento da MANHÃ ou da TARDE
+    // (relógio da máquina, corte ATESTADO_COMPARECIMENTO_CORTE_HORA) na aba
+    // Atestados e imprime. Um só disparo por consulta; se falhar, repetir a frase.
     id: 'declaracao_comparecimento',
     type: 'inject',
     priority: 23,
@@ -483,7 +482,7 @@ const VOICE_HOOKS = [
     // Avaliado mesmo quando outro inject dispara na mesma fala (antes do stop).
     sempreAvaliar: true,
     minOffset: (s) => s.atestadoComparecimentoOffset,
-    // "se precisar de declaração de comparecimento, me avisa" não é pergunta.
+    // "se precisar, vou fazer..." não é intenção firme.
     bloqueiaCondicional: true,
     guard: (s) => s.atestadoComparecimentoInjetado,
     inject: () => _comRetentativaAtestadoComparecimento(injectAtestadoComparecimentoDirect()),
@@ -494,7 +493,7 @@ const VOICE_HOOKS = [
         typeof text === 'string' ? text.length : 0,
         typeof atual === 'string' ? atual.length : 0);
       s.lastTriggerTime = Date.now();
-      console.log('[Hook] Declaração de comparecimento pedida — inserindo atestado padrão');
+      console.log('[Hook] Médico disse que vai fazer a declaração — inserindo atestado padrão');
       return { statusMessage: 'Declaração de comparecimento! Inserindo atestado...', statusColor: '#16a34a' };
     },
   },

@@ -462,7 +462,7 @@ function _runInjectsSempreAvaliados(jaDisparado, normalizedFinal, normalizedCurr
  * contém o pedido da declaração de comparecimento e o atestado não disparou
  * durante a gravação (stop agendado antes, outro inject na mesma fala...),
  * dispara agora, com as MESMAS proteções do hook (negação, condicional,
- * offset). Se ainda assim não casar e "comparecimento" foi dito, registra no
+ * offset). Se ainda assim não casar e o documento foi citado, registra no
  * arquivo de erros (sem a fala). Nunca lança.
  * @param {string} textoFinal fala final acumulada (crua ou normalizada)
  * @returns {boolean} true se o atestado foi disparado aqui
@@ -481,7 +481,7 @@ function resgatarAtestadoNoEncerramento(textoFinal) {
       if (r && typeof r.catch === 'function') r.catch(err => console.error('[HookRunner] Erro na injeção "declaracao_comparecimento":', err));
       return true;
     }
-    if (/comparecimento/.test(norm)) {
+    if (/comparecimento|\b(?:sua|seu)\s+(?:declaracao|decoracao|atestado)\b/.test(norm)) {
       // Esqueleto da frase (só palavras de lista fixa; o resto vira "·"):
       // mostra a forma da frase sem levar fala do paciente ao arquivo.
       const esq = typeof ClinicalTriggers.esqueletoMencaoComparecimento === 'function'

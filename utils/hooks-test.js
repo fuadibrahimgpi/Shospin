@@ -2609,158 +2609,68 @@ test('[BLEF-LOG-1] log do disparo traz o trecho que valeu (o log [Speech] corta 
   expect(fn('estou com pressa hoje')).toBe('');
 });
 
-// 2026-12-15 — declaração de comparecimento: pergunta do médico + resposta do paciente
-test('[DECL-1] "precisa de declaração de comparecimento?" + "preciso" → insere o atestado (uma vez)', () => {
-  speakSemCaptura('precisa de declaração de comparecimento? preciso sim');
-  expect(ctx._atestadoComp).toBe(1);
-  speakSemCaptura('precisa de declaração de comparecimento? preciso sim obrigado doutor');
-  expect(ctx._atestadoComp).toBe(1);
-});
-
-test('[DECL-2] respostas afirmativas variadas disparam', () => {
-  for (const f of [
-    'precisa de declaracao de comparecimento sim',
-    'voce precisa de declaracao de comparecimento quero por favor',
-    'vai precisar de atestado de comparecimento vou precisar sim',
-    'precisa de declaracao de comparecimento ou nao preciso',
-    'precisa da declaração de comparecimento? pode fazer',
-  ]) {
+// 2026-12-23 — declaração de comparecimento: só a frase do médico dispara
+// ("vou fazer sua declaração" / "vou fazer seu atestado").
+function declEsperado(frases, n) {
+  for (const f of frases) {
     resetState();
     speakSemCaptura(f);
-    if (ctx._atestadoComp !== 1) throw new Error(`não disparou: "${f}"`);
+    if (ctx._atestadoComp !== n) throw new Error(`${n ? 'não disparou' : 'disparou indevidamente'}: "${f}"`);
   }
-});
+}
 
-test('[DECL-3] resposta negativa, sem resposta ou frase que não é pergunta → nada', () => {
-  for (const f of [
-    'precisa de declaração de comparecimento?',
-    'precisa de declaracao de comparecimento nao',
-    'precisa de declaracao de comparecimento nao preciso nao',
-    'precisa de declaracao de comparecimento preciso nao',
-    'precisa de declaracao de comparecimento nao obrigado',
-    'precisa de declaracao de comparecimento ou nao nao precisa',
-    'se precisar de declaracao de comparecimento me avisa sim',
-    'voce nao precisa de declaracao de comparecimento ne sim',
-    // "aqui está sua declaração" passou a disparar em 2026-12-22 ([DECL-16]).
-  ]) {
-    resetState();
-    speakSemCaptura(f);
-    if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
-  }
-});
-
-test('[DECL-4] "sim" de outra parte da consulta, longe da pergunta, não conta', () => {
-  speakSemCaptura('precisa de declaracao de comparecimento o colirio voce pinga tres vezes por dia durante uma semana e depois para sim');
-  expect(ctx._atestadoComp).toBe(0);
-});
-
-test('[DECL-5] a pergunta no fim da fala NÃO encerra a gravação (espera a resposta); a entrega da declaração ainda encerra', () => {
-  speak('precisa de declaracao de comparecimento');
-  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
-  resetState();
-  speak('aqui esta a sua declaracao de comparecimento');
-  if (!ctx._BRIDGE.stopCommandTimeout) throw new Error('a entrega da declaração deixou de encerrar');
-});
-
-test('[DECL-6] falha na inserção libera nova tentativa só com uma pergunta NOVA', () => {
-  ctx._atestadoCompRetorno = false;
-  const t1 = 'precisa de declaracao de comparecimento preciso';
-  speakSemCaptura(t1);
-  expect(ctx._atestadoComp).toBe(1);
-  expect(ctx._BRIDGE.atestadoComparecimentoInjetado).toBe(false);
-  speakSemCaptura(t1 + ' entao ta');
-  expect(ctx._atestadoComp).toBe(1);
-  ctx._atestadoCompRetorno = undefined;
-  speakSemCaptura(t1 + ' entao ta precisa de declaracao de comparecimento sim');
-  expect(ctx._atestadoComp).toBe(2);
-});
-
-test('[DECL-8] erro de voz "decoracao de comparecimento" (log 2026-12-17) ainda vale', () => {
-  speakSemCaptura('precisa de decoracao de comparecimento preciso sim');
-  expect(ctx._atestadoComp).toBe(1);
-});
-
-test('[DECL-9] sem o "sim" do paciente no microfone, o médico retomando "essa declaração" logo depois confirma (log 2026-12-17)', () => {
-  speakSemCaptura('precisa de declaracao de comparecimento aproveitando essa decoracao de comparecimento ja deixo aqui com a senhora');
-  expect(ctx._atestadoComp).toBe(1);
-});
-
-test('[DECL-10] médico diz que vai fazer a declaração → insere; "não" do paciente → nada', () => {
-  speakSemCaptura('vou fazer sua declaracao de comparecimento');
-  expect(ctx._atestadoComp).toBe(1);
-  for (const f of [
-    'precisa de declaracao de comparecimento nao entao sem essa declaracao de comparecimento',
-    'precisa de declaracao de comparecimento nao obrigado essa declaracao de comparecimento fica para outro dia',
-  ]) {
-    resetState();
-    speakSemCaptura(f);
-    if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
-  }
-});
-
-test('[DECL-11] "o/um/seu atestado de comparecimento" e "pra você a declaração" disparam (2026-12-18)', () => {
-  for (const f of [
-    'vou fazer o atestado de comparecimento',
-    'vou fazer um atestado de comparecimento',
+test('[DECL-1] "vou fazer sua declaração" e "vou fazer seu atestado" disparam uma vez', () => {
+  declEsperado([
+    'vou fazer sua declaração',
+    'vou fazer seu atestado',
+    'vou fazer a sua declaracao',
+    'vou fazer o seu atestado',
+    'vou fazer aqui sua declaracao de comparecimento',
+    'vou fazer aqui para a senhora a sua declaracao',
+    'ja vou fazer seu atestado',
+    'vou fazer sua decoracao',
+    'vou imprimir sua declaracao',
     'vou fazer seu atestado de comparecimento',
-    'vou fazer pra voce a declaracao de comparecimento',
-  ]) {
-    resetState();
-    speakSemCaptura(f);
-    if (ctx._atestadoComp !== 1) throw new Error(`não disparou: "${f}"`);
-  }
-});
-
-test('[DECL-12] frase ainda provisória (interim) no fim da fala: o atestado dispara ANTES do encerramento (2026-12-18)', () => {
-  // O encerramento ancorado lê o texto provisório e para a gravação em 500ms;
-  // se o atestado esperasse o texto final, nunca chegaria a disparar.
-  speak('', 'vou fazer sua declaracao de comparecimento');
-  expect(ctx._atestadoComp).toBe(1);
-  // Mesma frase repetida em novos eventos (ainda provisória e depois final):
-  // não insere de novo.
-  speak('', 'vou fazer sua declaracao de comparecimento');
-  speak('vou fazer sua declaracao de comparecimento');
+  ], 1);
+  speakSemCaptura('vou fazer seu atestado de comparecimento vou fazer sua declaracao');
   expect(ctx._atestadoComp).toBe(1);
 });
 
-test('[DECL-13] variações de verbo e "atestado" no contexto de comparecimento (2026-12-18)', () => {
-  for (const f of [
-    'faco a declaracao de comparecimento',
-    'vou estar fazendo sua declaracao de comparecimento',
-    'ja estou fazendo aqui a declaracao de comparecimento',
-    'vou fazer aqui pra senhora a sua declaracao de comparecimento',
-    'vou fazer seu atestado de comparecimento',
-    'vou deixar o atestado de comparecimento',
-    'vou fazer um comprovante de comparecimento',
-    'precisa de atestado de comparecimento sim preciso',
-    'precisa de um atestado de comparecimento preciso',
-    'vou imprimir a declaracao do comparecimento',
-  ]) {
-    resetState();
-    speakSemCaptura(f);
-    if (ctx._atestadoComp !== 1) throw new Error(`não disparou: "${f}"`);
-  }
-  for (const f of [
-    'vou fazer seu atestado',                       // pode ser afastamento
-    'nao vou fazer a declaracao de comparecimento',
-    'se precisar de declaracao de comparecimento me avisa',
-    'vou fazer o exame sem declaracao de comparecimento',
-    'vou fazer seu exame precisa de declaracao de comparecimento nao obrigado',
-  ]) {
-    resetState();
-    speakSemCaptura(f);
-    if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
-  }
+test('[DECL-2] pergunta, resposta do paciente, retomada e menção solta NÃO disparam mais', () => {
+  declEsperado([
+    'precisa de declaracao de comparecimento preciso sim',
+    'precisa de atestado de comparecimento sim por favor',
+    'precisa de declaracao de comparecimento aproveitando essa declaracao de comparecimento',
+    'aqui esta sua declaracao de comparecimento',
+    'doutor eu preciso de uma declaracao de comparecimento',
+    'o senhor me da um comprovante de comparecimento',
+    'eu trouxe seu atestado',
+  ], 0);
 });
 
-test('[DECL-14] fim de consulta realista: "não" do paciente logo antes e outra receita na mesma fala (2026-12-21)', () => {
+test('[DECL-3] outro tipo de atestado, negação e condicional não disparam', () => {
+  declEsperado([
+    'vou fazer seu atestado medico',
+    'vou fazer seu atestado com cid',
+    'vou fazer seu atestado de tres dias',
+    'vou fazer seu atestado para 2 dias',
+    'vou fazer seu atestado de repouso',
+    'vou fazer seu atestado do acompanhante',
+    'vou fazer seu atestado de conjuntivite',
+    'vou fazer sua declaracao de acompanhante',
+    'nao vou fazer sua declaracao',
+    'vou fazer sua declaracao nao precisa',
+    'se precisar vou fazer sua declaracao',
+    'vou fazer seu exame e depois ver seu atestado',
+  ], 0);
+});
+
+test('[DECL-4] "vou fazer sua receita e a sua declaração" (outra entrega na mesma fala) dispara', () => {
   for (const [fin, interim] of [
-    ['mais alguma duvida nao entao vou fazer sua declaracao de comparecimento', ''],
-    ['nao nao doutor ta bom vou fazer sua declaracao de comparecimento', ''],
-    ['pode manter o oculos vou fazer sua receita do colirio lubrificante e a sua declaracao de comparecimento', ''],
-    ['pode manter o oculos', 'vou fazer sua receita e sua declaracao de comparecimento'],
-    ['o exame esta normal vou fazer sua declaracao de comparecimento', ''],
-    ['vou fazer a receita do oculos e vou fazer sua declaracao de comparecimento', ''],
+    ['mais alguma duvida nao entao vou fazer sua declaracao', ''],
+    ['vou fazer sua receita do colirio lubrificante e a sua declaracao de comparecimento', ''],
+    ['pode manter o oculos', 'vou fazer sua receita e seu atestado'],
+    ['vou fazer a receita do oculos e vou fazer sua declaracao', ''],
   ]) {
     resetState();
     speak(fin, interim);
@@ -2768,53 +2678,35 @@ test('[DECL-14] fim de consulta realista: "não" do paciente logo antes e outra 
   }
 });
 
-test('[DECL-15] rede de segurança no encerramento: pedido na fala final e atestado não disparado → dispara (2026-12-21)', () => {
-  const R = ctx._BRIDGE.resgatarAtestadoNoEncerramento;
-  expect(R('tudo certo entao vou fazer sua declaracao de comparecimento')).toBe(true);
-  expect(ctx._atestadoComp).toBe(1);
-  // Já disparou: não repete.
-  expect(R('tudo certo entao vou fazer sua declaracao de comparecimento')).toBe(false);
-  expect(ctx._atestadoComp).toBe(1);
-  // Mesmas proteções do gatilho: negação, condicional, "não" do paciente.
-  for (const f of [
-    'nao vou fazer a declaracao de comparecimento',
-    'se precisar de declaracao de comparecimento me avisa',
-    'precisa de declaracao de comparecimento nao obrigado',
-    'consulta sem nada sobre documento',
-  ]) {
-    resetState();
-    expect(R(f)).toBe(false);
-    if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
-  }
+test('[DECL-5] a pergunta no fim da fala NÃO encerra a gravação; a entrega da declaração ainda encerra', () => {
+  speak('precisa de declaracao de comparecimento');
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+  resetState();
+  speak('aqui esta a sua declaracao de comparecimento');
+  if (!ctx._BRIDGE.stopCommandTimeout) throw new Error('a entrega da declaração deixou de encerrar');
 });
 
-test('[DECL-16] menção afirmativa de comparecimento dispara; pergunta sem resposta, negação e condicional não (2026-12-22)', () => {
-  for (const f of [
-    'aqui esta sua declaracao de comparecimento',
-    'doutor eu preciso de uma declaracao de comparecimento',
-    'o senhor me da um comprovante de comparecimento',
-    'pode me dar a declaracao de comparecimento',
-    'ja deixei pronta a sua declaracao de comparecimento',
-    'a moca da recepcao vai te entregar a declaracao de comparecimento',
-    'precisa de declaracao de comparecimento ah seria otimo',
-    'precisa de declaracao de comparecimento isso doutor',
-    'precisa de declaracao de comparecimento pode ser',
-  ]) {
+test('[DECL-6] falha na inserção libera nova tentativa só com a frase repetida', () => {
+  ctx._atestadoCompRetorno = false;
+  const t1 = 'vou fazer sua declaracao';
+  speakSemCaptura(t1);
+  expect(ctx._atestadoComp).toBe(1);
+  expect(ctx._BRIDGE.atestadoComparecimentoInjetado).toBe(false);
+  speakSemCaptura(t1 + ' entao ta');
+  expect(ctx._atestadoComp).toBe(1);
+  ctx._atestadoCompRetorno = undefined;
+  speakSemCaptura(t1 + ' entao ta vou fazer sua declaracao');
+  expect(ctx._atestadoComp).toBe(2);
+});
+
+test('[DECL-15] rede de segurança no encerramento usa o mesmo gatilho', () => {
+  const R = ctx._BRIDGE.resgatarAtestadoNoEncerramento;
+  expect(R('tudo certo entao vou fazer seu atestado')).toBe(true);
+  expect(R('tudo certo entao vou fazer seu atestado')).toBe(false);
+  expect(ctx._atestadoComp).toBe(1);
+  for (const f of ['nao vou fazer sua declaracao', 'precisa de declaracao de comparecimento sim']) {
     resetState();
-    speakSemCaptura(f);
-    if (ctx._atestadoComp !== 1) throw new Error(`não disparou: "${f}"`);
-  }
-  for (const f of [
-    'precisa de declaracao de comparecimento',
-    'nao precisa de declaracao de comparecimento',
-    'eu nao preciso de declaracao de comparecimento',
-    'se precisar de declaracao de comparecimento me avisa',
-    'se a senhora precisar de uma declaracao de comparecimento e so pedir',
-    'precisa de declaracao de comparecimento nao obrigada',
-    'dispensa a declaracao de comparecimento',
-  ]) {
-    resetState();
-    speakSemCaptura(f);
+    expect(R(f)).toBe(false);
     if (ctx._atestadoComp !== 0) throw new Error(`disparou indevidamente: "${f}"`);
   }
 });

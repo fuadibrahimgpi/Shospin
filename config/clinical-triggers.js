@@ -1670,16 +1670,10 @@ function detectaExameEmAndamento(text) {
 // ============================================================================
 // DECLARAÇÃO DE COMPARECIMENTO — pergunta do médico + resposta do paciente
 // ============================================================================
-// Pedido do médico (2026-12-15): quando ele pergunta "Precisa de declaração de
-// comparecimento?" e o paciente responde que precisa, a extensão insere o
-// atestado padrão de comparecimento (manhã/tarde) e imprime. Resposta negativa
-// ("não", "não preciso", "preciso não") ou ainda nenhuma resposta: nada.
-//
-// A fala é um texto corrido, sem marcação de quem fala. Por isso só vale a
-// resposta que vem LOGO depois da pergunta (janela curta), e o "precisa" da
-// própria pergunta nunca conta como sim. O achado aponta para o INÍCIO da
-// pergunta: o runner aplica ali a negação ("você não precisa de declaração")
-// e o condicional ("se precisar de declaração de comparecimento, me avisa").
+// Pedido do médico: a extensão insere o atestado padrão de comparecimento
+// (manhã/tarde) e imprime quando ELE diz que vai fazer o documento. A pergunta
+// "precisa de declaração de comparecimento?" não dispara nada; ela só não pode
+// encerrar a gravação antes de ele falar (ehPerguntaDeclaracaoComparecimento).
 
 // Verbo da pergunta logo antes de "declaração/atestado de comparecimento".
 const _DECL_VERBO_PERGUNTA = '(?:precisa|precisar|precisaria|vai\\s+precisar|quer|queria|vai\\s+querer|deseja|necessita)';
@@ -1688,21 +1682,9 @@ const _DECL_VERBO_PERGUNTA = '(?:precisa|precisar|precisaria|vai\\s+precisar|que
 // sozinho pode ser de afastamento (2026-12-18).
 const _DECL_DOC = '(?:declaracao|declaracoes|decoracao|decoracoes|de\\s+claracao|atestado|atestados|comprovante)\\s+(?:de|do|da)\\s+comparecimento';
 const _DECL_ARTIGO_PERGUNTA = '(?:(?:de|da|do|a|o|uma|um|de\\s+uma|de\\s+um|alguma|algum)\\s+)?';
-const DECLARACAO_COMPARECIMENTO_PERGUNTA_RE = new RegExp(
-  `\\b${_DECL_VERBO_PERGUNTA}\\s+${_DECL_ARTIGO_PERGUNTA}${_DECL_DOC}\\b`, 'g');
 // Prefixo que transforma a frase em PERGUNTA (usado pelo stop ancorado).
 const DECLARACAO_PERGUNTA_PREFIXO_RE = new RegExp(
   `\\b${_DECL_VERBO_PERGUNTA}\\s+${_DECL_ARTIGO_PERGUNTA}$`);
-// Respostas afirmativas do paciente (texto normalizado, sem acentos).
-// 2026-12-22: + "isso", "seria ótimo", "tá bom", "se puder", "precisaria",
-// "obrigado(a)" (um "não" antes ou logo depois continua vencendo).
-const DECLARACAO_RESPOSTA_SIM_RE = /\b(?:sim|preciso|precisa\s+sim|quero|queria|vou\s+precisar|vou\s+querer|pode\s+ser|pode\s+fazer|pode\s+sim|pode|por\s+favor|por\s+gentileza|claro|com\s+certeza|uhum|aham|seria\s+bom|seria\s+otimo|seria\s+otima|eu\s+preciso|precisaria|isso|ta\s+bom|ta|se\s+puder|se\s+possivel|obrigado|obrigada|pra\s+(?:o\s+)?trabalho|para\s+(?:o\s+)?trabalho)\b/;
-const DECLARACAO_RESPOSTA_NAO_RE = /\b(?:nao|nem|dispenso|precisa\s+nao)\b/;
-// Janela da resposta logo depois da pergunta (caracteres).
-const DECLARACAO_RESPOSTA_JANELA = 80;
-// O sim precisa começar nas primeiras palavras depois da pergunta (caracteres).
-const DECLARACAO_RESPOSTA_INICIO_MAX = 30;
-
 /**
  * A frase de comparecimento em `idx` é parte de uma PERGUNTA do médico
  * ("precisa de declaração de comparecimento?")? Nesse caso não é despedida:
@@ -1716,37 +1698,6 @@ function ehPerguntaDeclaracaoComparecimento(src, idx) {
   return DECLARACAO_PERGUNTA_PREFIXO_RE.test(prefixo);
 }
 
-/**
- * Lê a resposta do paciente logo depois da pergunta.
- * @param {string} resto texto normalizado depois do fim da pergunta
- * @returns {'sim'|'nao'|null} null = ainda sem resposta reconhecível
- */
-function _respostaDeclaracao(resto) {
-  let r = String(resto || '').slice(0, DECLARACAO_RESPOSTA_JANELA)
-    .replace(/[?!.,;:]/g, ' ').replace(/\s+/g, ' ').trim();
-  // O próprio médico completando a pergunta: "... ou não?" / "... sim ou não?"
-  r = r.replace(/^(?:(?:ou\s+)?sim\s+)?ou\s+nao\b\s*/, '');
-  const sim = DECLARACAO_RESPOSTA_SIM_RE.exec(r);
-  const nao = DECLARACAO_RESPOSTA_NAO_RE.exec(r);
-  if (nao && (!sim || nao.index < sim.index)) return 'nao';
-  if (!sim) return null;
-  // A resposta vem logo depois da pergunta (primeiras palavras); um "sim" mais
-  // adiante é de outro assunto da consulta.
-  if (sim.index > DECLARACAO_RESPOSTA_INICIO_MAX) return null;
-  // "preciso não", "quero não", "sim... não": negativa logo depois do sim.
-  const depois = r.slice(sim.index + sim[0].length, sim.index + sim[0].length + 12);
-  if (/^\s*nao\b/.test(depois)) return 'nao';
-  return 'sim';
-}
-
-/**
- * Pedido de declaração de comparecimento: pergunta do médico seguida de
- * resposta AFIRMATIVA do paciente.
- * @param {string} text fala (crua ou normalizada)
- * @returns {Array<{idx:number,label:'sim'}>} idx = início da pergunta respondida com sim
- */
-// O próprio médico diz que vai fazer/imprimir/dar a declaração: intenção
-// explícita, vale sozinha (o "sim" do paciente nem sempre chega ao microfone).
 // Verbo de intenção: futuro ("vou fazer", "vou estar fazendo"), presente
 // ("faço", "estou fazendo", "imprimo") e "vou deixar/colocar" (2026-12-18).
 const _DECL_VERBO_INF = '(?:fazer|imprimir|dar|passar|gerar|preparar|emitir|mandar|providenciar|deixar|colocar|soltar|liberar)';
@@ -1759,99 +1710,61 @@ const _DECL_VERBO_MEDICO =
 // nunca uma negação ("vou fazer o exame sem declaração...") nem o verbo de uma
 // pergunta ("vou fazer seu exame, precisa de declaração...?" espera a resposta).
 const _DECL_INTERVALO = '(?:\\s+(?!nao\\b|sem\\b|nunca\\b|ne\\b|precis|quer|querer|deseja|necessita)[a-z]+){0,5}?';
+// ── GATILHO (2026-12-23, pedido do médico: "fica mais seguro") ──────────────
+// Só a fala de intenção do MÉDICO insere o atestado: "vou fazer sua
+// declaração" / "vou fazer seu atestado" (com ou sem "de comparecimento").
+// Pergunta + resposta do paciente, retomada do assunto e menção solta de
+// "comparecimento" deixaram de disparar.
+const _DECL_DOC_CURTO = '(?:declaracao|declaracoes|decoracao|decoracoes|de\\s+claracao|atestado)';
+const _DECL_POSSE = '(?:(?:a|o)\\s+)?(?:sua|seu)';
+// Entre o verbo e "sua/seu" sem "comparecimento": só estas palavras.
+const _DECL_ENCHIMENTO = '(?:\\s+(?:aqui|agora|entao|ja|logo|tambem|(?:para|pro)\\s+(?:(?:a|o)\\s+)?(?:senhora|senhor|voce))){0,2}';
+// Forma curta: "vou fazer sua declaração", "vou imprimir seu atestado".
+const DECLARACAO_MEDICO_CURTO_RE = new RegExp(
+  `\\b${_DECL_VERBO_MEDICO}${_DECL_ENCHIMENTO}\\s+${_DECL_POSSE}\\s+${_DECL_DOC_CURTO}\\b`, 'g');
+// Com "de comparecimento" não há dúvida do documento: aceita as variações de
+// frase já vistas nos logs (até 5 palavras entre o verbo e o documento).
 const DECLARACAO_MEDICO_FAZ_RE = new RegExp(
   `\\b${_DECL_VERBO_MEDICO}${_DECL_INTERVALO}\\s+${_DECL_DOC}\\b`, 'g');
-// Depois da pergunta sem resposta reconhecível, o médico retoma o documento
-// ("aproveitando essa declaração de comparecimento"): confirma o pedido.
-// "... e a sua declaração de comparecimento" depois de outra entrega.
+// Somado a outra entrega: "vou fazer sua receita e a sua declaração".
 const DECLARACAO_MEDICO_E_RE = new RegExp(
-  `\\b(?:e|e\\s+tambem|tambem|e\\s+ja)\\s+(?:(?:a|o|sua|seu|a\\s+sua|o\\s+seu|uma|um)\\s+)?${_DECL_DOC}\\b`, 'g');
+  `\\b(?:e|e\\s+tambem|tambem|e\\s+ja)\\s+(?:${_DECL_POSSE}\\s+${_DECL_DOC_CURTO}|(?:(?:a|o|uma|um)\\s+)?${_DECL_DOC})\\b`, 'g');
 const DECLARACAO_VERBO_MEDICO_RE = new RegExp(`\\b${_DECL_VERBO_MEDICO}\\b`);
-const DECLARACAO_RETOMADA_RE = new RegExp(`\\b(?:essa|esta|sua|a)\\s+${_DECL_DOC}\\b`, 'g');
-// Distância máxima (caracteres) entre a pergunta e a retomada.
-const DECLARACAO_RETOMADA_JANELA = 400;
+// Outro tipo de documento dito logo depois: NÃO é o de comparecimento (o SHOSP
+// tem atestado médico, com CID, de acompanhante, de conjuntivite, pós-op...).
+const DECLARACAO_OUTRO_TIPO_RE = /^(?:\s+de\s+comparecimento)?(?:\s+[a-z0-9]+){0,3}?\s+(?:medico|cid|acompanhante|pai|mae|afastamento|repouso|dispensa|saude|laudo|conjuntivite|cirurgia|operatorio|op|aptidao|obito|(?:\d+|um|uma|dois|duas|tres|quatro|cinco|seis|sete|oito|dez|quinze|trinta)\s+dias?)\b/;
 
+/**
+ * O médico disse que vai fazer a declaração/atestado de comparecimento.
+ * @param {string} text fala (crua ou normalizada)
+ * @returns {Array<{idx:number,label:'medico'}>} idx = início do verbo do médico
+ */
 function detectaPedidoDeclaracaoComparecimento(text) {
   if (typeof text !== 'string' || !text) return [];
   const t = normalizeText(text);
   const achados = [];
-  // 1) Intenção explícita do médico (não depende da pergunta).
-  DECLARACAO_MEDICO_FAZ_RE.lastIndex = 0;
-  let f;
-  while ((f = DECLARACAO_MEDICO_FAZ_RE.exec(t)) !== null) {
-    const depois = t.slice(f.index + f[0].length, f.index + f[0].length + 15);
-    if (!/^\s*(?:nao|ne)\b/.test(depois)) achados.push({ idx: f.index, label: 'medico' });
+  const aceitar = (idx, fim) => {
+    const depois = t.slice(fim, fim + 60);
+    // "se precisar, vou fazer...": ainda não é certo.
+    if (/\bse\s+(?:precisar|quiser|for|necessario)\b(?:\s+[a-z]+){0,2}\s*$/.test(t.slice(Math.max(0, idx - 40), idx))) return;
+    if (/^(?:\s+de\s+comparecimento)?\s*(?:[,.]\s*)?nao\b/.test(depois)) return;
+    if (DECLARACAO_OUTRO_TIPO_RE.test(depois)) return;
+    if (!achados.some(a => a.idx === idx)) achados.push({ idx, label: 'medico' });
+  };
+  for (const re of [DECLARACAO_MEDICO_CURTO_RE, DECLARACAO_MEDICO_FAZ_RE]) {
+    re.lastIndex = 0;
+    let f;
+    while ((f = re.exec(t)) !== null) aceitar(f.index, f.index + f[0].length);
   }
-  // 1b) Documento somado a outra entrega do médico (2026-12-21): "vou fazer
-  // sua receita do colírio e a sua declaração de comparecimento". O verbo
-  // do médico precisa estar nos ~100 caracteres antes, sem negação no meio.
+  // O verbo do médico precisa estar nos ~100 caracteres antes, sem negação.
   DECLARACAO_MEDICO_E_RE.lastIndex = 0;
   let e;
   while ((e = DECLARACAO_MEDICO_E_RE.exec(t)) !== null) {
-    const antes = t.slice(Math.max(0, e.index - 100), e.index);
+    const ini = Math.max(0, e.index - 100);
+    const antes = t.slice(ini, e.index);
     const v = antes.search(DECLARACAO_VERBO_MEDICO_RE);
-    if (v === -1) continue;
-    if (/\b(?:nao|sem|nunca)\b/.test(antes.slice(v))) continue;
-    const depois = t.slice(e.index + e[0].length, e.index + e[0].length + 15);
-    if (/^\s*(?:nao|ne)\b/.test(depois)) continue;
-    const idx = Math.max(0, e.index - 100) + v;
-    if (!achados.some(a => a.idx === idx)) achados.push({ idx, label: 'medico' });
-  }
-  DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = 0;
-  let m;
-  while ((m = DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.exec(t)) !== null) {
-    const fim = m.index + m[0].length;
-    // Só até a próxima pergunta (se o médico repetir, vale a resposta da nova).
-    DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = fim;
-    const prox = t.slice(fim).search(DECLARACAO_COMPARECIMENTO_PERGUNTA_RE);
-    DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = fim;
-    const resto = prox === -1 ? t.slice(fim) : t.slice(fim, fim + prox);
-    const resp = _respostaDeclaracao(resto);
-    if (resp === 'sim') { achados.push({ idx: m.index, label: 'sim' }); continue; }
-    if (resp === 'nao') continue;
-    // 2) Sem resposta reconhecível: retomada do documento pelo médico logo depois.
-    const janela = resto.slice(0, DECLARACAO_RETOMADA_JANELA);
-    DECLARACAO_RETOMADA_RE.lastIndex = 0;
-    let r;
-    while ((r = DECLARACAO_RETOMADA_RE.exec(janela)) !== null) {
-      const depois = janela.slice(r.index + r[0].length, r.index + r[0].length + 15);
-      if (/^\s*(?:nao|ne)\b/.test(depois)) continue;
-      achados.push({ idx: fim + r.index, label: 'retomada' });
-      break;
-    }
-  }
-  // 3) Menção afirmativa de "comparecimento" (2026-12-22: o arquivo de erros
-  // seguia mostrando "comparecimento dito, gatilho não disparou" com frases
-  // fora dos padrões acima). Qualquer menção que NÃO seja pergunta ainda sem
-  // resposta, negação, condicional ou documento recusado conta como pedido:
-  // "aqui está sua declaração de comparecimento", "doutor, preciso de uma
-  // declaração de comparecimento", "o senhor me dá um comprovante de
-  // comparecimento?". O atestado de comparecimento não é dado clínico.
-  const recusas = [];
-  DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = 0;
-  let q;
-  while ((q = DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.exec(t)) !== null) {
-    if (_respostaDeclaracao(t.slice(q.index + q[0].length)) === 'nao') recusas.push(q.index);
-  }
-  DECLARACAO_COMPARECIMENTO_PERGUNTA_RE.lastIndex = 0;
-  const reMencao = /\bcomparecimento\b/g;
-  let c;
-  while ((c = reMencao.exec(t)) !== null) {
-    // Início da expressão: até 2 palavras antes ("declaracao de", "comprovante do").
-    const antes2 = /(?:\b[a-z]+\s+(?:de|do|da)\s+)$/.exec(t.slice(Math.max(0, c.index - 30), c.index));
-    const ini = antes2 ? c.index - antes2[0].length : c.index;
-    const prefixo = t.slice(Math.max(0, ini - 40), ini);
-    // Pergunta do médico: tratada acima (vale o sim, a retomada ou nada).
-    if (/\b(?:precisa|precisar|precisaria|quer|queria|querer|deseja|necessita)\b(?:\s+[a-z]+){0,3}\s*$/.test(prefixo)) continue;
-    // Negação ou recusa logo antes: "não preciso de...", "sem essa declaração".
-    if (/\b(?:nao|nem|sem|nunca|dispenso|dispensa|dispensada)\b(?:\s+[a-z]+){0,3}\s*$/.test(prefixo)) continue;
-    // Condicional: "se precisar de declaração de comparecimento, me avisa".
-    if (/\bse\s+(?:[a-z]+\s+){0,4}$/.test(prefixo + ' ')) continue;
-    const depois = t.slice(c.index + c[0].length, c.index + c[0].length + 15);
-    if (/^\s*(?:nao|ne)\b/.test(depois)) continue;
-    // Documento já recusado numa pergunta anterior próxima.
-    if (recusas.some(r => r < ini && ini - r <= DECLARACAO_RETOMADA_JANELA)) continue;
-    if (!achados.some(a => Math.abs(a.idx - ini) < 60)) achados.push({ idx: ini, label: 'mencao' });
+    if (v === -1 || /\b(?:nao|sem|nunca)\b/.test(antes.slice(v))) continue;
+    aceitar(ini + v, e.index + e[0].length);
   }
   achados.sort((a, b) => a.idx - b.idx);
   return achados;
@@ -1875,11 +1788,12 @@ const _DECL_ESQUELETO_PALAVRAS = new Set((
 function esqueletoMencaoComparecimento(text) {
   try {
     const t = normalizeText(String(text || ''));
-    const i = t.lastIndexOf('comparecimento');
-    if (i === -1) return '';
-    const antes = t.slice(0, i).split(/\s+/).filter(Boolean).slice(-8);
-    const depois = t.slice(i + 'comparecimento'.length).split(/\s+/).filter(Boolean).slice(0, 4);
-    return [...antes, 'comparecimento', ...depois]
+    const achados = [...t.matchAll(/\b(?:comparecimento|declaracao|decoracao|atestado)\b/g)];
+    if (!achados.length) return '';
+    const m = achados[achados.length - 1];
+    const antes = t.slice(0, m.index).split(/\s+/).filter(Boolean).slice(-8);
+    const depois = t.slice(m.index + m[0].length).split(/\s+/).filter(Boolean).slice(0, 4);
+    return [...antes, m[0], ...depois]
       .map(w => _DECL_ESQUELETO_PALAVRAS.has(w.replace(/[^a-z]/g, '')) ? w.replace(/[^a-z]/g, '') : '·')
       .join(' ');
   } catch (_e) { return ''; }

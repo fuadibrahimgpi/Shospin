@@ -345,11 +345,10 @@ async function startRecording() {
         }
       }
 
-      // Se havia receita da blefarite armada esperando o fim da janela fixa,
-      // dispara agora no encerramento (ou cancela se houve pausa de dilatação).
+      // Receita da blefarite: sai agora, com a fala inteira (na pausa de dilatação, não).
       if (StateManager.getHookFlag('dilatacaoDetectada')) {
-        if (typeof cancelarReceitaBlefaritePendente === 'function') cancelarReceitaBlefaritePendente();
-      } else if (typeof flushReceitaBlefaritePendente === 'function') {
+        pausarReceitaBlefarite();
+      } else {
         flushReceitaBlefaritePendente(capturedText || recentTextBuffer);
       }
 

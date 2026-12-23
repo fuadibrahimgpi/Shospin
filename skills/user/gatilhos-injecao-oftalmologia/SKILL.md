@@ -548,17 +548,15 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > Sem frase decorada: `ClinicalTriggers.detectaTratamentoBlefariteNaFala` reconhece as
 > ORIENTAÇÕES — compressa + xampu/shampoo/higiene/lavar ou limpar os cílios (calázio/terçol
 > sem blefarite e compressa negada não contam; "com pressas" é corrigido para compressa).
-> Hook tipo flag: na 1ª detecção arma uma **janela fixa de 12 s** (`BLEF_TRAT_ESPERA_MS`);
-> falas seguintes sobre outros assuntos **não** reiniciam o cronômetro (apenas atualizam a
-> variante caso um colírio seja ditado dentro do prazo). Se a consulta encerrar antes dos 12 s,
-> `flushReceitaBlefaritePendente` insere a receita automaticamente no `onstop` (fora de
-> dilatação); `StateManager.resetSession()` e descartes cancelam o timer pendente. Insere o
+> Hook tipo flag: só deixa a receita **pronta** (v5.1.17; antes saía 12 s depois). Ela sai no
+> **fim da consulta** (`flushReceitaBlefaritePendente`, no `onstop`), decidida pela fala inteira;
+> o painel mostra qual é, com ou sem colírio, e o botão **Imprimir agora** antecipa. Na pausa de
+> dilatação não sai sozinha; se o SHOSP falhar, fica "Tentar de novo". Nova consulta apaga. Insere o
 > TEXTO PADRÃO do SHOSP pelo nome exato (`RECEITA_BLEFARITE_MODELOS`):
 > `RX BFL CRM CMP OMG` (simples) ou `RX XPM MXT CRM CMP OMG` (colírio: colírio/pingar 3x
 > ou de 8/8 h, antibiótico E corticoide por palavra ou léxico, ou "associação"; uma classe só
 > ou colírio negado ficam no simples). Ação `injectReceitaTextoPadrao`; imprime logo depois de inserir (`RECEITA_BLEFARITE_IMPRIMIR`, 2026-12-11).
-> Um disparo por consulta, compartilhado com o olho irritado; falha libera nova orientação
-> (`receitaBlefariteOffset`). Testes `[BLEF-TRAT-1..10]`, `[REC-BLEF-IMPR-1]`, `[REC-BLEF-ONSTOP-1]` e `[DE-COMPRESSA-VOZ-1]`.
+> Um disparo por consulta, compartilhado com o olho irritado. Testes `[BLEF-TRAT-1..11]`, `[RECEITA-1..3]`, `[REC-BLEF-IMPR-1]`, `[REC-BLEF-ONSTOP-1]` e `[DE-COMPRESSA-VOZ-1]`.
 > Seleção do modelo (`_escolherTextoPadraoReceita`, src/content.js): botão VISÍVEL, menu ligado a ele
 > (aria-controls) ou **menu flutuante** novo (`position: fixed`, visibilidade por bounding box e
 > comparação antes/depois do clique, com `mousedown`/`mouseup` se `.click()` não abrir), espera
@@ -572,7 +570,7 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > conferido na lista do SHOSP em 2026-12-15; `data.modelo` também aceita lista de grafias).
 > Não vale com compressa válida na mesma orientação (pacote completo), lubrificante negado,
 > relato do que já usa ("está usando higiene e lubrificante") ou colírio de antibiótico +
-> corticoide. Mesma janela de 12 s, impressão e disparo único. Testes `[BLEF-HIG-1..4]`, `[REC-BLEF-HIG-1]`.
+> corticoide. Também sai no fim da consulta; mesma impressão e disparo único. Testes `[BLEF-HIG-1..4]`, `[REC-BLEF-HIG-1]`.
 
 ### Declaração de comparecimento (hook `declaracao_comparecimento`, rev. 2026-12-23)
 > **Só a fala de intenção do médico** (pedido dele: "fica mais seguro"): "vou fazer sua

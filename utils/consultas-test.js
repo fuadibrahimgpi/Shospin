@@ -116,6 +116,52 @@ const casos = [];
 const teste = (nome, fn) => casos.push({ nome, fn });
 const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
 
+// ── RECEITA DA BLEFARITE NO FIM DA CONSULTA (v5.1.17) ────────────────────────
+
+const ORIENTACAO = 'faz compressa morna em seguida um gel de higiene poe na ponta do dedo massageia e enxagua';
+const ouvir = (p, fala) => p.run(`(() => { const r = [{ transcript: ${JSON.stringify(fala)} }]; r.isFinal = true;
+  speechRecognition.onresult({ resultIndex: 0, results: [r] }); })()`);
+const receitas = (p) => p.enviadas.filter(m => m.action === 'injectReceitaTextoPadrao').map(m => m.data.modelo);
+
+teste('[RECEITA-1] a receita só vai ao SHOSP quando a gravação para, já com o colírio dito depois', async () => {
+  const p = montarPainel();
+  await p.gravar();
+  ouvir(p, ORIENTACAO);
+  await espera(50);
+  ok(receitas(p).length === 0, 'saiu no meio da fala');
+  ok(p.botao('Imprimir agora'), 'sem botão para antecipar');
+  const resto = 'e pinga esse colirio tres vezes ao dia por tres semanas';
+  ouvir(p, resto);
+  await p.parar(ORIENTACAO + ' ' + resto + ' boas festas tchau');
+  ok(receitas(p).join() === 'BLF BLG MXT CRM OMG', 'receita errada: ' + receitas(p));
+  ok(!p.botao('Imprimir agora'), 'o botão ficou na tela');
+});
+
+teste('[RECEITA-2] "Imprimir agora" antecipa e o fim da consulta não repete', async () => {
+  const p = montarPainel();
+  await p.gravar();
+  ouvir(p, ORIENTACAO);
+  await p.botao('Imprimir agora').clicar();
+  await espera(50);
+  ok(receitas(p).join() === 'BLG HLN CMP OMG', 'receita errada: ' + receitas(p));
+  await p.parar(ORIENTACAO + ' ate mais tchau');
+  ok(receitas(p).length === 1, 'saiu duas vezes');
+});
+
+teste('[RECEITA-3] SHOSP que não aceita: a receita fica à mão e some na consulta seguinte', async () => {
+  const p = montarPainel();
+  const normal = p.responder;
+  p.responder = (m) => (m.action === 'injectReceitaTextoPadrao' ? { success: false, reason: 'modelo_nao_encontrado' } : normal(m));
+  await p.gravar();
+  ouvir(p, ORIENTACAO);
+  await p.parar(ORIENTACAO + ' ate mais tchau');
+  ok(p.botao('Tentar de novo'), 'a falha não deixou a receita à mão');
+  p.analises[0].ok(resposta('hda ficticia', null));
+  await espera(1500);
+  await p.gravar();
+  ok(!p.botao('Tentar de novo') && !p.botao('Imprimir agora'), 'receita anterior apareceu na consulta nova');
+});
+
 // ── TROCA DE PACIENTE ───────────────────────────────────────────────────────
 
 teste('[CONS-1] gravação nova durante a análise: nada da anterior vai ao SHOSP nem às flags da nova', async () => {

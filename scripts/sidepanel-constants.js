@@ -167,7 +167,6 @@ const SESSION_FLAG_DEFAULTS = Object.freeze({
   receitaOculosInjetada: false,
   receitaOculosOffset: 0,
   receitaBlefariteInjetada: false,
-  receitaBlefariteOffset: 0,
   receitaBlefariteVariante: null,
   receitaBlefariteAvisada: false,
   atestadoComparecimentoInjetado: false,

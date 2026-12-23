@@ -11965,7 +11965,8 @@ await testAsync('[REC-BLEF-ONSTOP-1] receita da blefarite no encerramento usa pr
     expect(sb.statusText.textContent).not.toContain('Gravando...');
 
     expect(audioJsSource).toContain('flushReceitaBlefaritePendente(capturedText || recentTextBuffer)');
-    expect((audioJsSource.match(/cancelarReceitaBlefaritePendente\(\)/g) || []).length >= 4).toBe(true);
+    expect((audioJsSource.match(/cancelarReceitaBlefaritePendente\(\)/g) || []).length >= 3).toBe(true);
+    expect(audioJsSource).toContain('pausarReceitaBlefarite()');
   });
 
   await testAsync('[TEXTO-PADRAO-1] escolhe o modelo no menu LIGADO ao botão visível, esperando a lista carregar (log 2026-12-11: lia o menu de fontes)', async () => {

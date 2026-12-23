@@ -1049,6 +1049,9 @@ function matchReceitaOculosFlex(src) {
     if (RECEITA_OCULOS_OUTRA_RECEITA_RE.test(c[0] + ' ' + depois.slice(0, 6).join(' '))) continue;
     if (RECEITA_OCULOS_MANUTENCAO_RE.test(antes.slice(-150))) continue;
     if (RECEITA_OCULOS_DUVIDA_INTERNA_RE.test(c[0])) continue;
+    // "vou fazer uma receita, um negocio bem simples... pega o shampoo" (2026-12-23): UMA
+    // receita é outra; a dos óculos ele chama de "a receita" ou "sua receita".
+    if (/\buma\s+(?:receita|prescricao)$/.test(c[0])) continue;
     if (!RECEITA_OCULOS_CONTEXTO_REFRATIVO_RE.test(antes) && !RECEITA_OCULOS_TESTE_REFRACAO_RE.test(antes)) continue;
     hits.push({ idx: c.index, label: c[0] });
   }
@@ -1061,8 +1064,7 @@ function matchReceitaOculosFlex(src) {
 // ============================================================================
 // Não é frase decorada: o tratamento é reconhecido pelas próprias orientações
 // do médico — COMPRESSA + cuidado da pálpebra (xampu/shampoo/higiene/lavar ou
-// limpar os cílios). O painel espera uns segundos de silêncio depois da última
-// fala (para ouvir o colírio, se houver) e injeta o TEXTO PADRÃO salvo no
+// limpar os cílios). No fim da consulta o painel injeta o TEXTO PADRÃO salvo no
 // SHOSP, escolhido pelo nome exato (RECEITA_BLEFARITE_MODELOS).
 //   • 'colirio' — na mesma orientação: colírio/pingar/gota 3x ao dia (ou de 8
 //     em 8 horas), ou antibiótico E corticoide, ou associação, ou remédio do
@@ -1090,6 +1092,9 @@ function corrigirCompressaVoz(norm) {
 }
 
 const BLEF_TRAT_CUIDADO_RE = /\b(?:xampu|shampoo|shampu|higiene|sabonete|blephagel|blefagel|blefos|h(?:ia|i|y)?l[ou]r[ou]p\w*)\b|\bgel\s+(?:\w+\s+){0,4}(?:cilios?|palpebras?)\b|\b(?:lav|limp)\w*\s+(?:\w+\s+){0,3}(?:cilios?|palpebras?|bordo)\b/;
+// Até onde a fala depois da compressa ainda é desta orientação (uns 4 minutos): conversa
+// posterior que cite antibiótico e corticoide não muda a receita.
+const BLEF_TRAT_ALCANCE = 3000;
 const BLEF_TRAT_COMPRESSA_RE = /\bcompressas?\b/g;
 const BLEF_TRAT_COMPRESSA_NEGADA_RE = /\b(?:nao|sem|parar?|pare|suspend\w*|tirar)\b(?:\s+\w+){0,3}\s*$/;
 const BLEF_TRAT_COLIRIO_3X_RE = /\b(?:colirios?|ping\w*|gotas?)\b[^.?!]{0,60}?(?:\b(?:3|tres)\s*(?:x|vezes)\b|\b(?:de\s+)?(?:8|oito)\s+em\s+(?:8|oito)\b|\b(?:a\s+)?cada\s+(?:8|oito)\s+horas\b)|(?:\b(?:3|tres)\s*(?:x|vezes)\b|\b(?:8|oito)\s+em\s+(?:8|oito)\b)[^.?!]{0,40}?\b(?:colirios?|ping\w*|gotas?)\b/;
@@ -1119,7 +1124,7 @@ function detectaTratamentoBlefariteNaFala(text) {
     // Cuidado da pálpebra na mesma orientação (até ~300 chars antes, 400 depois).
     const janela = t.slice(Math.max(0, idx - 300), idx + 400);
     if (!BLEF_TRAT_CUIDADO_RE.test(janela)) continue;
-    achados.push({ idx, label: _comProdutoHigiene(_varianteTratamentoBlefarite(t.slice(Math.max(0, idx - 200))), janela) });
+    achados.push({ idx, label: _comProdutoHigiene(_varianteTratamentoBlefarite(t.slice(Math.max(0, idx - 200), idx + BLEF_TRAT_ALCANCE)), janela) });
   }
 
   // Só higiene palpebral + lubrificante, SEM compressa (pedido do médico em

@@ -52,6 +52,9 @@ var _blefTrat = [];
 var _blefTratRetorno = undefined;
 function injectReceitaBlefariteDirect(v) { _blefTrat.push(v); return _blefTratRetorno; }
 function injectReceitaOculosDirect(text)  { _injectCounts.receitaOculos++; _lastReceitaOculosText = text; return _receitaOculosRetorno; }
+var _receitaPendente = null;
+function mostrarReceitaPendente(texto, rotulo, aoClicar) { _receitaPendente = { texto, rotulo, aoClicar }; }
+function limparReceitaPendente() { _receitaPendente = null; }
 var _avisosReceita = [];
 function showReceitaConferirAviso(m) { _avisosReceita.push(m); }
 var _atestadoComp = 0;
@@ -103,7 +106,9 @@ var _BRIDGE = {
   temAchadoPosteriorNoDiagnostico: temAchadoPosteriorNoDiagnostico,
   BIOMICROSCOPIA_NORMAL: BIOMICROSCOPIA_NORMAL,
   BIOMICROSCOPIA_BLEFARITE: BIOMICROSCOPIA_BLEFARITE,
-  BLEF_TRAT_ESPERA_MS: BLEF_TRAT_ESPERA_MS,
+  imprimirReceitaBlefariteAgora: imprimirReceitaBlefariteAgora,
+  pausarReceitaBlefarite: pausarReceitaBlefarite,
+  set recognizedText(v) { recognizedText = v; },
   flushReceitaBlefaritePendente: flushReceitaBlefaritePendente,
   cancelarReceitaBlefaritePendente: cancelarReceitaBlefaritePendente,
   normalizeText: normalizeText,
@@ -195,7 +200,20 @@ function speak(finalText, interimText = '') {
   return speakSemCaptura(GATE_PREAMBLE + ' ' + finalText, interimText);
 }
 
+let _ultimaFala = '';
+/** Fim da consulta (mediaRecorder.onstop): a receita da blefarite é decidida aqui. */
+function fimDaConsulta() {
+  flushTimeouts();
+  return ctx._BRIDGE.flushReceitaBlefaritePendente(_ultimaFala);
+}
+/** Médico clica em "Imprimir agora" no meio da consulta. */
+function imprimirAgora() {
+  ctx._BRIDGE.recognizedText = _ultimaFala;
+  return ctx._BRIDGE.imprimirReceitaBlefariteAgora();
+}
+
 function speakSemCaptura(finalText, interimText = '') {
+  _ultimaFala = finalText;
   const normFinal   = ctx._BRIDGE.normalizeText(finalText);
   const normCurrent = ctx._BRIDGE.normalizeText(finalText + ' ' + interimText);
   const buf = normCurrent.slice(-300);
@@ -2353,10 +2371,10 @@ test('[REC-VOZ-17] cópia que falha libera o gatilho; só uma frase NOVA tenta d
 // TRATAMENTO DA BLEFARITE POR VOZ (2026-12-11) — orientações → texto padrão do SHOSP
 // ──────────────────────────────────────────────────────────────────────────────
 
-test('[BLEF-TRAT-1] compressa + shampoo: espera o silêncio e insere o modelo simples, sem parar a gravação', () => {
+test('[BLEF-TRAT-1] compressa + shampoo: espera o fim da consulta e insere o modelo simples, sem parar a gravação', () => {
   speakSemCaptura('vai fazer compressa morna dois minutos e depois lava os cilios com shampoo de nenem');
-  expect(ctx._blefTrat.length).toBe(0);           // ainda esperando o silêncio
-  flushTimeouts();
+  expect(ctx._blefTrat.length).toBe(0);           // ainda esperando o fim da consulta
+  fimDaConsulta();
   expect(ctx._blefTrat.join(',')).toBe('simples');
   expect(ctx._BRIDGE.HOOK_STATE.receitaBlefariteInjetada).toBe(true);
   expect(ctx._BRIDGE.isRecording).toBe(true);
@@ -2365,13 +2383,13 @@ test('[BLEF-TRAT-1] compressa + shampoo: espera o silêncio e insere o modelo si
 
 test('[BLEF-TRAT-2] compressa → higiene → colírio 3x/dia: modelo com colírio', () => {
   speakSemCaptura('faz a compressa depois a higiene com shampoo e pinga esse colirio tres vezes ao dia');
-  flushTimeouts();
+  fimDaConsulta();
   expect(ctx._blefTrat.join(',')).toBe('colirio');
 });
 
 test('[BLEF-TRAT-3] log 17:52: "com pressas" e "tropa do ensino com corticoide" → modelo com colírio', () => {
   speakSemCaptura('paciente retorno refere que persiste desconforto esta usando higiene lubrificante com pressas tendo em vista que nao houve melhora significativa e feita a opcao de adicionar o uso de associacao de tropa do ensino com corticoide retorno para controle');
-  flushTimeouts();
+  fimDaConsulta();
   expect(ctx._blefTrat.join(',')).toBe('colirio');
 });
 
@@ -2379,7 +2397,7 @@ test('[BLEF-TRAT-4] fala que continua dentro da janela atualiza a variante e o c
   const t1 = 'faz compressa morna e lava os cilios com shampoo';
   speakSemCaptura(t1);
   speakSemCaptura(t1 + ' e pinga esse colirio tres vezes ao dia');
-  flushTimeouts();
+  fimDaConsulta();
   expect(ctx._blefTrat.join(',')).toBe('colirio');   // uma inserção só, já com colírio
 });
 
@@ -2391,7 +2409,7 @@ test('[BLEF-TRAT-5] não dispara: pressa, calázio, compressa negada; lubrifican
   ]) {
     resetState();
     speakSemCaptura(f);
-    flushTimeouts();
+    fimDaConsulta();
     if (ctx._blefTrat.length !== 0) throw new Error(`disparou indevidamente: "${f}"`);
   }
   for (const f of [
@@ -2400,34 +2418,34 @@ test('[BLEF-TRAT-5] não dispara: pressa, calázio, compressa negada; lubrifican
   ]) {
     resetState();
     speakSemCaptura(f);
-    flushTimeouts();
+    fimDaConsulta();
     if (ctx._blefTrat.join(',') !== 'simples') throw new Error(`variante errada: "${f}" → ${ctx._blefTrat}`);
   }
 });
 
-test('[BLEF-TRAT-6] um só disparo por consulta, compartilhado com olho irritado; falha libera nova orientação', () => {
+test('[BLEF-TRAT-6] um só disparo por consulta, compartilhado com olho irritado; falha deixa a receita à mão', () => {
   // olho irritado já inseriu a mesma receita → tratamento não insere de novo
   ctx._BRIDGE.HOOK_STATE.receitaOlhoIrritadoInjetada = true;
   speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
-  flushTimeouts();
+  fimDaConsulta();
   expect(ctx._blefTrat.length).toBe(0);
 
-  // falha → só uma orientação NOVA tenta de novo
+  // falha → não repete sozinha a cada fala; o painel oferece "Tentar de novo"
   resetState();
   ctx._blefTratRetorno = false;
   const t1 = 'faz compressa morna e lava os cilios com shampoo';
   speakSemCaptura(t1);
-  flushTimeouts();
+  fimDaConsulta();
   expect(ctx._blefTrat.length).toBe(1);
   expect(ctx._BRIDGE.HOOK_STATE.receitaBlefariteInjetada).toBe(false);
-  speakSemCaptura(t1 + ' qualquer duvida me liga');
-  flushTimeouts();
-  expect(ctx._blefTrat.length).toBe(1);
+  expect(ctx._receitaPendente.rotulo).toBe('Tentar de novo');
   ctx._blefTratRetorno = true;
-  speakSemCaptura(t1 + ' qualquer duvida me liga entao repetindo compressa e depois o shampoo nos cilios');
-  flushTimeouts();
+  ctx._receitaPendente.aoClicar();
   expect(ctx._blefTrat.length).toBe(2);
+  expect(ctx._receitaPendente).toBe(null);
   expect(ctx._BRIDGE.HOOK_STATE.receitaBlefariteInjetada).toBe(true);
+  expect(fimDaConsulta()).toBe(false);
+  expect(ctx._blefTrat.length).toBe(2);
 });
 
 test('[BLEF-VOZ-1] "blefalite" (erro de voz) dispara o exame com blefarite', () => {
@@ -2435,60 +2453,80 @@ test('[BLEF-VOZ-1] "blefalite" (erro de voz) dispara o exame com blefarite', () 
   expect(ctx._injectCounts.blefarite).toBe(1);
 });
 
-test('[BLEF-TRAT-7] olho irritado não insere de novo depois do tratamento da blefarite', () => {
-  speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
-  flushTimeouts();
-  speakSemCaptura('faz compressa morna e lava os cilios com shampoo seu olho esta irritado');
+test('[BLEF-TRAT-7] olho irritado não insere outra receita com a da blefarite pronta ou já inserida', () => {
+  const t = 'faz compressa morna e lava os cilios com shampoo';
+  speakSemCaptura(t);
+  speakSemCaptura(t + ' seu olho esta irritado');
   expect(ctx._injectCounts.olhoIrritado).toBe(0);
+  fimDaConsulta();
+  speakSemCaptura(t + ' seu olho esta irritado');
+  expect(ctx._injectCounts.olhoIrritado).toBe(0);
+  expect(ctx._blefTrat.length).toBe(1);
 });
 
-test('[BLEF-TRAT-8] conversa paralela depois da orientação NÃO reinicia o cronômetro (prazo fixo de 12s)', () => {
-  expect(ctx._BRIDGE.BLEF_TRAT_ESPERA_MS).toBe(12000);
-  speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
-  expect(_timeoutCallbackQueue.length).toBe(1);
-  const timerId = _timeoutCallbackQueue[0].id;
-  // Falas seguintes sobre outros assuntos não devem cancelar nem recriar o timer
-  speakSemCaptura('faz compressa morna e lava os cilios com shampoo nao precisa tomar omega 3 porque ja come peixe');
-  speakSemCaptura('faz compressa morna e lava os cilios com shampoo nao precisa tomar omega 3 porque ja come peixe vou fazer a receita do oculos');
-  expect(_timeoutCallbackQueue.length).toBe(1);
-  expect(_timeoutCallbackQueue[0].id).toBe(timerId);
-  flushTimeouts();
-  expect(ctx._blefTrat.join(',')).toBe('simples');
-});
-
-test('[BLEF-TRAT-9] encerramento antes do prazo (log 2026-12-14): flush no onstop insere e cancela em dilatação', () => {
-  const t1 = 'faz compressa morna e lava os cilios com shampoo';
+test('[BLEF-TRAT-8] caso real 2026-12-23: a receita espera a fala inteira e sai COM a associação dita minutos depois', () => {
+  const t1 = 'faz dois minutos de compressa morna em seguida um gel de higiene poe na ponta do dedo massageia e enxagua';
   speakSemCaptura(t1);
-  ctx._BRIDGE.isRecording = false;
-  // Mesmo se o timer disparar após stopRecording, o estado pendente é preservado para o flush
+  flushTimeouts();                                  // nenhum cronômetro imprime no meio da fala
+  expect(ctx._blefTrat.length).toBe(0);
+  expect(ctx._receitaPendente.texto.includes('SEM o colírio')).toBe(true);
+  const t2 = t1 + ' conversa solta de consultorio'.repeat(30) + ' ai voce pinga esse colirio tres vezes ao dia por tres semanas';
+  speakSemCaptura(t2);
   flushTimeouts();
   expect(ctx._blefTrat.length).toBe(0);
+  expect(ctx._receitaPendente.texto.includes('COM o colírio')).toBe(true);
+  speakSemCaptura(t2 + ' boas festas tchau');
+  fimDaConsulta();
+  expect(ctx._blefTrat.join(',')).toBe('colirio_gel');
+  expect(ctx._receitaPendente).toBe(null);
+});
 
-  const ok = ctx._BRIDGE.flushReceitaBlefaritePendente(t1 + ' e pinga esse colirio tres vezes ao dia');
-  expect(ok).toBe(true);
+test('[BLEF-TRAT-9] orientação que só chega na última fala vale; na dilatação a receita não sai, mas fica à mão', () => {
+  const t1 = 'faz compressa morna e lava os cilios com shampoo';
+  expect(ctx._BRIDGE.flushReceitaBlefaritePendente(t1 + ' e pinga esse colirio tres vezes ao dia')).toBe(true);
   expect(ctx._blefTrat.join(',')).toBe('colirio');
-  expect(ctx._BRIDGE.HOOK_STATE.receitaBlefariteInjetada).toBe(true);
-
-  // Segunda chamada não duplica
   expect(ctx._BRIDGE.flushReceitaBlefaritePendente(t1)).toBe(false);
   expect(ctx._blefTrat.length).toBe(1);
 
-  // Em dilatação, não injeta receita
   resetState();
   speakSemCaptura(t1);
-  ctx._BRIDGE.isRecording = false;
   ctx._BRIDGE.HOOK_STATE.dilatacaoDetectada = true;
   expect(ctx._BRIDGE.flushReceitaBlefaritePendente(t1 + ' esperar la fora')).toBe(false);
+  ctx._BRIDGE.pausarReceitaBlefarite();
   expect(ctx._blefTrat.length).toBe(0);
+  expect(ctx._receitaPendente.texto.includes('dilatar')).toBe(true);
+  expect(imprimirAgora()).toBe(true);
+  expect(ctx._blefTrat.join(',')).toBe('simples');
 });
 
-test('[BLEF-TRAT-10] resetSession cancela timer pendente da consulta anterior', () => {
+test('[BLEF-TRAT-10] nova consulta esquece a receita pendente, e falha atrasada da anterior não volta', () => {
   speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
-  expect(_timeoutCallbackQueue.length).toBe(1);
   ctx._BRIDGE.StateManager.resetSession();
-  expect(_timeoutCallbackQueue.length).toBe(0);
-  flushTimeouts();
+  expect(ctx._receitaPendente).toBe(null);
+  expect(imprimirAgora()).toBe(false);
+  expect(ctx._BRIDGE.flushReceitaBlefaritePendente('bom dia')).toBe(false);
   expect(ctx._blefTrat.length).toBe(0);
+
+  let responder;
+  ctx._blefTratRetorno = { then: (f) => { responder = f; } };
+  speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
+  fimDaConsulta();
+  ctx._BRIDGE.StateManager.resetSession();
+  responder(false);
+  expect(ctx._receitaPendente).toBe(null);
+});
+
+test('[BLEF-TRAT-11] dúvida na fala final não imprime; assunto muito posterior não acrescenta colírio', () => {
+  const t1 = 'faz compressa morna e lava os cilios com shampoo';
+  speakSemCaptura(t1);
+  speakSemCaptura(t1 + ' isso e um calazio');
+  expect(fimDaConsulta()).toBe(false);
+  expect(ctx._blefTrat.length).toBe(0);
+  expect(ctx._receitaPendente.rotulo).toBe('Imprimir agora');
+  resetState();
+  speakSemCaptura(t1 + ' conversa solta de consultorio'.repeat(120) + ' ele tomou antibiotico e corticoide');
+  fimDaConsulta();
+  expect(ctx._blefTrat.join(',')).toBe('simples');
 });
 
 // Só higiene palpebral + lubrificante, sem compressa (pedido do médico 2026-12-15)
@@ -2500,22 +2538,22 @@ test('[BLEF-HIG-1] higiene palpebral + lubrificante sem compressa: variante higi
   ]) {
     resetState();
     speakSemCaptura(f);
-    expect(ctx._blefTrat.length).toBe(0);           // espera a janela, como a blefarite
-    flushTimeouts();
+    expect(ctx._blefTrat.length).toBe(0);           // espera o fim, como a blefarite
+    fimDaConsulta();
     if (ctx._blefTrat.join(',') !== 'higiene') throw new Error(`variante errada: "${f}" → ${ctx._blefTrat}`);
   }
 });
 
 test('[BLEF-HIG-2] compressa dita junto (antes ou dentro da janela) vira o pacote completo', () => {
   speakSemCaptura('faz compressa morna lava os cilios com shampoo e pinga o lubrificante');
-  flushTimeouts();
+  fimDaConsulta();
   expect(ctx._blefTrat.join(',')).toBe('simples');
 
   resetState();
   const t1 = 'lava os cilios com shampoo e pinga o lubrificante';
   speakSemCaptura(t1);
   speakSemCaptura(t1 + ' e faz compressa morna antes');
-  flushTimeouts();
+  fimDaConsulta();
   expect(ctx._blefTrat.join(',')).toBe('simples');  // uma inserção só, já o pacote completo
 });
 
@@ -2530,16 +2568,14 @@ test('[BLEF-HIG-3] não dispara: só um dos dois, lubrificante negado, relato do
   ]) {
     resetState();
     speakSemCaptura(f);
-    flushTimeouts();
+    fimDaConsulta();
     if (ctx._blefTrat.length !== 0) throw new Error(`disparou indevidamente: "${f}" → ${ctx._blefTrat}`);
   }
 });
 
-test('[BLEF-HIG-4] encerramento antes do prazo insere a variante higiene no flush', () => {
+test('[BLEF-HIG-4] fim da consulta insere a variante higiene', () => {
   const t1 = 'lava os cilios com shampoo e pinga o lubrificante';
   speakSemCaptura(t1);
-  ctx._BRIDGE.isRecording = false;
-  flushTimeouts();
   expect(ctx._BRIDGE.flushReceitaBlefaritePendente(t1 + ' retorno em tres meses')).toBe(true);
   expect(ctx._blefTrat.join(',')).toBe('higiene');
 });
@@ -2560,13 +2596,13 @@ test('[BLEF-GEL-1] gel dito escolhe a receita com gel nas três variantes; xampu
   ]) {
     resetState();
     speakSemCaptura(f);
-    flushTimeouts();
+    fimDaConsulta();
     if (ctx._blefTrat.join(',') !== v) throw new Error(`"${f}" → ${ctx._blefTrat} (esperado ${v})`);
     if (ctx._injectCounts.receitaOculos !== 0) throw new Error(`receita de óculos indevida: "${f}"`);
   }
 });
 
-test('[BLEF-GEL-2] colírio, gel ou compressa ditos DEPOIS da receita: avisa uma vez, sem inserir de novo (caso 2026-12-22 10:28)', () => {
+test('[BLEF-GEL-2] colírio, gel ou compressa ditos DEPOIS de "Imprimir agora": avisa uma vez, sem inserir de novo (caso 2026-12-22 10:28)', () => {
   const t1 = 'faz compressa morna e a higiene com o gel';
   for (const [a, b, trecho] of [
     [t1, ' e pinga esse colirio tres vezes ao dia', 'SEM o colírio'],
@@ -2575,11 +2611,11 @@ test('[BLEF-GEL-2] colírio, gel ou compressa ditos DEPOIS da receita: avisa uma
     resetState();
     ctx._avisosReceita.length = 0;
     speakSemCaptura(a);
-    flushTimeouts();
+    imprimirAgora();
     expect(ctx._avisosReceita.length).toBe(0);
     speakSemCaptura(a + b);
     speakSemCaptura(a + b + ' ta bom');
-    flushTimeouts();
+    fimDaConsulta();
     expect(ctx._blefTrat.length).toBe(1);
     expect(ctx._avisosReceita.length).toBe(1);
     expect(ctx._avisosReceita[0].includes(trecho)).toBe(true);
@@ -2588,14 +2624,14 @@ test('[BLEF-GEL-2] colírio, gel ou compressa ditos DEPOIS da receita: avisa uma
   resetState();
   ctx._avisosReceita.length = 0;
   speakSemCaptura(t1);
-  flushTimeouts();
+  imprimirAgora();
   ctx._BRIDGE.flushReceitaBlefaritePendente(t1 + ' e pinga esse colirio tres vezes ao dia');
   expect(ctx._avisosReceita.length).toBe(1);
   // sem mudança, sem aviso
   resetState();
   ctx._avisosReceita.length = 0;
   speakSemCaptura(t1);
-  flushTimeouts();
+  imprimirAgora();
   speakSemCaptura(t1 + ' retorno em tres meses');
   expect(ctx._avisosReceita.length).toBe(0);
 });
@@ -2794,6 +2830,11 @@ test('[V5116-3] depois do teste de refração, receita de colírio ou óculos ma
     speakSemCaptura(REFRACAO_23 + f);
     expect(ctx._injectCounts.receitaOculos).toBe(0);
   }
+});
+
+test('[V5117-1] "vou fazer uma receita" de outra coisa não copia a de óculos (caso real 2026-12-23)', () => {
+  speakSemCaptura('vai ser multifocal da bastante conforto eu vou fazer um uma receita um negocio bem simples que eu acho que ajuda bastante pega o shampoo infantil');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
 });
 
 test('[V5116-4] pedido do paciente ("só preciso de declaração de comparecimento") não encerra nem gasta a despedida', () => {

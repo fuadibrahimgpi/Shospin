@@ -1663,6 +1663,30 @@ async function injectReceitaOlhoIrritadoDirect() {
   }
 }
 
+/** Receita que ainda não saiu: mostra qual é e o botão para imprimir antes da hora. */
+function mostrarReceitaPendente(texto, rotulo, aoClicar) {
+  limparReceitaPendente();
+  const caixa = document.createElement('div');
+  caixa.id = 'receitaPendente';
+  caixa.className = 'aviso-consulta';
+  const linha = document.createElement('div');
+  linha.textContent = texto;
+  const botao = document.createElement('button');
+  botao.type = 'button';
+  botao.className = 'btn btn-primary';
+  botao.textContent = rotulo;
+  botao.addEventListener('click', aoClicar);
+  caixa.appendChild(linha);
+  caixa.appendChild(botao);
+  const vizinho = document.getElementById('consultasGuardadasContainer');
+  vizinho.parentNode.insertBefore(caixa, vizinho);
+}
+
+function limparReceitaPendente() {
+  const el = document.getElementById('receitaPendente');
+  if (el) el.remove();
+}
+
 /** Aviso que fica na tela (sem sumir sozinho) para conferir a receita já impressa. */
 function showReceitaConferirAviso(msg) {
   limparReceitaConferirAviso();

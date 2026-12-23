@@ -559,6 +559,8 @@ const VOICE_HOOKS = [
     type: 'stop',
     priority: 99,
     commands: STOP_COMMANDS,
+    // "passa ai na recepcao", "pega os papeis la no balcao"...
+    matcher: (src) => ClinicalTriggers.matchDespedidaRecepcao(src),
     cooldown: 0,
     stopDelay: 500,
     // Fix A4: multiSource=true para verificar normalizedFinal (consultas longas) E

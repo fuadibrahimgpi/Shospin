@@ -227,6 +227,10 @@ function _findStopCmdEndAfter(hook, text, offset) {
       idx = text.indexOf(cmd, idx + cmd.length);
     }
   }
+  if (typeof hook.matcher === 'function') {
+    const h = hook.matcher(text).find(a => a.idx >= from && !_negadoAntes(text, a.idx));
+    if (h) return h.idx + h.label.length;
+  }
   return -1;
 }
 

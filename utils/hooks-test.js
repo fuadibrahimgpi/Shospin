@@ -2769,6 +2769,90 @@ noiseTest('[NERVO-4] linha mista: retina fica, trecho de nervo alterado sai', ()
   expect(d.fundoscopia).toBe('FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto');
 });
 
+
+// ── v5.1.16 — caso real 2026-12-23: receita e encerramento não dispararam ────
+// Fala reconstruída só com o esqueleto da consulta (sem dado de paciente).
+const REFRACAO_23 = 'ta usando geralmente focal ne da para ver la primeiro primeiro assim ta melhor ou assim e melhor melhorou ' +
+  'encosta bem o queixo vamos sentar ali por favor';
+
+test('[V5116-1] "vou fazer a receita" depois do teste de refração copia a receita de óculos', () => {
+  speakSemCaptura(REFRACAO_23 + ' bom eu vou fazer a receita o resto ta tudo tranquilo');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+});
+
+test('[V5116-2] teste de refração sem "focal" também vale; sem refração nenhuma, não', () => {
+  speakSemCaptura('assim ta melhor ou assim e melhor bom eu vou fazer a receita o resto ta tudo tranquilo');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+  resetState();
+  speakSemCaptura('a pressao ta boa bom eu vou fazer a receita o resto ta tudo tranquilo');
+  expect(ctx._injectCounts.receitaOculos).toBe(0);
+});
+
+test('[V5116-3] depois do teste de refração, receita de colírio ou óculos mantido não copia', () => {
+  for (const f of [' vou fazer a receita do colirio para voce', ' pode manter o oculos vou fazer a receita aqui para voce']) {
+    resetState();
+    speakSemCaptura(REFRACAO_23 + f);
+    expect(ctx._injectCounts.receitaOculos).toBe(0);
+  }
+});
+
+test('[V5116-4] pedido do paciente ("só preciso de declaração de comparecimento") não encerra nem gasta a despedida', () => {
+  speakSemCaptura(REFRACAO_23 + ' eu vou fazer a receita o resto ta tudo tranquilo so preciso de declaracao de comparecimento');
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+  speak('so preciso de declaracao de comparecimento');
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+});
+
+test('[V5116-5] consulta inteira: receita copia e a despedida encerra na primeira vez', () => {
+  const base = REFRACAO_23 + ' eu vou fazer a receita o resto ta tudo tranquilo';
+  speakSemCaptura(base);
+  speakSemCaptura(base + ' uma vez por ano passar pelo medico ta bom a visao ta boa');
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+  speakSemCaptura(base + ' uma vez por ano passar pelo medico ta bom a visao ta boa ta bom bom final de ano');
+  expect(ctx._injectCounts.receitaOculos).toBe(1);
+  expect(ctx._BRIDGE.stopCommandTimeout).not.toBe(null);
+});
+
+test('[V5116-6] despedidas na recepção/balcão com palavras no meio encerram', () => {
+  for (const f of ['passa ai na recepcao', 'pega os papeis ai na recepcao', 'pode retirar os exames la no balcao',
+    'e so deixar isso la na recepcao', 'passa la pela recepcao']) {
+    resetState();
+    speak(f);
+    if (ctx._BRIDGE.stopCommandTimeout === null) throw new Error('não encerrou: ' + f);
+  }
+});
+
+test('[V5116-7] recepção no meio da consulta não encerra', () => {
+  for (const f of ['deixa eu ver se chegou seu exame na recepcao', 'eu vou pegar seu exame la na recepcao',
+    'voce passou ai na recepcao hoje', 'eu paguei la na recepcao', 'nao precisa passar ai na recepcao',
+    'eu preciso pagar la na recepcao', 'pega para mim o exame dela na recepcao']) {
+    resetState();
+    speak(f);
+    if (ctx._BRIDGE.stopCommandTimeout !== null) throw new Error('encerrou indevidamente: ' + f);
+  }
+});
+
+test('[V5116-8] "vou fazer a receita dos seus óculos" já conta como conduta: a 1ª despedida encerra', () => {
+  speakSemCaptura('vou fazer a receita dos seus oculos pode passar na recepcao');
+  expect(ctx._BRIDGE.stopCommandTimeout).not.toBe(null);
+});
+
+test('[V5116-9] sem conduta, a despedida nova bloqueia; repetida depois do que faltava, encerra', () => {
+  speakSemCaptura('passa ai na recepcao');
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+  const t = 'passa ai na recepcao vou prescrever lubrificante retorno em um ano e tudo certo';
+  speakSemCaptura(t);
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+  speakSemCaptura(t + ' passa ai na recepcao');
+  expect(ctx._BRIDGE.stopCommandTimeout).not.toBe(null);
+});
+
+test('[V5116-10] "feliz natal" abrindo a consulta não encerra', () => {
+  speakSemCaptura('bom dia feliz natal');
+  expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);
+  expect(ctx.HOOK_STATE ? ctx.HOOK_STATE.despedidaNaSessao : false).toBeFalsy();
+});
+
 // ──────────────────────────────────────────────────────────────────────────────
 // RELATÓRIO
 // ──────────────────────────────────────────────────────────────────────────────

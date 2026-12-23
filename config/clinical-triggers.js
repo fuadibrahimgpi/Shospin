@@ -140,7 +140,44 @@ const STOP_COMMANDS = [
   'pode ir ate a farmacia',
   'bom viagem',
   'boa viagem',
+  // votos de fim de ano do médico (caso real 2026-12-23)
+  'bom final de ano',
+  'bom fim de ano',
 ];
+
+// ============================================================================
+// DESPEDIDA NA RECEPÇÃO/BALCÃO — regra flexível (complementa a lista acima)
+// ============================================================================
+// A lista literal só casa "passa na recepcao"; "passa AI na recepcao" e "pega os
+// papeis la na recepcao" falhavam (caso real 2026-12-23). Verbo de orientação ao
+// paciente + até 6 palavras + recepção/balcão. Não valem: o médico falando de si
+// ("vou pegar", "deixa eu"), dúvida, negação e espera/dilatação no trecho. O gate
+// de captura (conduta + tratamento) continua valendo.
+const STOP_RECEPCAO_RE = /\b(?:pega|pegar|pegue|retira|retirar|retire|passa|passar|passe|deixa|deixar|deixe|entrega|entregar|entregue|leva|levar|leve|acerta|acertar|acerte|paga|pagar|pague)(?:\s+[a-z]+){0,6}?\s+(?:na|no|pela|pelo|ate\s+a|ate\s+o)\s+(?:recepcao|balcao)\b/g;
+const STOP_RECEPCAO_VETO_RE = /\b(?:eu|mim|nao|nunca|se|ver|espera\w*|aguard\w*|sent\w*|dilat\w*|efeito)\b/;
+const STOP_RECEPCAO_ANTES_RE = /\b(?:eu|vou|fui|preciso|precisei|esqueci|se)\s+(?:de\s+|la\s+)?$/;
+
+/**
+ * Despedidas que mandam o paciente à recepção ou ao balcão.
+ * @param {string} src texto normalizado
+ * @returns {Array<{idx:number,label:string}>}
+ */
+function matchDespedidaRecepcao(src) {
+  const hits = [];
+  if (typeof src !== 'string' || !src) return hits;
+  STOP_RECEPCAO_RE.lastIndex = 0;
+  let m;
+  while ((m = STOP_RECEPCAO_RE.exec(src)) !== null) {
+    const fim = m.index + m[0].length;
+    STOP_RECEPCAO_RE.lastIndex = m.index + 1;
+    const depois = src.slice(fim).trim().split(/\s+/).slice(0, 5).join(' ');
+    if (STOP_RECEPCAO_VETO_RE.test(m[0])) continue;
+    if (/\b(?:para\s+mim|espera\w*|aguard\w*|dilat\w*)\b/.test(depois)) continue;
+    if (STOP_RECEPCAO_ANTES_RE.test(src.slice(Math.max(0, m.index - 20), m.index))) continue;
+    hits.push({ idx: m.index, label: m[0] });
+  }
+  return hits;
+}
 
 // ============================================================================
 // STOP_COMMANDS_CURTOS — despedidas curtas/ambíguas (match só no FIM da fala)
@@ -256,6 +293,11 @@ const STOP_SAUDACAO_COMMANDS = [
   'bom dia',
   'boa tarde',
   'boa noite',
+  // votos de fim de ano: também abrem consulta, por isso ficam aqui e não na lista forte
+  'feliz natal',
+  'bom natal',
+  'feliz ano novo',
+  'boas festas',
 ];
 
 // ============================================================================
@@ -969,6 +1011,10 @@ const RECEITA_OCULOS_OUTRA_RECEITA_RE = /\b(?:lubrificantes?|xampu|shampoo|shamp
 const RECEITA_OCULOS_MANUTENCAO_RE = /\bmant\w*\b|\bcontinu\w*\s+(?:\w+\s+){0,3}?(?:oculos|oculo|grau)\b|\bmesmo\s+(?:oculos|oculo|grau)\b|\bnao\s+(?:\w+\s+){0,2}?(?:precisa|vai\s+precisar|tem\s+que)\s+(?:\w+\s+){0,2}?(?:trocar|mudar|fazer\s+(?:\w+\s+){0,2}?(?:oculos|oculo|lente))\b|\bgrau\s+(?:\w+\s+){0,2}?nao\s+(?:mudou|alterou|aumentou)\b/;
 // Contexto refrativo já dito na consulta: libera a forma curta (C).
 const RECEITA_OCULOS_CONTEXTO_REFRATIVO_RE = /\b(?:oculos|oculo|oclos|grau|graus|lentes?|refracao|multifocal|bifocal|miopia|miope|hipermetropia|astigmatismo|presbiopia|vista cansada)\b/;
+// O próprio teste de refração também é contexto (caso real 2026-12-23: nenhuma das
+// palavras acima foi ouvida, "multifocal" virou "focal", e "vou fazer a receita" não
+// copiou): "assim ta melhor ou assim", "ou assim e melhor", "primeira ou segunda".
+const RECEITA_OCULOS_TESTE_REFRACAO_RE = /\b(?:focal|focais)\b|\bassim\s+(?:[a-z]+\s+){0,2}?(?:melhor|pior)\s+ou\s+(?:[a-z]+\s+){0,2}?assim\b|\b(?:melhor|pior)\s+assim\s+ou\s+(?:[a-z]+\s+){0,2}?assim\b|\bou\s+assim\s+(?:e|ta|esta|fica|ficou)\s+(?:melhor|pior)\b|\bprimeir[ao]\s+ou\s+(?:[ao]\s+)?segund[ao]\b/;
 
 /**
  * Procura pedidos de receita de óculos no texto normalizado.
@@ -1003,7 +1049,7 @@ function matchReceitaOculosFlex(src) {
     if (RECEITA_OCULOS_OUTRA_RECEITA_RE.test(c[0] + ' ' + depois.slice(0, 6).join(' '))) continue;
     if (RECEITA_OCULOS_MANUTENCAO_RE.test(antes.slice(-150))) continue;
     if (RECEITA_OCULOS_DUVIDA_INTERNA_RE.test(c[0])) continue;
-    if (!RECEITA_OCULOS_CONTEXTO_REFRATIVO_RE.test(antes)) continue;
+    if (!RECEITA_OCULOS_CONTEXTO_REFRATIVO_RE.test(antes) && !RECEITA_OCULOS_TESTE_REFRACAO_RE.test(antes)) continue;
     hits.push({ idx: c.index, label: c[0] });
   }
 
@@ -1438,6 +1484,7 @@ function detectaEncerramentoNaFala(text) {
   const norm = normalizeText(text);
   if (STOP_FORCAR_COMMANDS.some(cmd => norm.includes(cmd))) return true;
   if (STOP_COMMANDS.some(cmd => norm.includes(cmd))) return true;
+  if (matchDespedidaRecepcao(norm).length > 0) return true;
   const tail = norm.slice(-40);
   if (STOP_COMMANDS_CURTOS.some(cmd => tail.includes(cmd))) return true;
   // Ancorados: aqui a gravação já terminou — se a frase está na cauda, foi a
@@ -1583,6 +1630,9 @@ function detectaExamesPedidosNaFala(text) {
 function detectaCondutaRefrativaNaFala(text) {
   const norm = normalizeText(text);
   if (CONDUTA_REFRATIVA_MARKERS.some(m => norm.includes(m))) return true;
+  // A frase que gera a receita de óculos É a conduta refrativa ("vou fazer a receita dos
+  // seus oculos" copiava a receita e mesmo assim o encerramento ficava bloqueado).
+  if (matchReceitaOculosFlex(norm).length > 0) return true;
   return CONDUTA_REFRATIVA_REGEXES.some(re => re.test(norm));
 }
 
@@ -1683,8 +1733,10 @@ const _DECL_VERBO_PERGUNTA = '(?:precisa|precisar|precisaria|vai\\s+precisar|que
 const _DECL_DOC = '(?:declaracao|declaracoes|decoracao|decoracoes|de\\s+claracao|atestado|atestados|comprovante)\\s+(?:de|do|da)\\s+comparecimento';
 const _DECL_ARTIGO_PERGUNTA = '(?:(?:de|da|do|a|o|uma|um|de\\s+uma|de\\s+um|alguma|algum)\\s+)?';
 // Prefixo que transforma a frase em PERGUNTA (usado pelo stop ancorado).
+// Também o PEDIDO do paciente ("só preciso de declaração de comparecimento", caso real
+// 2026-12-23): ele fala, a consulta segue.
 const DECLARACAO_PERGUNTA_PREFIXO_RE = new RegExp(
-  `\\b${_DECL_VERBO_PERGUNTA}\\s+${_DECL_ARTIGO_PERGUNTA}$`);
+  `\\b(?:${_DECL_VERBO_PERGUNTA}|preciso|precisava|quero|gostaria)\\s+${_DECL_ARTIGO_PERGUNTA}$`);
 /**
  * A frase de comparecimento em `idx` é parte de uma PERGUNTA do médico
  * ("precisa de declaração de comparecimento?")? Nesse caso não é despedida:
@@ -1827,6 +1879,7 @@ const ClinicalTriggers = {
   RECEITA_OCULOS_REGEX_B,
   RECEITA_OCULOS_REGEX_C,
   matchReceitaOculosFlex,
+  matchDespedidaRecepcao,
   corrigirCompressaVoz,
   detectaTratamentoBlefariteNaFala,
   gelHigieneNaFala,

@@ -48,7 +48,7 @@ Todo texto é **normalizado antes da comparação**:
 | `STOP_COMMANDS` | Parada | Para gravação e inicia análise | ✅ Sim |
 | `DILATACAO_COMMANDS` | Parada | Para gravação, omite conduta/tratamento | ✅ Sim |
 | `EXAMES_NORMAIS_COMMANDS` | Injeção direta | Injeta biomicroscopia + fundoscopia normais | ❌ Não |
-| `EXAME_BLEFARITE_COMMANDS` | Injeção direta | Injeta biomicroscopia blefarite + fundoscopia | ❌ Não |
+| `EXAME_BLEFARITE_COMMANDS` | Injeção direta | Injeta só a biomicroscopia da blefarite; o fundo normal entra no fim da consulta se a fala o sustenta (citou o fundo ou exames normais) | ❌ Não |
 | `OLHO_IRRITADO_COMMANDS` | Injeção direta | Injeta receita olho irritado | ❌ Não |
 | `RECEITA_OCULOS_COMMANDS` | Injeção direta | Copia Refração Dinâmica para Receita de óculos (proteção campo a campo) | ❌ Não |
 | `CATARATA_COMMANDS` | Flag passiva | Modifica lente na biomicroscopia → "catarata" | ❌ Não |

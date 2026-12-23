@@ -282,6 +282,7 @@ class ApiService {
     const endpoint = ShospGemini.endpoint(useBetaEndpoint ? 'v1beta' : 'v1', modelTask);
 
     let lastError = null;
+    const inicio = Date.now();
 
     for (let attempt = 0; attempt <= fullRetryConfig.maxRetries; attempt++) {
       if (attempt > 0) {
@@ -305,7 +306,9 @@ class ApiService {
 
         this.logger.warn(`Tentativa ${attempt + 1} falhou: ${lastError.message}`);
 
-        if (attempt < fullRetryConfig.maxRetries && this._isRetryableError(lastError, statusCode)) {
+        // prazoTotalMs (opcional): passado o prazo, não começa outra tentativa.
+        const noPrazo = !fullRetryConfig.prazoTotalMs || Date.now() - inicio < fullRetryConfig.prazoTotalMs;
+        if (noPrazo && attempt < fullRetryConfig.maxRetries && this._isRetryableError(lastError, statusCode)) {
           continue;
         }
 

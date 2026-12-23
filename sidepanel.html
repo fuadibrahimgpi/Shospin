@@ -64,6 +64,9 @@
            por padrão toda gravação é paciente NOVO — só o clique em "retomar"
            anexa o contexto da fase 1 correspondente. Renderizada por
            renderDilatacaoPausas() a partir da fila _shospDilatacaoPausas. -->
+      <!-- Consultas que não entraram no prontuário (guardadas no navegador, 12 h) -->
+      <div id="consultasGuardadasContainer" class="hidden" style="margin-top: 8px;"></div>
+
       <div id="dilatacaoPausasContainer" class="hidden" style="margin-top: 8px;"></div>
 
       <!-- Desfazer dilatação: reprocessa a consulta como completa quando o
@@ -391,12 +394,14 @@
   <script src="scripts/sidepanel-constants.js"></script>
   <script src="scripts/state-manager.js"></script>
   <script src="scripts/dilatacao-pausas.js"></script>
+  <script src="scripts/consultas-guardadas.js"></script>
   <script src="scripts/sidepanel-hooks.js"></script>
   <script src="scripts/sidepanel-hook-runner.js"></script>
   <script src="scripts/sidepanel-audio.js"></script>
   <script src="scripts/sidepanel-camera.js"></script>
   <script src="scripts/sidepanel-injection.js"></script>
   <script src="scripts/sidepanel-remedio.js"></script>
+  <script src="scripts/sidepanel-consultas.js"></script>
   <script src="scripts/sidepanel-amostras.js"></script>
   <script src="scripts/sidepanel-init.js"></script>
   <script src="scripts/sidepanel-oct.js"></script>

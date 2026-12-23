@@ -52,6 +52,7 @@ OCT ──► Gemini (laudo) ──► alertas ──► injeção no campo OCT
 | Content script | `src/content.js` | escreve nos campos do SHOSP e lança os CIDs |
 | Background | `src/background.js` | abre o painel (um só) e repassa os atalhos |
 | Fila de dilatação | `scripts/dilatacao-pausas.js` | guarda a consulta de quem está dilatando |
+| Consultas guardadas | `scripts/consultas-guardadas.js`, `scripts/sidepanel-consultas.js` | guardam a consulta até ela entrar no prontuário e separam uma consulta da outra |
 | Chamada ao Gemini | `src/ApiService.js` | repetição com espera crescente, limite de 30 pedidos por minuto e 200 por hora |
 | Configuração do Gemini | `config/gemini.js` | modelo, endereço e chave num lugar só; a chave vai no cabeçalho e fica só neste navegador |
 
@@ -93,7 +94,7 @@ Os testes rodam fora do Chrome, com navegador simulado. Eles não substituem a c
 
 ## Versão
 
-A versão da extensão é a do `manifest.json` (hoje 5.1.14). Números como v5.4.x e v5.5.0 que aparecem em comentários são marcos internos do OCR, não versões da extensão. O histórico de correções está em `CHANGELOG-v5.1.md` e em `vault/historico/`.
+A versão da extensão é a do `manifest.json` (hoje 5.1.15). Números como v5.4.x e v5.5.0 que aparecem em comentários são marcos internos do OCR, não versões da extensão. O histórico de correções está em `CHANGELOG-v5.1.md` e em `vault/historico/`.
 
 ## Para quem vai mexer no código
 

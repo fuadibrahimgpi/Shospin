@@ -134,9 +134,21 @@ async function toggleRecording() {
 
   if (isRecording) {
     stopRecording();
+  } else if (_gravacaoBloqueada()) {
+    _avisarGravacaoBloqueada();
   } else {
     await startRecording();
   }
+}
+
+/** Os dados da consulta anterior estão sendo escritos no prontuário neste instante? */
+function _gravacaoBloqueada() {
+  return !!(_concluindoConsulta || injectAll._running);
+}
+
+function _avisarGravacaoBloqueada() {
+  statusText.textContent = 'Inserindo a consulta anterior no prontuário. Aguarde para gravar.';
+  statusText.style.color = '#eab308';
 }
 
 async function startRecording() {
@@ -159,6 +171,8 @@ async function startRecording() {
       }
       persistentStream = await navigator.mediaDevices.getUserMedia({ audio: true });
     }
+    // Enquanto o microfone abria, a consulta anterior pode ter começado a entrar.
+    if (_gravacaoBloqueada()) { _avisarGravacaoBloqueada(); return; }
     micMudoDetectado = false;
     _watchMicTrack(persistentStream);
     permissionChecked = true;
@@ -168,14 +182,21 @@ async function startRecording() {
     mediaRecorder = new MediaRecorder(persistentStream, { audioBitsPerSecond: 32000 });
     audioChunks = [];
 
+    // Consulta anterior ainda sem entrar no prontuário: sai de cena guardada. O que a
+    // análise dela devolver depois disto não toca nesta gravação nem na ficha aberta.
+    const _anterior = _abrirNovaConsulta();
+
     // Resetar todo o estado de sessão via StateManager (flags, transcript, buffers, timers)
     StateManager.resetSession();
+    await _soltarConsultaAnterior(_anterior);
 
     // Nova gravação = novo paciente: o aviso clínico da consulta anterior sai de
     // cena aqui (o clearAll automático pós-injeção NÃO o remove — lá o médico
     // ainda precisa lê-lo). Cobre quem nunca aperta "Limpar" entre pacientes.
     const _warnBanner = document.getElementById('clinicalWarningBanner');
     if (_warnBanner) _warnBanner.remove();
+    limparAvisosConsulta();
+    _avisarCidsNaoLancados(_anterior);
     _bioOrfaSnapshot = null;
 
     // Proteção: cancelar stopCommandTimeout residual de sessão anterior
@@ -444,11 +465,7 @@ function _handleManualReview(data, transcribedText) {
   statusText.style.color = '#ef4444';
   statusText.style.fontWeight = 'bold';
 
-  // Preservar a transcrição no campo de texto para o médico revisar manualmente.
-  const transcriptionEl = document.getElementById('transcription-text');
-  if (transcriptionEl && transcribedText) {
-    transcriptionEl.value = transcribedText;
-  }
+  // A transcrição fica no cartão "Consultas guardadas" (scripts/sidepanel-consultas.js).
 
   alert(
     '⚠️ Revisão manual obrigatória\n\n' +
@@ -613,9 +630,6 @@ function _segurarInjecaoAutomatica(workingData, transcribedText, motivo, avisos)
 
   displayAudioResults(workingData);
 
-  const transcriptionEl = document.getElementById('transcription-text');
-  if (transcriptionEl && transcribedText) transcriptionEl.value = transcribedText;
-
   // O banner é montado com innerHTML, e o motivo pode carregar nome de campo vindo
   // do modelo ou mensagem de exceção: escapar antes de exibir.
   const motivoSeguro = String(motivo || 'verificação automática incompleta')
@@ -748,12 +762,26 @@ async function _recuperarTextoDaGravacao(audioBlob, textoAtual) {
   }
 }
 
-async function processAudioInBackground(audioBlob, capturedText) {
+/**
+ * @param {Blob|null} audioBlob gravação (null ao reprocessar uma consulta guardada)
+ * @param {string} capturedText fala reconhecida
+ * @param {object} [retomada] item de ConsultasGuardadas que o médico mandou inserir
+ */
+async function processAudioInBackground(audioBlob, capturedText, retomada) {
   processingIndicator.classList.remove('hidden');
   _analiseEmAndamento = true;
 
+  // Tudo o que é DESTA consulta é fotografado antes do primeiro await: uma gravação
+  // nova zera as variáveis globais enquanto a análise ainda está em voo.
+  const _sessao = _sessaoConsulta;
+  const _trocou = () => _sessao !== _sessaoConsulta;
+  const _flagsDaConsulta = { ...SessionFlags };
+  const _consultaCortada = retomada ? !!retomada.cortada : paradaPorSilencioSemDespedida;
+  let _guardada = null;
+  let _motivoPendente = 'não entrou no prontuário';
+
   try {
-    processingStatus.textContent = 'Analisando com Gemini...';
+    processingStatus.textContent = 'Analisando com Gemini... não troque de ficha até terminar.';
 
     if (!window.GeminiService) {
       throw new Error('GeminiService não carregado. Reabra o painel.');
@@ -802,18 +830,7 @@ async function processAudioInBackground(audioBlob, capturedText) {
       return;
     }
 
-    // Consulta CORTADA (parada por silêncio sem despedida): o reconhecedor de voz
-    // pode ter parado de entregar texto enquanto o MediaRecorder seguia gravando.
-    // A gravação inteira existe — tenta transcrevê-la antes de analisar.
-    const _consultaCortada = paradaPorSilencioSemDespedida;
-    let _recuperadoDaGravacao = false;
-    if (_consultaCortada) {
-      const _rec = await _recuperarTextoDaGravacao(audioBlob, textToProcess);
-      if (_rec) {
-        textToProcess = _rec;
-        _recuperadoDaGravacao = true;
-      }
-    }
+    let _recuperadoDaGravacao = !!(retomada && retomada.recuperada);
 
     // ── Contexto de dilatação (fase 2) ──
     // Se há uma pausa de dilatação recente persistida, anexar a transcrição da fase 1
@@ -828,23 +845,60 @@ async function processAudioInBackground(audioBlob, capturedText) {
     // persistidas pertencem — potencialmente — a OUTROS pacientes atendidos
     // durante a espera, e colá-las aqui contaminaria a análise/prontuário
     // atual (caso 2026-07-17). A fila expira slots (TTL 6h) na leitura.
+    // Lido ANTES da recuperação do áudio (que leva segundos): depois dela o slot armado
+    // já poderia ser o de outro paciente.
     let _phase1Store = null;
-    try {
-      _phase1Store = await DilatacaoPausas.obterRetomada();
-    } catch (_e) { _phase1Store = null; }
-    if (_phase1Store) dilatacaoPausaAtualId = _phase1Store.id;
+    if (retomada) {
+      const _slotId = retomada.slotRetomada || retomada.slotDilatacao;
+      _phase1Store = _slotId ? { id: _slotId } : null;
+    } else {
+      try {
+        _phase1Store = await DilatacaoPausas.obterRetomada();
+      } catch (_e) { _phase1Store = null; }
+    }
+    if (_phase1Store && !_trocou()) dilatacaoPausaAtualId = _phase1Store.id;
 
-    let analysisText = textToProcess;
+    const _comFase1 = (fala) => _phase1Store?.transcript
+      ? _phase1Store.transcript + '\n\n[RETORNO DA DILATACAO]\n\n' + fala
+      : fala;
+    let analysisText = retomada ? (retomada.textoAnalise || textToProcess) : _comFase1(textToProcess);
     if (_phase1Store?.transcript) {
-      analysisText = _phase1Store.transcript + '\n\n[RETORNO DA DILATACAO]\n\n' + textToProcess;
       console.log('[Audio] Fase 2 confirmada — transcrição da fase 1 anexada como contexto da análise.');
+    }
+
+    // Guardar antes de qualquer espera longa: falha de rede, painel fechado ou gravação
+    // nova não destroem mais a consulta.
+    _guardada = await _guardarConsulta(retomada, {
+      texto: textToProcess,
+      textoAnalise: analysisText,
+      flags: _flagsDaConsulta,
+      slotRetomada: retomada ? (retomada.slotRetomada || null) : (_phase1Store?.id || null),
+      cortada: _consultaCortada,
+    }, _trocou);
+
+    // Consulta CORTADA (parada por silêncio sem despedida): o reconhecedor de voz pode
+    // ter parado de entregar texto enquanto o MediaRecorder seguia gravando. A gravação
+    // inteira existe — tenta transcrevê-la antes de analisar.
+    if (_consultaCortada && audioBlob) {
+      const _rec = await _recuperarTextoDaGravacao(audioBlob, textToProcess);
+      if (_rec) {
+        textToProcess = _rec;
+        _recuperadoDaGravacao = true;
+        analysisText = _comFase1(textToProcess);
+        await _atualizarGuardada(_guardada, { texto: textToProcess, textoAnalise: analysisText, recuperada: true });
+      }
+    }
+    if (_trocou()) {
+      await _reterConsulta(_guardada, null, 'outra gravação começou antes da análise');
+      return;
     }
 
     // Guard pré-Gemini: exame/refração em andamento — não analisar como consulta final.
     // Exceção: dilatacaoDetectada=true indica pausa clínica (exame concluído) — o guard
     // não se aplica porque o downstream já bloqueia auto-injeção e exibe dados para revisão.
     // Exceção 2: se a consulta foi explicitamente encerrada (STOP detectado ou manual), bypassar o guard.
-    if (!SessionFlags.dilatacaoDetectada && !SessionFlags.consultaEncerradaDetectada && ClinicalTriggers.detectaExameEmAndamento(textToProcess)) {
+    // Exceção 3: consulta guardada — o médico já pediu para inserir.
+    if (!retomada && !SessionFlags.dilatacaoDetectada && !SessionFlags.consultaEncerradaDetectada && ClinicalTriggers.detectaExameEmAndamento(textToProcess)) {
       // Persistir a transcrição ANTES de adiar: a próxima gravação chama
       // resetSession() e apaga recognizedText — sem isso, a entrevista de uma
       // pausa manual (ex.: gatilho de dilatação não reconhecido) era destruída
@@ -870,6 +924,7 @@ async function processAudioInBackground(audioBlob, capturedText) {
           });
         }
         console.log('[Audio] Exame em andamento — transcrição persistida; será anexada à próxima gravação.');
+        await _concluirGuardada(); // a pausa de exame já guarda o texto
       } catch (_e) { /* storage indisponível — não-fatal */ }
       statusText.textContent = 'Exame em andamento, aguardando encerramento';
       statusText.style.color = '#eab308';
@@ -879,11 +934,22 @@ async function processAudioInBackground(audioBlob, capturedText) {
       return;
     }
 
-    const data = await window.GeminiService.analyzeConsultation(analysisText);
+    const data = (retomada && retomada.resposta)
+      ? retomada.resposta
+      : await window.GeminiService.analyzeConsultation(analysisText);
+
+    // Começou outra consulta enquanto esta era analisada: a ficha aberta pode ser de
+    // outro paciente. Guarda o resultado e NÃO toca em campos, flags nem SHOSP.
+    if (_trocou()) {
+      await _reterConsulta(_guardada, data, 'outra gravação começou antes do fim da análise');
+      return;
+    }
+    _concluindoConsulta = true;
     processingStatus.textContent = 'Análise concluída!';
 
     // Bloquear injeção automática quando a IA ou o DecisionEngine sinalizarem ruído.
     if (data && (data.tipo_consulta === 'invalida' || data.noiseDetected || data.revisao_manual)) {
+      _motivoPendente = 'aguarda sua conferência';
       _handleManualReview(data, textToProcess);
       return;
     }
@@ -925,6 +991,9 @@ async function processAudioInBackground(audioBlob, capturedText) {
         dilatacaoDetectada:     SessionFlags.dilatacaoDetectada,
       });
       if (_consultaCortada) _marcarConsultaCortada(_de, _recuperadoDaGravacao);
+      const _incompleta = _motivoAnaliseIncompleta(_de.workingData, SessionFlags.dilatacaoDetectada);
+      if (_incompleta && !_de.segurar) { _de.segurar = true; _de.motivo = _incompleta; }
+      _motivoPendente = _de.segurar ? 'aguarda sua conferência' : _motivoPendente;
       const workingData = _de.workingData;
       if (_de.decision) {
         const decision = _de.decision;
@@ -943,6 +1012,7 @@ async function processAudioInBackground(audioBlob, capturedText) {
 
       // Bloquear injeção automática quando o DecisionEngine sinalizar ruído / revisão manual
       if (workingData && (workingData.tipo_consulta === 'invalida' || workingData.noiseDetected || workingData.revisao_manual)) {
+        _motivoPendente = 'aguarda sua conferência';
         _handleManualReview(workingData, textToProcess);
         return;
       }
@@ -986,6 +1056,7 @@ async function processAudioInBackground(audioBlob, capturedText) {
           statusText.style.color = '#eab308';
           statusText.style.fontWeight = 'normal';
           console.log('[Audio] Dilatação sem dados clínicos novos — injeção adiada; transcrição preservada para a fase 2.');
+          await _concluirGuardada(); // o texto está na sala de espera
           return;
         }
 
@@ -1034,10 +1105,21 @@ async function processAudioInBackground(audioBlob, capturedText) {
     }
   } catch (error) {
     console.error('[Audio] Erro ao processar:', error);
-    statusText.textContent = 'Erro ao processar. Tente novamente.';
-    statusText.style.color = '#dc2626';
+    _motivoPendente = 'a análise falhou: ' + ((error && error.message) || 'erro desconhecido');
+    if (_trocou()) {
+      await _reterConsulta(_guardada, null, _motivoPendente);
+    } else {
+      statusText.textContent = _guardada
+        ? 'A análise falhou. A consulta está guardada: clique em "Analisar de novo".'
+        : 'A análise falhou e a consulta não pôde ser guardada. Registre manualmente.';
+      statusText.style.color = '#dc2626';
+    }
   } finally {
+    // Outra consulta em curso: painel, cronômetro e indicadores já são dela.
+    if (_trocou()) return;
     _analiseEmAndamento = false;
+    _concluindoConsulta = false;
+    await _marcarPendente(_guardada, _motivoPendente);
     // Consulta não injetada (erro/revisão): libera o "Registrar agora" dos remédios da câmera.
     if (typeof _remedioRenderPendentes === 'function') _remedioRenderPendentes();
     processingIndicator.classList.add('hidden');
@@ -1201,6 +1283,15 @@ async function cancelarDilatacao() {
     return;
   }
 
+  // Reprocessar mexe nos mesmos dados globais de uma gravação ou análise em curso.
+  if (isRecording || _analiseEmAndamento || _gravacaoBloqueada()) {
+    statusText.textContent = 'Termine a consulta em curso antes de cancelar a dilatação.';
+    statusText.style.color = '#eab308';
+    return;
+  }
+  const _sessao = _sessaoConsulta;
+  _consultaAtual = null;
+
   processingIndicator.classList.remove('hidden');
   processingStatus.textContent = 'Reprocessando consulta (dilatação cancelada)...';
   statusText.textContent = 'Reprocessando...';
@@ -1215,7 +1306,13 @@ async function cancelarDilatacao() {
 
     const analysisText = store.transcript;
     const data = await window.GeminiService.analyzeConsultation(analysisText, { forceComplete: true });
+    if (_sessao !== _sessaoConsulta) {
+      // Começou outra gravação: a pausa segue na sala de espera, nada é escrito.
+      console.warn('[Dilatacao] Reprocessamento descartado — outra consulta começou.');
+      return;
+    }
     if (!data || !data.dados) throw new Error('Reprocessamento retornou resposta inválida');
+    _concluindoConsulta = true;
 
     // DecisionEngine com dilatação forçada em false.
     const _de = _aplicarDecisionEngine(data, analysisText, {
@@ -1242,6 +1339,9 @@ async function cancelarDilatacao() {
       return;
     }
 
+    const _incompleta = _motivoAnaliseIncompleta(workingData, false);
+    if (_incompleta && !_de.segurar) { _de.segurar = true; _de.motivo = _incompleta; }
+
     // Verificação incompleta: mostra para conferência e NÃO reinjeta. A pausa fica
     // na sala de espera — a transcrição só sai da fila depois de uma injeção feita.
     if (_de.segurar) {
@@ -1262,11 +1362,15 @@ async function cancelarDilatacao() {
     statusText.style.color = '';
   } catch (err) {
     console.error('[Dilatacao] Falha ao cancelar/reprocessar:', err);
+    if (_sessao !== _sessaoConsulta) return;
     processingStatus.textContent = 'Erro ao reprocessar — verifique o SHOSP.';
     statusText.textContent = 'Erro ao reprocessar.';
     statusText.style.color = '#dc2626';
   } finally {
-    processingIndicator.classList.add('hidden');
+    if (_sessao === _sessaoConsulta) {
+      _concluindoConsulta = false;
+      processingIndicator.classList.add('hidden');
+    }
     refreshUndoVisibility();
   }
 }

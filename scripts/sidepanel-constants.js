@@ -68,6 +68,19 @@ let cameraDataInjected = false;
 // 20:07 e 20:10 do log 2026-07-29, quando nada havia sido injetado.
 let _analiseEmAndamento = false;
 
+// Fronteira entre consultas. Cada gravação (ou consulta guardada que o médico manda
+// inserir) recebe um número; todo trabalho assíncrono guarda o seu e confere antes de
+// tocar no estado global ou no prontuário. O SHOSP não identifica o paciente na página,
+// então é o painel que sabe de quem é o resultado que acabou de chegar.
+let _sessaoConsulta = 0;
+// Consulta em curso já salva em ConsultasGuardadas: { id, slotRetomada }. null = nenhuma
+// ou já inserida no prontuário.
+let _consultaAtual = null;
+// Do fim da análise até o fim da injeção: gravar agora zeraria os dados sendo inseridos.
+let _concluindoConsulta = false;
+// Textos NORMAIS que o gatilho de voz já escreveu na ficha desta consulta.
+let _exameNormalInjetado = { biomicroscopia: null, fundoscopia: null };
+
 // Modo da PRÓXIMA captura de câmera:
 //   'normal'   → fluxo padrão (injectAll: refração DINÂMICA + tono/paqui/CID/etc.)
 //   'estatica' → captura pós-dilatação: injeta SOMENTE no bloco Refração ESTÁTICA,

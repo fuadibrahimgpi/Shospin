@@ -52,6 +52,12 @@ chrome.storage.onChanged.addListener((changes, area) => {
 });
 renderDilatacaoPausas();
 
+// Consultas que não entraram no prontuário (scripts/sidepanel-consultas.js).
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes[ConsultasGuardadas.STORAGE_KEY]) renderConsultasGuardadas();
+});
+renderConsultasGuardadas();
+
 // ============================================================================
 // SELETOR DE MODO
 // ============================================================================

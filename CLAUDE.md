@@ -42,6 +42,7 @@ O dono do projeto é médico oftalmologista e não programa. Responda em portugu
 ## Fatos do SHOSP que o código pressupõe
 
 - O SHOSP é uma página única: trocar de paciente **não muda a URL**. A URL não serve de fronteira de paciente; o painel é quem declara a fronteira (`setInjectedCids`).
+- Consulta nova = `_sessaoConsulta` novo. Trabalho assíncrono guarda o número e confere antes de mexer em variável global ou no SHOSP; se mudou, o resultado vai para `ConsultasGuardadas`, nunca para a ficha aberta. Travas em `utils/consultas-test.js`.
 - CID é buscado **sem ponto**: `H522`, não `H52.2`.
 - A busca de CID só roda com a seção C.I.D. **visível**; a aba é achada pelo rótulo, não por ID.
 - Campos de texto longo são editores Froala: escrever no DOM não basta, é preciso atualizar o modelo do editor.

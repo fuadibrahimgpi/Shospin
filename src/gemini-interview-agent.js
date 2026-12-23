@@ -12,6 +12,8 @@
 // ============================================================================
 
 const CONSULTATION_CONFIG = { modelTask: 'entrevista', maxOutputTokens: 32768, thinkingLevel: 'MEDIUM', responseMimeType: 'application/json' };
+// Tempo total para analisar uma consulta: passado disso, nenhuma tentativa nova começa.
+const ANALISE_PRAZO_MS = 150000;
 
 // Transcrição da gravação (só quando a consulta é cortada por silêncio).
 // Usa o motor dedicado de Speech-to-Text (Gemini 3.5 Transcribe) em pt-BR, modo
@@ -196,6 +198,8 @@ class GeminiInterviewAgent {
     const prompt = this._buildConsultationPrompt(transcribedText, hasNormalExams, hasBlefarite, forceComplete);
 
     const maxRetries = 2;
+    const inicio = Date.now();
+    const noPrazo = () => Date.now() - inicio < ANALISE_PRAZO_MS;
 
     for (let attempt = 1; attempt <= maxRetries; attempt++) {
       try {
@@ -203,7 +207,8 @@ class GeminiInterviewAgent {
 
         const { text: rawText } = await apiService.callGeminiAPI(
           [{ text: prompt }],
-          CONSULTATION_CONFIG
+          CONSULTATION_CONFIG,
+          { prazoTotalMs: ANALISE_PRAZO_MS }
         );
 
         const result = _parseGeminiJSON(rawText, 'consulta');
@@ -221,14 +226,14 @@ class GeminiInterviewAgent {
         const validation = this._validateConsultationData(result);
         if (!validation.isValid) {
           this.logger.warn('[ANÁLISE] Validação falhou:', validation.errors);
-          if (attempt < maxRetries) continue;
+          if (attempt < maxRetries && noPrazo()) continue;
         }
 
         this.logger.success('Análise concluída', { tipo: result.tipo_consulta });
         return result;
 
       } catch (err) {
-        if (attempt < maxRetries) {
+        if (attempt < maxRetries && noPrazo()) {
           this.logger.warn(`[ANÁLISE] Erro na tentativa ${attempt}, retentando`);
         } else {
           throw err;

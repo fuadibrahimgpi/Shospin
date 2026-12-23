@@ -39,6 +39,7 @@ const MENSAGENS = {
     checkPage:                 'sonda a aba → { isShospPage, prontuarioOpen, prontuarioVisible }',
     injectAll:                 'injeta a consulta inteira → { success, warnings?, readback? }',
     injectExamesNormais:       'biomicroscopia/fundoscopia padrão durante a gravação → { success }',
+    removerExameNormal:        'apaga o texto normal que o gatilho escreveu, só se o campo ainda tiver exatamente esse texto (data: campo, texto) → { success, error? }',
     injectReceitaOlhoIrritado: 'receita padrão de olho irritado → { success }',
     injectReceitaTextoPadrao:  'texto padrão de receita salvo no SHOSP, pelo nome exato (data.modelo: nome ou lista de grafias do mesmo texto); imprime se data.imprimir → { success, modelo?, impresso?, reason?, disponiveis?, diag?, error? }',
     injectAtestadoComparecimento: 'aba Atestados → "Adicionar atestado padrão" → atestado de nome exato (data.modelo); imprime se data.imprimir → { success, modelo?, impresso?, printReason?, reason?, disponiveis?, error? }',

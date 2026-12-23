@@ -1654,6 +1654,36 @@ class ShospInjector {
   }
 
   /**
+   * Apaga o texto NORMAL que o gatilho de voz escreveu em biomicroscopia/fundoscopia.
+   * Só apaga se o campo tiver exatamente esse texto: o que o médico digitou ou alterou
+   * nunca é removido.
+   */
+  async removerExameNormal(data) {
+    const campo = data && data.campo;
+    if (!['biomicroscopia', 'fundoscopia'].includes(campo) || !data.texto) {
+      return { success: false, error: 'Pedido inválido' };
+    }
+    const tabId = this.detector.getTabId(campo);
+    if (!tabId || !(await this.clickTab(tabId))) {
+      return { success: false, error: 'Aba do exame não encontrada' };
+    }
+    let editor = null;
+    for (let w = 0; w < 3000 && !editor; w += 150) {
+      editor = this.findFrElementsInTab(extractTabNumber(tabId))[0] || null;
+      if (!editor) await new Promise(r => setTimeout(r, 150));
+    }
+    if (!editor) return { success: false, error: 'Campo do exame não encontrado' };
+    const plano = (html) => String(html || '').replace(/<[^>]*>/g, ' ').replace(/&nbsp;/g, ' ')
+      .replace(/[\u200B\uFEFF]/g, '').replace(/\s+/g, ' ').trim();
+    if (plano(editor.innerHTML) !== plano(this._toFroalaHtml(data.texto))) {
+      return { success: false, error: 'O texto do campo já é outro. Confira na ficha.' };
+    }
+    await setFroalaValueSynced(editor, '');
+    highlightElement(editor);
+    return { success: true };
+  }
+
+  /**
    * Campos de texto da aba Glaucoma, com rótulo e tipo. `el` é o alvo da escrita
    * (o .fr-element para Froala). Não lê valores — só `temConteudo` (booleano).
    */
@@ -2957,6 +2987,12 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
     case 'injectExamesNormais':
       injector.injectExamesNormais(message.data)
         .then(success => sendResponse({ success }))
+        .catch(err => sendResponse({ success: false, error: err.message }));
+      return true;
+
+    case 'removerExameNormal':
+      injector.removerExameNormal(message.data)
+        .then(sendResponse)
         .catch(err => sendResponse({ success: false, error: err.message }));
       return true;
 

@@ -46,6 +46,7 @@ const StateManager = {
     cameraDataInjected = false;
     _pendingOcrRefracaoCids = [];
     _cidsLancadosNaSessao = new Set();
+    _exameNormalInjetado = { biomicroscopia: null, fundoscopia: null };
 
     // Confirmação de refração pendente
     pendingRefractionConfirmation = false;

@@ -16,6 +16,7 @@ Up: [Cofre](../INDEX.md)
 - [Configuração do Gemini](gemini-config.md): Modelo, endereço e chave num arquivo só; chave no cabeçalho e guardada só no navegador.
 - [Content script (injeção no SHOSP)](content-script.md): Injeta dados nos campos do prontuário; trata Froala, CID e abas.
 - [Fila de dilatação (sala de espera)](dilatacao-pausas.md): Fila persistida de pausas multi-paciente para dilatação em chrome.storage.local.
+- [Consultas guardadas](consultas-guardadas.md): Consulta salva até entrar no prontuário; separa uma consulta da outra.
 - [Gatilhos clínicos](clinical-triggers.md): Fonte autoritativa dos comandos de voz (STOP, DILATACAO, EXAMES_NORMAIS…) e de normalizeText().
 - [Léxico de medicamentos](medicamentos-lexico.md): Léxico de oftalmo-medicamentos com variantes de ASR, usado pelos guards do DecisionEngine e pelo auto-feedback.
 - [StateManager e SessionFlags](state-manager.md): Fachada de escrita das flags de sessão (SessionFlags).

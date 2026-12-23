@@ -276,7 +276,9 @@ test('[FUNDO-1] branch de blefarite não fixa mais FUNDOSCOPIA_NORMAL — prefer
   // dados.fundoscopia continua tendo prioridade sobre o template. O fallback passa pelo
   // helper seguro (2026-07-29), que suprime o normal quando o diagnóstico afirma achado
   // de fundo — mas a preferência pelo dado descrito é a mesma.
-  expect(injectionJsSource).toContain("fundoscopia: audioData?.dados?.fundoscopia || _fundoNormalSeguro()");
+  // 5.1.15: além disso, o normal só entra se a fala o sustenta (citou o fundo ou
+  // declarou os exames normais).
+  expect(injectionJsSource).toContain("fundoscopia: audioData?.dados?.fundoscopia || (_fundoSustentado ? _fundoNormalSeguro() : null)");
   // O comentário que sustentava o bug ("blefarite sempre injeta fundoscopia normal")
   // não pode voltar: blefarite é achado de segmento anterior e não implica fundo normal.
   expect(/blefarite sempre injeta fundoscopia normal/.test(injectionJsSource)).toBe(false);
@@ -334,7 +336,7 @@ test('[FUNDO-2] achado de fundo corrige a fundoscopia normal já injetada por ga
   // condição, o bloco inteiro era pulado e o falso normal ficava no prontuário.
   expect(injectionJsSource).toContain(
     "(audioData?.dados?.biomicroscopia || audioData?.dados?.fundoscopia)) {");
-  expect(injectionJsSource).toContain('fundoscopia: audioData.dados.fundoscopia || null,');
+  expect(injectionJsSource).toContain('fundoscopia: audioData.dados.fundoscopia ||');
 });
 
 test('[FUNDO-3] correção pós-gatilho também repara biomicroscopia (log 2026-07-29)', () => {
@@ -10726,7 +10728,7 @@ async function _recuperacaoAudioTests() {
   test('[AUDIO-REC-6] só a parada por silêncio sem despedida aciona a recuperação', () => {
     expect(_extractFn(audio, '_checkSilence')).toContain('paradaPorSilencioSemDespedida = true;');
     expect(_extractFn(audio, 'startRecording')).toContain('paradaPorSilencioSemDespedida = false;');
-    expect(audio).toContain('if (_consultaCortada) {');
+    expect(audio).toContain('if (_consultaCortada && audioBlob) {');
     expect(audio).toContain('if (_consultaCortada) _marcarConsultaCortada(_de, _recuperadoDaGravacao);');
     expect(audio).toContain('audioBitsPerSecond: 32000');
   });
@@ -10891,6 +10893,8 @@ async function _fase1AuditoriaTests() {
       checkMicrophonePermission: () => {},
       checkCameraPermission: () => {},
       renderDilatacaoPausas: () => {},
+      renderConsultasGuardadas: () => {},
+      ConsultasGuardadas: { STORAGE_KEY: 'c' },
       toggleRecording: () => {},
       startCameraCapture: () => {},
       stopCameraCapture: () => {},
@@ -11427,6 +11431,10 @@ async function _receitaFinalizacaoTests() {
         cameraDataInjected: false,
         isRecording: false,
         _analiseEmAndamento: false,
+        _sessaoConsulta: 1,
+        _exameNormalInjetado: {},
+        _concluirGuardada: async () => {},
+        _avisarExameContraditorio: () => {},
         SessionFlags: {
           blefariteInjetada: false,
           examesNormaisInjetados: false,

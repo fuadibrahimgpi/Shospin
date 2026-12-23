@@ -197,6 +197,9 @@ async function handleSearchCid(field, opts = {}) {
     setTimeout(() => handleSearchCid(field, opts), 2000);
     return;
   }
+  // Cadeia de outra consulta: os termos dela não podem entrar na ficha aberta agora.
+  if (!opts._continuation) handleSearchCid._sessao = _sessaoConsulta;
+  else if (handleSearchCid._sessao !== _sessaoConsulta) return;
   handleSearchCid._running = true;
 
   const text = field.value.trim();
@@ -256,6 +259,14 @@ async function handleSearchCid(field, opts = {}) {
     console.log(`[SearchCid] termo="${termToSearch}" → tab=${cidTab.id}`);
     const resp = await sendToTab(cidTab.id, { action: 'searchCid', term: termToSearch });
     console.log(`[SearchCid] resp=`, resp);
+
+    // Começou outra consulta durante a busca: não registrar este código como já lançado
+    // no paciente novo (suprimiria um CID legítimo) nem seguir a cadeia.
+    if (handleSearchCid._sessao !== _sessaoConsulta) {
+      handleSearchCid._running = false;
+      console.warn('[CID] Outra consulta começou — cadeia encerrada.');
+      return;
+    }
 
     // Fix C6: contexto inválido → abortar cadeia imediatamente (evita loop infinito)
     if (resp === 'CONTEXT_INVALIDATED') {
@@ -559,6 +570,7 @@ async function injectAll(force = false) {
     throw new Error('injectAll já em execução');
   }
   _setRunningState(true);
+  const _sessaoInjecao = _sessaoConsulta;
 
   let skipAudioDueToError = false;
 
@@ -690,6 +702,14 @@ async function injectAll(force = false) {
       _phase1Data.cids, `(${_antes} → ${_cidsLancadosNaSessao.size})`);
   }
 
+  // Texto normal escrito pelo gatilho na fase 1: a conferência com o diagnóstico só
+  // acontece agora, na fase 2.
+  if (_phase1Data?.exameNormal) {
+    for (const campo of ['biomicroscopia', 'fundoscopia']) {
+      if (!_exameNormalInjetado[campo]) _exameNormalInjetado[campo] = _phase1Data.exameNormal[campo] || null;
+    }
+  }
+
   // Sanidade anti-contaminação: se a pausa armada nasceu em OUTRO prontuário
   // (URL diferente da aba de injeção), avisar — o médico pode ter armado a
   // retomada errada ou trocado de paciente sem desarmar.
@@ -707,6 +727,10 @@ async function injectAll(force = false) {
   const _temTratamentoAtivo = !!(audioData?.dados?.tratamento || audioData?.dados?.conduta?.match(/encaminhamento/i));
   const transcricaoNorm = normalizeText(recognizedText || '');
   const mencionouFundoNaFala = transcricaoNorm.includes('fundo') || transcricaoNorm.includes('fundoscop');
+  // Blefarite é achado de segmento ANTERIOR. O fundo normal só entra junto quando a fala
+  // o sustenta: citou o fundo ou declarou os exames normais.
+  const _fundoSustentado = mencionouFundoNaFala || !!audioData?.injectExamesNormais ||
+    !!(typeof GeminiService !== 'undefined' && GeminiService.detectExamTriggers?.(recognizedText || '')?.hasNormalExams);
 
   // Reconciliação de PSEUDOFACIA a partir dos dados do LLM (rede determinística).
   // Origem (log 2026-08-03): paciente operada de catarata AO há 1 ano; nenhum gatilho
@@ -810,7 +834,7 @@ async function injectAll(force = false) {
         // Se o médico discutiu achado posterior (ex.: escavação aumentada suspeita de
         // glaucoma), o Gemini preenche dados.fundoscopia e ela prevalece; o template
         // normal só entra quando nada foi descrito no fundo.
-        fundoscopia: audioData?.dados?.fundoscopia || _fundoNormalSeguro()
+        fundoscopia: audioData?.dados?.fundoscopia || (_fundoSustentado ? _fundoNormalSeguro() : null)
       };
     } else if (!audioData?.dilatacaoDetectada &&
                (audioData?.dados?.biomicroscopia || audioData?.dados?.fundoscopia)) {
@@ -848,12 +872,16 @@ async function injectAll(force = false) {
     combinedData.examesNormais = {
       biomicroscopia: _bioExplicita ? getBiomicroscopiaComLente(_bioExplicita) : _bioNormalSeguro(),
       // null = nada a corrigir no fundo; a fundoscopia já injetada pelo gatilho permanece.
-      fundoscopia: audioData.dados.fundoscopia || null,
+      // Exceção: o gatilho da blefarite não escreve o fundo — se a fala o sustenta, entra aqui.
+      fundoscopia: audioData.dados.fundoscopia ||
+        (SessionFlags.blefariteInjetada && _fundoSustentado ? _fundoNormalSeguro() : null),
     };
     console.log('[ExamesNormais] Exame do gatilho corrigido —',
       [audioData?.dados?.biomicroscopia && 'biomicroscopia',
        audioData?.dados?.fundoscopia && 'fundoscopia'].filter(Boolean).join(' + '),
       'descrito(s) na consulta.');
+  } else if (audioData && !audioData.dilatacaoDetectada && SessionFlags.blefariteInjetada && _fundoSustentado) {
+    combinedData.examesNormais = { biomicroscopia: null, fundoscopia: _fundoNormalSeguro() };
   }
 
   // Se a supressão zerou os dois campos, não enviar o objeto vazio: `examesNormais`
@@ -997,6 +1025,10 @@ async function injectAll(force = false) {
   if (injectResp.readback) _recheckInjecao(combinedData, injectResp.readback);
 
   if (injectResp.success) {
+    if (combinedData.audio) {
+      await _concluirGuardada();
+      _avisarExameContraditorio(_dxAnterior, _dxPosterior, combinedData.examesNormais);
+    }
     // v5.1: surfacear warnings clínicos (campos que silenciosamente não
     // puderam ser preenchidos) sem bloquear o sucesso geral.
     if (Array.isArray(injectResp.warnings) && injectResp.warnings.length > 0) {
@@ -1033,6 +1065,7 @@ async function injectAll(force = false) {
         // CIDs que a fase 1 já lançou nesta ficha. A fase 2 os restaura para não
         // relançá-los (resetSession() zera a memória a cada gravação nova).
         cids: [..._cidsLancadosNaSessao],
+        exameNormal: { ..._exameNormalInjetado },
       };
       try {
         const _atualizado = _slotId ? await DilatacaoPausas.atualizar(_slotId, _patch) : null;
@@ -1051,6 +1084,7 @@ async function injectAll(force = false) {
       // meio da fase 2) NÃO consome — a transcrição da fase 1 ainda será
       // anexada quando a gravação da fase 2 terminar.
       try { await DilatacaoPausas.remover(_phase1Data.id); } catch (_e) { /* não-fatal */ }
+      try { await ConsultasGuardadas.removerPorDilatacao(_phase1Data.id); } catch (_e) { /* não-fatal */ }
       console.log('[InjectAll] Fase 2 concluída — pausa retomada removida da fila.');
     }
 
@@ -1081,7 +1115,11 @@ async function injectAll(force = false) {
     if (combinedData.audio && !isRecording && typeof lancarRemediosPendentes === 'function') {
       await lancarRemediosPendentes(tab, combinedData.audio.tipo);
     }
+    injectAll._cidPendente = true;
     setTimeout(() => {
+      injectAll._cidPendente = false;
+      // Outra consulta começou neste meio segundo: limpar aqui apagaria os dados dela.
+      if (_sessaoInjecao !== _sessaoConsulta) return;
       // Capturar campo de diagnóstico ANTES do clearAll (os valores são preservados,
       // mas garantir referência antes de qualquer side-effect)
       const cidField = combinedData.audio
@@ -1155,7 +1193,7 @@ async function injectAll(force = false) {
         || (novosCids.length && cidTarget?.value?.trim() ? cidTarget : null);
       if (activeField) {
         _startCidChain(); // início de cadeia — zera recusados e reagendados
-        setTimeout(() => handleSearchCid(activeField), 300);
+        setTimeout(() => { if (_sessaoInjecao === _sessaoConsulta) handleSearchCid(activeField); }, 300);
       }
     }, 500);
     return true;
@@ -1420,6 +1458,8 @@ function clearAll(options = { clearAudio: true, clearCamera: true }) {
       if (_warnBanner) _warnBanner.remove();
       _bioOrfaSnapshot = null;
       if (typeof limparRemediosCamera === 'function') limparRemediosCamera();
+      _exameNormalInjetado = { biomicroscopia: null, fundoscopia: null };
+      limparAvisosConsulta();
     }
 
     console.log('[ClearAll] Limpeza concluída', options);
@@ -1510,13 +1550,13 @@ async function _getShospTab() {
 async function injectExamesNormaisDirect() {
   const tab = await _getShospTab();
   if (!tab) { statusText.textContent = 'Gravando... (Shosp não encontrado)'; return; }
-  const response = await sendToTab(tab.id, {
-    action: 'injectExamesNormais',
-    data: {
-      biomicroscopia: getBiomicroscopiaComLente(BIOMICROSCOPIA_NORMAL),
-      fundoscopia: SessionFlags.fundoscopiaDetectada ? FUNDOSCOPIA_NORMAL : null,
-    },
-  });
+  const textos = {
+    biomicroscopia: getBiomicroscopiaComLente(BIOMICROSCOPIA_NORMAL),
+    fundoscopia: SessionFlags.fundoscopiaDetectada ? FUNDOSCOPIA_NORMAL : null,
+  };
+  // Marcado antes do envio: a análise pode terminar primeiro, e apagar confere o texto.
+  _exameNormalInjetado = textos;
+  const response = await sendToTab(tab.id, { action: 'injectExamesNormais', data: textos });
   if (response?.success) {
     statusText.textContent = 'Gravando... (exames injetados)';
     setTimeout(() => { if (isRecording) statusText.textContent = 'Gravando...'; }, 2000);
@@ -1532,11 +1572,12 @@ async function injectBlefariteDirect() {
     action: 'injectExamesNormais',
     data: {
       biomicroscopia: getBiomicroscopiaComLente(BIOMICROSCOPIA_BLEFARITE),
-      fundoscopia: FUNDOSCOPIA_NORMAL,
+      // O fundo não foi dito aqui; se a fala o sustentar, injectAll o escreve no fim.
+      fundoscopia: null,
     },
   });
   if (response?.success) {
-    statusText.textContent = 'Gravando... (blefarite + fundoscopia injetadas)';
+    statusText.textContent = 'Gravando... (biomicroscopia da blefarite injetada)';
     setTimeout(() => { if (isRecording) statusText.textContent = 'Gravando...'; }, 2000);
   } else {
     statusText.textContent = 'Gravando... (exame não injetado)';

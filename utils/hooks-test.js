@@ -46,7 +46,8 @@ var sessionStartTime = Date.now() - 600000;
 
 function injectExamesNormaisDirect()     { _injectCounts.exames++; }
 function injectBlefariteDirect()          { _injectCounts.blefarite++; }
-function injectReceitaOlhoIrritadoDirect(){ _injectCounts.olhoIrritado++; }
+var _olhoIrritadoRetorno = undefined;
+function injectReceitaOlhoIrritadoDirect(){ _injectCounts.olhoIrritado++; return _olhoIrritadoRetorno; }
 var _receitaOculosRetorno = undefined;
 var _blefTrat = [];
 var _blefTratRetorno = undefined;
@@ -176,6 +177,7 @@ function resetState() {
   ctx._receitaOculosRetorno = undefined;
   ctx._blefTrat = [];
   ctx._blefTratRetorno = undefined;
+  ctx._olhoIrritadoRetorno = undefined;
   ctx._atestadoComp = 0;
   ctx._atestadoCompRetorno = undefined;
   _timeoutCallbackQueue = [];
@@ -2424,9 +2426,11 @@ test('[BLEF-TRAT-5] não dispara: pressa, calázio, compressa negada; lubrifican
 });
 
 test('[BLEF-TRAT-6] um só disparo por consulta, compartilhado com olho irritado; falha deixa a receita à mão', () => {
-  // olho irritado já inseriu a mesma receita → tratamento não insere de novo
-  ctx._BRIDGE.HOOK_STATE.receitaOlhoIrritadoInjetada = true;
-  speakSemCaptura('faz compressa morna e lava os cilios com shampoo');
+  // olho irritado já inseriu a mesma receita (botão) → tratamento não insere de novo
+  speakSemCaptura('seu olho esta irritado');
+  imprimirAgora();
+  expect(ctx._injectCounts.olhoIrritado).toBe(1);
+  speakSemCaptura('seu olho esta irritado faz compressa morna e lava os cilios com shampoo');
   fimDaConsulta();
   expect(ctx._blefTrat.length).toBe(0);
 
@@ -2462,6 +2466,73 @@ test('[BLEF-TRAT-7] olho irritado não insere outra receita com a da blefarite p
   speakSemCaptura(t + ' seu olho esta irritado');
   expect(ctx._injectCounts.olhoIrritado).toBe(0);
   expect(ctx._blefTrat.length).toBe(1);
+});
+
+test('[OLHO-IRR-1] a receita de olho irritado espera o fim da consulta e sai uma vez só', () => {
+  speakSemCaptura('seu olho esta bem irritado');
+  flushTimeouts();
+  expect(ctx._injectCounts.olhoIrritado).toBe(0);
+  expect(ctx._receitaPendente.texto.includes('olho irritado')).toBe(true);
+  fimDaConsulta();
+  expect(ctx._injectCounts.olhoIrritado).toBe(1);
+  expect(ctx._receitaPendente).toBe(null);
+  expect(fimDaConsulta()).toBe(false);
+  expect(ctx._injectCounts.olhoIrritado).toBe(1);
+});
+
+test('[OLHO-IRR-2] orientação dita depois troca pela receita da blefarite, com a associação', () => {
+  const t = 'seu olho esta irritado';
+  speakSemCaptura(t);
+  speakSemCaptura(t + ' faz compressa morna lava os cilios com shampoo e pinga esse colirio tres vezes ao dia');
+  fimDaConsulta();
+  expect(ctx._injectCounts.olhoIrritado).toBe(0);
+  expect(ctx._blefTrat.join(',')).toBe('colirio');
+});
+
+test('[OLHO-IRR-3] associação dita sem compressa: a receita sem ela não sai sozinha', () => {
+  speakSemCaptura('seu olho esta irritado vou passar um colirio de antibiotico com corticoide');
+  expect(fimDaConsulta()).toBe(false);
+  expect(ctx._injectCounts.olhoIrritado).toBe(0);
+  expect(ctx._receitaPendente.rotulo).toBe('Imprimir assim mesmo');
+  // associação citada ANTES (uso anterior) não segura a receita
+  resetState();
+  speakSemCaptura('ja usou antibiotico com corticoide e parou' + ' conversa'.repeat(5) + ' seu olho esta irritado');
+  fimDaConsulta();
+  expect(ctx._injectCounts.olhoIrritado).toBe(1);
+});
+
+test('[OLHO-IRR-4] botão antecipa e avisa se o colírio vier depois; falha e dilatação deixam à mão', () => {
+  const t = 'seu olho esta irritado';
+  speakSemCaptura(t);
+  imprimirAgora();
+  expect(ctx._injectCounts.olhoIrritado).toBe(1);
+  const avisos = ctx._avisosReceita.length;
+  speakSemCaptura(t + ' faz compressa morna lava os cilios com shampoo e pinga esse colirio tres vezes ao dia');
+  fimDaConsulta();
+  expect(ctx._blefTrat.length).toBe(0);
+  expect(ctx._avisosReceita.length).toBe(avisos + 1);
+
+  resetState();
+  speakSemCaptura(t);
+  imprimirAgora();
+  speakSemCaptura(t + ' e vou passar um antibiotico com corticoide');
+  fimDaConsulta();
+  expect(ctx._avisosReceita.length).toBe(avisos + 2);
+
+  resetState();
+  ctx._olhoIrritadoRetorno = false;
+  speakSemCaptura(t);
+  fimDaConsulta();
+  expect(ctx._receitaPendente.rotulo).toBe('Tentar de novo');
+  expect(ctx._BRIDGE.HOOK_STATE.receitaOlhoIrritadoInjetada).toBe(false);
+
+  resetState();
+  speakSemCaptura(t);
+  ctx._BRIDGE.HOOK_STATE.dilatacaoDetectada = true;
+  expect(fimDaConsulta()).toBe(false);
+  ctx._BRIDGE.pausarReceitaBlefarite();
+  expect(ctx._injectCounts.olhoIrritado).toBe(0);
+  expect(ctx._receitaPendente.rotulo).toBe('Imprimir agora');
 });
 
 test('[BLEF-TRAT-8] caso real 2026-12-23: a receita espera a fala inteira e sai COM a associação dita minutos depois', () => {

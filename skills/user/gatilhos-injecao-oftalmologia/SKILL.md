@@ -49,7 +49,7 @@ Todo texto é **normalizado antes da comparação**:
 | `DILATACAO_COMMANDS` | Parada | Para gravação, omite conduta/tratamento | ✅ Sim |
 | `EXAMES_NORMAIS_COMMANDS` | Injeção direta | Injeta biomicroscopia + fundoscopia normais | ❌ Não |
 | `EXAME_BLEFARITE_COMMANDS` | Injeção direta | Injeta só a biomicroscopia da blefarite; o fundo normal entra no fim da consulta se a fala o sustenta (citou o fundo ou exames normais) | ❌ Não |
-| `OLHO_IRRITADO_COMMANDS` | Injeção direta | Injeta receita olho irritado | ❌ Não |
+| `OLHO_IRRITADO_COMMANDS` | Flag | Deixa a receita de olho irritado pronta; sai no fim da consulta ou em "Imprimir agora" | ❌ Não |
 | `RECEITA_OCULOS_COMMANDS` | Injeção direta | Copia Refração Dinâmica para Receita de óculos (proteção campo a campo) | ❌ Não |
 | `CATARATA_COMMANDS` | Flag passiva | Modifica lente na biomicroscopia → "catarata" | ❌ Não |
 | `LIO_COMMANDS` | Flag passiva | Modifica lente → "pseudofacia, LIO transparente..." | ❌ Não |
@@ -502,6 +502,10 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 'o senhor esta com o olho irritado', 'voce esta com o olho irritado',
 'olho esta bem irritado', 'olhos estao irritados'
 ```
+
+> **v5.1.18:** a receita não sai mais na hora da frase. Espera o fim da consulta, com o mesmo quadro
+> da blefarite. Orientação de blefarite dita na consulta a substitui; se depois da frase foi dita a
+> associação de antibiótico + corticoide, não sai sozinha (o modelo não a contém). Testes `[OLHO-IRR-1..4]`, `[RECEITA-4]`.
 
 ### RECEITA_OCULOS_COMMANDS
 ```

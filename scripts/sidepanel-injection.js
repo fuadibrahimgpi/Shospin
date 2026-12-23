@@ -1648,19 +1648,22 @@ async function injectBiomicroscopiaManual(textoBio) {
   return { ok: false, error: response.error || 'Biomicroscopia não foi injetada.' };
 }
 
+/** @returns {Promise<boolean>} true se a receita entrou (false → "Tentar de novo") */
 async function injectReceitaOlhoIrritadoDirect() {
+  const pref = isRecording ? 'Gravando...' : 'Processando...';
   const tab = await _getShospTab();
-  if (!tab) { statusText.textContent = 'Gravando... (Shosp não encontrado)'; return; }
+  if (!tab) { statusText.textContent = `${pref} (Shosp não encontrado)`; return false; }
   const response = await sendToTab(tab.id, {
     action: 'injectReceitaOlhoIrritado',
     data: { receita: RECEITA_OLHO_IRRITADO },
   });
-  if (response?.success) {
-    statusText.textContent = 'Gravando... (receita injetada e impressa)';
-    setTimeout(() => { if (isRecording) statusText.textContent = 'Gravando...'; }, 3000);
-  } else {
-    statusText.textContent = 'Gravando... (receita não injetada)';
-  }
+  const entrou = !!(response && response.success);
+  if (!entrou) console.warn('[ReceitaOlhoIrritado] Não inserida — motivo:', (response && (response.reason || response.error)) || response || 'sem resposta');
+  statusText.textContent = entrou
+    ? `${pref} (receita de olho irritado inserida${response.impresso ? ' e impressa' : ''})`
+    : `${pref} (receita de olho irritado não inserida)`;
+  setTimeout(() => { if (isRecording) statusText.textContent = 'Gravando...'; }, 3000);
+  return entrou;
 }
 
 /** Receita que ainda não saiu: mostra qual é e o botão para imprimir antes da hora. */

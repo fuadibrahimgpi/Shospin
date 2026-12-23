@@ -162,6 +162,25 @@ teste('[RECEITA-3] SHOSP que não aceita: a receita fica à mão e some na consu
   ok(!p.botao('Tentar de novo') && !p.botao('Imprimir agora'), 'receita anterior apareceu na consulta nova');
 });
 
+teste('[RECEITA-4] olho irritado: só vai ao SHOSP quando a gravação para; falha deixa à mão', async () => {
+  const p = montarPainel();
+  const saidas = () => p.enviadas.filter(m => m.action === 'injectReceitaOlhoIrritado').length;
+  const normal = p.responder;
+  p.responder = (m) => (m.action === 'injectReceitaOlhoIrritado' ? { success: false } : normal(m));
+  await p.gravar();
+  ouvir(p, 'seu olho esta irritado');
+  await espera(50);
+  ok(saidas() === 0, 'saiu no meio da fala');
+  ok(p.botao('Imprimir agora'), 'sem botão para antecipar');
+  await p.parar('seu olho esta irritado ate mais tchau');
+  ok(saidas() === 1, 'não saiu no fim');
+  ok(p.botao('Tentar de novo'), 'a falha não deixou a receita à mão');
+  p.responder = normal;
+  await p.botao('Tentar de novo').clicar();
+  await espera(50);
+  ok(saidas() === 2 && !p.botao('Tentar de novo'), 'a nova tentativa não funcionou');
+});
+
 // ── TROCA DE PACIENTE ───────────────────────────────────────────────────────
 
 teste('[CONS-1] gravação nova durante a análise: nada da anterior vai ao SHOSP nem às flags da nova', async () => {

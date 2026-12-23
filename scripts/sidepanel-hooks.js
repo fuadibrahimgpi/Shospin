@@ -96,7 +96,8 @@ function _comRetentativaAtestadoComparecimento(resultado) {
 // Só sai no FIM da consulta, com tudo o que o médico disse (caso real 2026-12-23: a
 // receita saiu 12s depois da orientação e a associação foi ditada em seguida). Enquanto
 // ele fala, o painel mostra qual receita está pronta e oferece "Imprimir agora".
-let _receitaBlefaritePendente = null; // variante: 'simples'|'colirio'|'higiene' (+ '_gel')
+// A do olho irritado segue a mesma regra; orientação de blefarite dita na consulta a substitui.
+let _receitaBlefaritePendente = null; // 'simples'|'colirio'|'higiene' (+ '_gel') ou 'olho_irritado'
 // Muda a cada consulta: a resposta atrasada do SHOSP não mexe na consulta seguinte.
 let _receitaBlefariteGeracao = 0;
 
@@ -127,6 +128,20 @@ function _trechoTratamentoBlefarite(text) {
   }
 }
 
+/** Associação dita depois do "olho irritado": o modelo padrão dele não a contém. */
+function _associacaoDepoisDoOlhoIrritado(text) {
+  const t = normalizeText(typeof text === 'string' ? text : '');
+  const idx = OLHO_IRRITADO_COMMANDS.map(c => t.indexOf(c)).filter(i => i >= 0);
+  return idx.length > 0 && _varianteTratamentoBlefarite(t.slice(Math.min(...idx))) === 'colirio';
+}
+
+/** Frase do olho irritado ouvida: deixa a receita padrão pronta para o fim da consulta. */
+function _armarReceitaOlhoIrritado() {
+  console.log('[Hook] Olho irritado detectado; a receita sai no fim da consulta');
+  _receitaBlefaritePendente = 'olho_irritado';
+  _mostrarReceitaBlefarite('Sai no fim da consulta.');
+}
+
 function _descricaoReceitaBlefarite(variante) {
   const produto = /_gel$/.test(variante) ? 'gel de higiene' : 'xampu infantil';
   if (/^higiene/.test(variante)) return `${produto} e lubrificante, sem compressa`;
@@ -137,7 +152,10 @@ function _descricaoReceitaBlefarite(variante) {
 
 function _mostrarReceitaBlefarite(aviso, rotulo) {
   if (typeof mostrarReceitaPendente !== 'function') return;
-  mostrarReceitaPendente(`Receita da blefarite: ${_descricaoReceitaBlefarite(_receitaBlefaritePendente)}. ${aviso}`,
+  const qual = _receitaBlefaritePendente === 'olho_irritado'
+    ? 'Receita de olho irritado: modelo padrão, SEM o colírio de antibiótico + corticoide'
+    : `Receita da blefarite: ${_descricaoReceitaBlefarite(_receitaBlefaritePendente)}`;
+  mostrarReceitaPendente(`${qual}. ${aviso}`,
     rotulo || 'Imprimir agora', imprimirReceitaBlefariteAgora);
 }
 
@@ -167,13 +185,17 @@ function _executarReceitaBlefaritePendente(origem) {
   _receitaBlefaritePendente = null;
   _esconderReceitaBlefarite();
   SessionFlags.receitaBlefariteInjetada = true;
-  SessionFlags.receitaBlefariteVariante = variante;
-  console.log(`[Hook] Receita da blefarite disparada (${origem}) — variante: ${variante}`);
+  // A do olho irritado conta como 'simples': colírio ou gel ditos depois geram o aviso.
+  const olhoIrritado = variante === 'olho_irritado';
+  SessionFlags.receitaOlhoIrritadoInjetada = olhoIrritado;
+  SessionFlags.receitaBlefariteVariante = olhoIrritado ? 'simples' : variante;
+  console.log(`[Hook] Receita disparada (${origem}) — variante: ${variante}`);
   let r;
-  try { r = injectReceitaBlefariteDirect(variante); } catch (e) { r = false; }
+  try { r = olhoIrritado ? injectReceitaOlhoIrritadoDirect() : injectReceitaBlefariteDirect(variante); } catch (e) { r = false; }
   const conferir = (ok) => {
     if (ok !== false || geracao !== _receitaBlefariteGeracao) return;
     SessionFlags.receitaBlefariteInjetada = false;
+    SessionFlags.receitaOlhoIrritadoInjetada = false;
     _receitaBlefaritePendente = variante;
     _mostrarReceitaBlefarite('Não entrou no SHOSP.', 'Tentar de novo');
   };
@@ -226,10 +248,18 @@ function _avisarReceitaBlefariteMudou(varianteNova) {
 function flushReceitaBlefaritePendente(textoFinal) {
   const v = _varianteDaFala(textoFinal);
   if (SessionFlags.receitaBlefariteInjetada) {
-    if (v && !SessionFlags.receitaBlefariteAvisada) _avisarReceitaBlefariteMudou(v);
+    const nova = v || (SessionFlags.receitaOlhoIrritadoInjetada && _associacaoDepoisDoOlhoIrritado(textoFinal) ? 'colirio' : null);
+    if (nova && !SessionFlags.receitaBlefariteAvisada) _avisarReceitaBlefariteMudou(nova);
     return false;
   }
-  if (SessionFlags.receitaOlhoIrritadoInjetada || SessionFlags.dilatacaoDetectada) return false;
+  if (SessionFlags.dilatacaoDetectada) return false;
+  if (!v && _receitaBlefaritePendente === 'olho_irritado') {
+    if (_associacaoDepoisDoOlhoIrritado(textoFinal)) {
+      _mostrarReceitaBlefarite('Não saiu: você falou desse colírio, e este modelo não o contém.', 'Imprimir assim mesmo');
+      return false;
+    }
+    return _executarReceitaBlefaritePendente('fim da consulta');
+  }
   if (!v && _receitaBlefaritePendente) {
     _mostrarReceitaBlefarite('Não saiu: a fala final deixou dúvida sobre o tratamento.');
     return false;
@@ -375,17 +405,13 @@ const VOICE_HOOKS = [
 
   {
     id: 'olho_irritado',
-    type: 'inject',
+    // Tipo 'flag': só deixa a receita pronta; sai no fim da consulta ou no botão.
+    type: 'flag',
     priority: 20,
     commands: OLHO_IRRITADO_COMMANDS,
     // Mesma receita do tratamento da blefarite: um só disparo por consulta.
-    guard: (s) => s.receitaOlhoIrritadoInjetada || s.receitaBlefariteInjetada || !!_receitaBlefaritePendente,
-    inject: () => injectReceitaOlhoIrritadoDirect(),
-    onMatch: (text, s) => {
-      s.receitaOlhoIrritadoInjetada = true;
-      s.lastTriggerTime = Date.now();
-      return { statusMessage: 'Olho irritado! Injetando receita...', statusColor: '#dc2626' };
-    },
+    guard: (s) => s.receitaBlefariteInjetada || !!_receitaBlefaritePendente,
+    onMatch: () => { _armarReceitaOlhoIrritado(); return null; },
   },
 
   {
@@ -423,7 +449,7 @@ const VOICE_HOOKS = [
     priority: 22,
     commands: [],
     matcher: (src) => ClinicalTriggers.detectaTratamentoBlefariteNaFala(src),
-    guard: (s) => s.receitaBlefariteInjetada || s.receitaOlhoIrritadoInjetada,
+    guard: (s) => s.receitaBlefariteInjetada,
     onMatch: (text) => { _armarReceitaBlefarite(text); return null; },
   },
 

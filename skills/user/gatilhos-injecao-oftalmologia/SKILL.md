@@ -495,6 +495,12 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > `LENTE_LIMPA_COMMANDS` continua sendo o override definitivo: dito "a lente está limpa",
 > a opacidade não dispara mais naquela sessão.
 
+### STOP_AGRADECIMENTO_COMMANDS (v5.1.19)
+> "obrigado"/"obrigada" no FIM da fala. Só encerra com conduta e tratamento já ditos e 12 s sem
+> nenhuma fala; palavra nova cancela. "tá bom, obrigado" está em `STOP_COMMANDS_CURTOS` (2 s).
+> Orientação de blefarite ou "vou deixar/passar um colírio..." já satisfaz o gate de captura.
+> Casos reais de 2026-12-23. Testes `[V5119-1..4]`.
+
 ### OLHO_IRRITADO_COMMANDS
 ```
 'seu olho esta bem irritado', 'seu olho esta irritado',
@@ -552,8 +558,11 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > Sem frase decorada: `ClinicalTriggers.detectaTratamentoBlefariteNaFala` reconhece as
 > ORIENTAÇÕES — compressa + xampu/shampoo/higiene/lavar ou limpar os cílios (calázio/terçol
 > sem blefarite e compressa negada não contam; "com pressas" é corrigido para compressa).
-> Hook tipo flag: só deixa a receita **pronta** (v5.1.17; antes saía 12 s depois). Ela sai no
-> **fim da consulta** (`flushReceitaBlefaritePendente`, no `onstop`), decidida pela fala inteira;
+> Hook tipo flag: deixa a receita **pronta**. Desde a v5.1.19 ela sai no **fim da descrição do
+> tratamento** (`_acompanharDescricao`), sem esperar o fim da consulta: 6 s sem palavra de tratamento
+> se o colírio já foi dito ou houve frase de fechamento ("tá bom?", "qualquer coisa", "retorno em");
+> 25 s sem isso. Palavra nova, mesmo provisória, recomeça a contagem. Colírio citado sem dizer qual
+> segura até o fim da consulta (`flushReceitaBlefaritePendente`), que segue como rede de segurança;
 > o painel mostra qual é, com ou sem colírio, e o botão **Imprimir agora** antecipa. Na pausa de
 > dilatação não sai sozinha; se o SHOSP falhar, fica "Tentar de novo". Nova consulta apaga. Insere o
 > TEXTO PADRÃO do SHOSP pelo nome exato (`RECEITA_BLEFARITE_MODELOS`):
@@ -574,7 +583,7 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > conferido na lista do SHOSP em 2026-12-15; `data.modelo` também aceita lista de grafias).
 > Não vale com compressa válida na mesma orientação (pacote completo), lubrificante negado,
 > relato do que já usa ("está usando higiene e lubrificante") ou colírio de antibiótico +
-> corticoide. Também sai no fim da consulta; mesma impressão e disparo único. Testes `[BLEF-HIG-1..4]`, `[REC-BLEF-HIG-1]`.
+> corticoide. Sai no mesmo momento; mesma impressão e disparo único. Testes `[BLEF-HIG-1..4]`, `[REC-BLEF-HIG-1]`.
 
 ### Declaração de comparecimento (hook `declaracao_comparecimento`, rev. 2026-12-23)
 > **Só a fala de intenção do médico** (pedido dele: "fica mais seguro"): "vou fazer sua

@@ -195,7 +195,14 @@ const STOP_COMMANDS_CURTOS = [
   'ate mais',
   'ate logo',
   'tchau',
+  // caso real 2026-12-23: "qualquer coisa a gente conversa ta bom obrigado" não encerrou
+  'ta bom obrigado',
+  'ta bom obrigada',
 ];
+
+// Agradecimento solto no fim da fala: também ocorre no meio da consulta, por isso o hook
+// exige captura e um silêncio bem maior antes de encerrar.
+const STOP_AGRADECIMENTO_COMMANDS = ['obrigado', 'obrigada'];
 
 // ============================================================================
 // STOP_COMMANDS_ANCORADOS — encerramentos que também são ditado de conduta
@@ -1084,6 +1091,12 @@ function matchReceitaOculosFlex(src) {
 function corrigirCompressaVoz(norm) {
   if (typeof norm !== 'string' || !norm) return norm || '';
   let t = norm.replace(/\bcom\s+pressas\b/g, 'compressas');
+  // "de comprar essa morna" (log 2026-12-23) e a compressa dita sem o nome: água morna
+  // por alguns minutos sobre o olho.
+  t = t.replace(/\bcomprar?\s+essa\s+(?=morna|quente|de\s+agua)/g, 'compressa ');
+  if (!/\bcompressas?\b/.test(t)) {
+    t = t.replace(/\b(?=(?:(?:dois|tres|cinco|[2-9]|10)\s+minut\w+\s+(?:\w+\s+){0,6}(?:morn[ao]|quente)|(?:agua\s+)?morn[ao]\s+(?:\w+\s+){0,8}(?:dois|tres|cinco|[2-9]|10)\s+minut\w+)\b)/, 'compressa ');
+  }
   t = t.replace(/\bcom\s+pressa\b/g, (m, off, all) => {
     const viz = all.slice(Math.max(0, off - 60), off + m.length + 60);
     return /higiene|xampu|shampoo|shampu|lubrific|morna|morno|agua|cilio|palpebr/.test(viz) ? 'compressa' : m;
@@ -1146,6 +1159,33 @@ function detectaTratamentoBlefariteNaFala(text) {
     achados.push({ idx, label: _comProdutoHigiene('higiene', janela) });
   }
   return achados.sort((a, b) => a.idx - b.idx);
+}
+
+// Palavras que mostram que a descrição do tratamento ainda está em curso.
+const TRAT_DESCRICAO_RE = /\b(?:compressas?|morn[ao]s?|algodao|gazes?|xampu|shampoo|shampu|gel|gelzinho|higien\w*|sabonete|espum\w*|enxag\w*|massag\w*|lav(?:a|ar|e|ando)|limp(?:a|ar|e|ando)|cilios?|palpebras?|ping\w*|gotas?|gotinhas?|colirios?|pomadas?|remedios?|lubrific\w*|lagrimas?|omega|capsulas?|comprimidos?|antibiotic\w*|cortic\w*|associacao|vezes|horas|semanas)\b/g;
+// Frases com que o médico fecha a explicação.
+const TRAT_FECHO_RE = /\b(?:qualquer (?:coisa|duvida)|alguma (?:duvida|pergunta)|entendeu|ta (?:bom|certo|joia)|combinado|(?:e|so) isso|retorno|vol(?:ta|te|tar) (?:em|daqui)|vou (?:\w+ ){0,3}(?:fazer|imprimir|dar|entregar) (?:\w+ ){0,3}receita|boas festas|feliz natal|tchau|ate (?:mais|logo)|obrigad[oa])\b/;
+
+/**
+ * Em que pé está a descrição do tratamento da blefarite, a partir da 1ª orientação.
+ * @param {string} text fala com o texto provisório
+ * @returns {{ouvido:string, fechou:boolean, colirioIndefinido:boolean}} ouvido = palavras
+ *   de tratamento já ditas (se muda, ele ainda descreve); fechou = frase de fechamento
+ *   depois da última; colirioIndefinido = citou um colírio que não é o lubrificante
+ */
+function situacaoDescricaoTratamento(text) {
+  const norm = corrigirCompressaVoz(normalizeText(text || ''));
+  const ini = (detectaTratamentoBlefariteNaFala(norm)[0] || { idx: 0 }).idx;
+  const t = norm.slice(ini);
+  const ditas = [...t.matchAll(TRAT_DESCRICAO_RE)];
+  const ultima = ditas[ditas.length - 1];
+  const resto = ultima ? t.slice(ultima.index + ultima[0].length) : t;
+  const colirioIndefinido = [...t.matchAll(/\bcolirios?\b/g)].some(m => {
+    const antes = t.slice(Math.max(0, m.index - 30), m.index);
+    const volta = antes + t.slice(m.index, m.index + 50);
+    return !BLEF_TRAT_NAO_E_COLIRIO_RE.test(volta) && !/\b(?:nao|sem|parar?|pare|suspend\w*)\b(?:\s+\w+){0,3}\s*$/.test(antes);
+  });
+  return { ouvido: ditas.map(m => m[0]).join(' '), fechou: TRAT_FECHO_RE.test(resto), colirioIndefinido };
 }
 
 // Produto da higiene: GEL no lugar do xampu infantil (pedido do médico,
@@ -1662,8 +1702,17 @@ function detectaTratamentoNaFala(text) {
  * @param {string} text - transcrição (com ou sem acentos)
  * @returns {{conduta: boolean, tratamento: boolean, ok: boolean}}
  */
+// Médico prescrevendo ("vou deixar um colirio lubrificante"): conta como conduta e
+// tratamento. O colírio de dilatar ou anestesiar, usado no exame, não conta.
+const PRESCRICAO_FALADA_RE = /\b(?:vou|vamos)\s+(?:\w+\s+){0,3}(?:passar|deixar|receitar|prescrever)\s+(?:\w+\s+){0,5}?(?:colirios?|pomadas?|remedios?|lubrificantes?|lagrimas?|gel|vitaminas?|omega)\b(?!(?:\s+\w+){0,5}\s+(?:dilat|anestes))/;
+
 function checkCondutaTratamentoCaptados(text) {
   const norm = normalizeText(text);
+  // Caso real 2026-12-23: compressa, gel, colírio e ômega 3 orientados, e a despedida
+  // foi bloqueada por "falta ditar CONDUTA".
+  if (PRESCRICAO_FALADA_RE.test(norm) || detectaTratamentoBlefariteNaFala(norm).length > 0) {
+    return { conduta: true, tratamento: true, ok: true };
+  }
   const conduta    = !STOP_GATE.exigirConduta    || detectaCondutaNaFala(norm);
   // Conduta REFRATIVA satisfaz o requisito de tratamento: consulta de refração
   // pura não tem tratamento a ditar — a receita de óculos resolve a consulta.
@@ -1864,6 +1913,7 @@ const ClinicalTriggers = {
   normalizeText,
   STOP_COMMANDS,
   STOP_COMMANDS_CURTOS,
+  STOP_AGRADECIMENTO_COMMANDS,
   STOP_COMMANDS_ANCORADOS,
   STOP_FORCAR_COMMANDS,
   STOP_SAUDACAO_COMMANDS,
@@ -1887,6 +1937,7 @@ const ClinicalTriggers = {
   matchDespedidaRecepcao,
   corrigirCompressaVoz,
   detectaTratamentoBlefariteNaFala,
+  situacaoDescricaoTratamento,
   gelHigieneNaFala,
   detectaPedidoDeclaracaoComparecimento,
   ehPerguntaDeclaracaoComparecimento,

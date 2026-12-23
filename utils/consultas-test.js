@@ -116,14 +116,14 @@ const casos = [];
 const teste = (nome, fn) => casos.push({ nome, fn });
 const ok = (cond, msg) => { if (!cond) throw new Error(msg); };
 
-// ── RECEITA DA BLEFARITE NO FIM DA CONSULTA (v5.1.17) ────────────────────────
+// ── RECEITA DA BLEFARITE NO FIM DA DESCRIÇÃO (v5.1.19) ────────────────────────
 
 const ORIENTACAO = 'faz compressa morna em seguida um gel de higiene poe na ponta do dedo massageia e enxagua';
 const ouvir = (p, fala) => p.run(`(() => { const r = [{ transcript: ${JSON.stringify(fala)} }]; r.isFinal = true;
   speechRecognition.onresult({ resultIndex: 0, results: [r] }); })()`);
 const receitas = (p) => p.enviadas.filter(m => m.action === 'injectReceitaTextoPadrao').map(m => m.data.modelo);
 
-teste('[RECEITA-1] a receita só vai ao SHOSP quando a gravação para, já com o colírio dito depois', async () => {
+teste('[RECEITA-1] a gravação para logo depois da descrição: a receita sai no fim, já com o colírio dito depois', async () => {
   const p = montarPainel();
   await p.gravar();
   ouvir(p, ORIENTACAO);
@@ -135,6 +135,20 @@ teste('[RECEITA-1] a receita só vai ao SHOSP quando a gravação para, já com 
   await p.parar(ORIENTACAO + ' ' + resto + ' boas festas tchau');
   ok(receitas(p).join() === 'BLF BLG MXT CRM OMG', 'receita errada: ' + receitas(p));
   ok(!p.botao('Imprimir agora'), 'o botão ficou na tela');
+});
+
+teste('[RECEITA-5] terminou de descrever: a receita sai durante a gravação e o fim não repete', async () => {
+  const p = montarPainel();
+  await p.gravar();
+  const fala = ORIENTACAO + ' e pinga esse colirio tres vezes ao dia por tres semanas';
+  ouvir(p, fala);
+  await espera(3000);
+  ok(receitas(p).length === 0, 'não esperou a descrição terminar');
+  await espera(3500);
+  ok(p.run('isRecording'), 'deveria seguir gravando');
+  ok(receitas(p).join() === 'BLF BLG MXT CRM OMG', 'receita errada: ' + receitas(p));
+  await p.parar(fala + ' ate mais tchau');
+  ok(receitas(p).length === 1, 'saiu duas vezes');
 });
 
 teste('[RECEITA-2] "Imprimir agora" antecipa e o fim da consulta não repete', async () => {

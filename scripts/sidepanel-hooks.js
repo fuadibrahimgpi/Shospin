@@ -93,9 +93,19 @@ function _comRetentativaAtestadoComparecimento(resultado) {
 }
 
 // ── RECEITA DA BLEFARITE ────────────────────────────────────────────────────
-// Só sai no FIM da consulta, com tudo o que o médico disse (caso real 2026-12-23: a
-// receita saiu 12s depois da orientação e a associação foi ditada em seguida). Enquanto
-// ele fala, o painel mostra qual receita está pronta e oferece "Imprimir agora".
+// Sai quando o médico TERMINA de descrever o tratamento, sem esperar o fim da consulta
+// (pedido de 2026-12-23), e nunca no meio dele: no mesmo dia um prazo fixo de 12s, contado
+// da 1ª orientação, imprimiu sem a associação que ele ditava em seguida. O prazo agora conta
+// da última palavra de tratamento ouvida (inclusive no texto provisório) e depende do que
+// ainda pode faltar. O fim da consulta e "Imprimir agora" continuam valendo.
+const RECEITA_ESPERA_COMPLETA_MS  = 6000;   // colírio já dito, ou frase de fechamento
+const RECEITA_ESPERA_SEM_FECHO_MS = 25000;  // sem colírio nem fechamento: pode faltar algo
+const RECEITA_TETO_COMPLETA_MS    = 30000;  // colírio já dito: conversa longa não adia mais
+let _receitaTimer = null;
+let _receitaSituacao = '';      // o que já foi ouvido; mudou, a contagem recomeça
+let _receitaFala = '';          // última fala, com o texto provisório
+let _receitaCompletaDesde = 0;
+let _receitaFalhou = false;     // SHOSP recusou: não repete sozinha no meio da consulta
 // A do olho irritado segue a mesma regra; orientação de blefarite dita na consulta a substitui.
 let _receitaBlefaritePendente = null; // 'simples'|'colirio'|'higiene' (+ '_gel') ou 'olho_irritado'
 // Muda a cada consulta: a resposta atrasada do SHOSP não mexe na consulta seguinte.
@@ -165,6 +175,9 @@ function _esconderReceitaBlefarite() {
 
 /** Consulta descartada ou trocada: esquece a receita que ainda não saiu. */
 function cancelarReceitaBlefaritePendente() {
+  _pararContagemReceita();
+  _receitaCompletaDesde = 0;
+  _receitaFalhou = false;
   _receitaBlefaritePendente = null;
   _receitaBlefariteGeracao++;
   _esconderReceitaBlefarite();
@@ -172,6 +185,7 @@ function cancelarReceitaBlefaritePendente() {
 
 /** Pausa de dilatação: a receita não sai sozinha, mas continua à mão no painel. */
 function pausarReceitaBlefarite() {
+  _pararContagemReceita();
   if (_receitaBlefaritePendente) {
     _mostrarReceitaBlefarite('Não saiu, por causa da pausa para dilatar. Antes de imprimir, confira se a ficha aberta é a deste paciente.');
   }
@@ -179,6 +193,7 @@ function pausarReceitaBlefarite() {
 
 /** Insere e imprime a receita pendente. Se falhar, ela continua à mão no painel. */
 function _executarReceitaBlefaritePendente(origem) {
+  _pararContagemReceita();
   if (!_receitaBlefaritePendente) return false;
   const variante = _receitaBlefaritePendente;
   const geracao = _receitaBlefariteGeracao;
@@ -196,6 +211,7 @@ function _executarReceitaBlefaritePendente(origem) {
     if (ok !== false || geracao !== _receitaBlefariteGeracao) return;
     SessionFlags.receitaBlefariteInjetada = false;
     SessionFlags.receitaOlhoIrritadoInjetada = false;
+    _receitaFalhou = true;
     _receitaBlefaritePendente = variante;
     _mostrarReceitaBlefarite('Não entrou no SHOSP.', 'Tentar de novo');
   };
@@ -215,14 +231,47 @@ function imprimirReceitaBlefariteAgora() {
 /** Orientação ouvida: deixa a receita pronta, ou atualiza a que já estava. */
 function _armarReceitaBlefarite(text) {
   const v = _varianteDaFala(text);
+  _acompanharDescricao(text, v);
   if (!v || v === _receitaBlefaritePendente) return;
-  console.log(`[Hook] Tratamento da blefarite ${_receitaBlefaritePendente ? `mudou: ${_receitaBlefaritePendente} → ${v}` : `detectado — variante ${v}`}; a receita sai no fim da consulta | trecho: "${_trechoTratamentoBlefarite(text)}"`);
+  console.log(`[Hook] Tratamento da blefarite ${_receitaBlefaritePendente ? `mudou: ${_receitaBlefaritePendente} → ${v}` : `detectado — variante ${v}`}; a receita sai quando a descrição terminar | trecho: "${_trechoTratamentoBlefarite(text)}"`);
   _receitaBlefaritePendente = v;
-  _mostrarReceitaBlefarite('Sai no fim da consulta.');
+  _mostrarReceitaBlefarite('Sai assim que você terminar de descrever o tratamento.');
+}
+
+function _pararContagemReceita() {
+  if (_receitaTimer) clearTimeout(_receitaTimer);
+  _receitaTimer = null;
+  _receitaSituacao = '';
+}
+
+/** Conta o tempo desde a última palavra de tratamento; esgotado, a descrição terminou. */
+function _acompanharDescricao(text, v) {
+  _receitaFala = text;
+  if (!v || _receitaFalhou || SessionFlags.dilatacaoDetectada) { _pararContagemReceita(); return; }
+  const d = ClinicalTriggers.situacaoDescricaoTratamento(text);
+  const completa = /^colirio/.test(v);
+  if (!completa) _receitaCompletaDesde = 0;
+  else if (!_receitaCompletaDesde) _receitaCompletaDesde = Date.now();
+  const situacao = [v, d.ouvido, d.fechou, d.colirioIndefinido].join('|');
+  if (situacao === _receitaSituacao) return;
+  _pararContagemReceita();
+  _receitaSituacao = situacao;
+  // Citou um colírio e ainda não disse qual: sem isso não se sabe a receita.
+  if (!completa && d.colirioIndefinido) return;
+  let espera = completa || d.fechou ? RECEITA_ESPERA_COMPLETA_MS : RECEITA_ESPERA_SEM_FECHO_MS;
+  if (completa) espera = Math.max(0, Math.min(espera, _receitaCompletaDesde + RECEITA_TETO_COMPLETA_MS - Date.now()));
+  _receitaTimer = setTimeout(() => {
+    _receitaTimer = null;
+    if (!isRecording || SessionFlags.receitaBlefariteInjetada || SessionFlags.dilatacaoDetectada) return;
+    const atual = _varianteDaFala(_receitaFala);
+    if (!atual) return;
+    _receitaBlefaritePendente = atual;
+    _executarReceitaBlefaritePendente('fim da descrição');
+  }, espera);
 }
 
 /**
- * A receita já saiu pelo botão e a fala seguinte mudou a orientação. Não insere nem
+ * A receita já saiu e a fala seguinte mudou a orientação. Não insere nem
  * imprime de novo: avisa, uma vez, para o médico conferir a receita antes de entregar.
  */
 function _avisarReceitaBlefariteMudou(varianteNova) {
@@ -241,12 +290,21 @@ function _avisarReceitaBlefariteMudou(varianteNova) {
   return true;
 }
 
+/** Falou de higiene ou compressa e nenhuma receita foi reconhecida: guarda o trecho no console. */
+function _registrarTratamentoSemReceita(text) {
+  const t = normalizeText(typeof text === 'string' ? text : '');
+  const i = t.search(/compress|xampu|shampoo|gel de higiene|higiene palpebr|espuma/);
+  if (i >= 0) console.log(`[Hook] Tratamento citado, receita não reconhecida | trecho: "${t.slice(Math.max(0, i - 300), i + 500)}"`);
+}
+
 /**
  * Fim da consulta: decide a receita pela fala inteira e a insere. Também vale para a
  * orientação dita junto da despedida, quando os gatilhos já não rodam.
  */
 function flushReceitaBlefaritePendente(textoFinal) {
+  _pararContagemReceita();
   const v = _varianteDaFala(textoFinal);
+  if (!v) _registrarTratamentoSemReceita(textoFinal);
   if (SessionFlags.receitaBlefariteInjetada) {
     const nova = v || (SessionFlags.receitaOlhoIrritadoInjetada && _associacaoDepoisDoOlhoIrritado(textoFinal) ? 'colirio' : null);
     if (nova && !SessionFlags.receitaBlefariteAvisada) _avisarReceitaBlefariteMudou(nova);
@@ -442,15 +500,15 @@ const VOICE_HOOKS = [
   {
     // Tratamento da blefarite pelas orientações dadas (compressa + xampu/gel; com
     // colírio 3x/dia ou antibiótico + corticoide → modelo com colírio). Tipo 'flag':
-    // só deixa a receita pronta; ela sai em flushReceitaBlefaritePendente (fim da
-    // consulta) ou no botão. Um só disparo por consulta, compartilhado com o olho irritado.
+    // só deixa a receita pronta; ela sai em _acompanharDescricao (fim da descrição),
+    // no botão ou no fim da consulta. Um só disparo por consulta, compartilhado com o olho irritado.
     id: 'tratamento_blefarite',
     type: 'flag',
     priority: 22,
     commands: [],
     matcher: (src) => ClinicalTriggers.detectaTratamentoBlefariteNaFala(src),
     guard: (s) => s.receitaBlefariteInjetada,
-    onMatch: (text) => { _armarReceitaBlefarite(text); return null; },
+    onMatch: (text, _s, _cmd, atual) => { _armarReceitaBlefarite(atual || text); return null; },
   },
 
   {
@@ -627,6 +685,30 @@ const VOICE_HOOKS = [
       s.consultaEncerradaDetectada = true;
       console.log('[Hook] STOP curto detectado (aguardando confirmação por silêncio)');
       return { statusMessage: 'Despedida detectada! Parando em 2s — fale para cancelar', statusColor: '#16a34a' };
+    },
+    onCancel: (s) => {
+      s.consultaEncerradaDetectada = false;
+    },
+  },
+
+  {
+    // "muito obrigado viu", "ta bom obrigado": só encerra depois do tratamento ou da
+    // conduta e com 12 s sem mais nenhuma fala; qualquer palavra nova cancela.
+    id: 'stop_agradecimento',
+    type: 'stop',
+    priority: 99,
+    commands: STOP_AGRADECIMENTO_COMMANDS,
+    cooldown: 0,
+    endAnchored: true,
+    minSessionMs: 60000,
+    stopDelay: 12000,
+    // Agradecimento não é despedida: sem captura, não avisa nem gasta a válvula de escape.
+    ignorarFim: (src) => !ClinicalTriggers.checkCondutaTratamentoCaptados(src).ok,
+    guard: (s) => s.consultaEncerradaDetectada,
+    onMatch: (text, s) => {
+      s.consultaEncerradaDetectada = true;
+      console.log('[Hook] STOP agradecimento detectado (aguardando 12 s de silêncio)');
+      return { statusMessage: 'Parece o fim da consulta. Parando em 12s — fale para cancelar', statusColor: '#16a34a' };
     },
     onCancel: (s) => {
       s.consultaEncerradaDetectada = false;

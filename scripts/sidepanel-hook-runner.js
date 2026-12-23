@@ -351,6 +351,10 @@ function _maybeCancelAnchoredStop(normalizedCurrent) {
   if (idx !== -1) {
     const tail = normalizedCurrent.slice(idx + cmd.length);
     if (ClinicalTriggers.isContinuacaoDespedida(tail)) {
+      // O reconhecedor repete o mesmo texto várias vezes: só palavra nova prorroga
+      // (caso real 2026-12-23, "tchau ate mais um dia" adiado cinco vezes à toa).
+      if (tail.trim() === stopPendingInfo.cauda) return false;
+      stopPendingInfo.cauda = tail.trim();
       clearTimeout(stopCommandTimeout);
       _armStopTimer(stopPendingInfo.stopDelay ?? 2000);
       console.log(`[HookRunner] STOP "${cmd}" prorrogado — a despedida continuou ("${tail.trim()}")`);

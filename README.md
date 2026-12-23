@@ -94,7 +94,7 @@ Os testes rodam fora do Chrome, com navegador simulado. Eles não substituem a c
 
 ## Versão
 
-A versão da extensão é a do `manifest.json` (hoje 5.1.18). Números como v5.4.x e v5.5.0 que aparecem em comentários são marcos internos do OCR, não versões da extensão. O histórico de correções está em `CHANGELOG-v5.1.md` e em `vault/historico/`.
+A versão da extensão é a do `manifest.json` (hoje 5.1.19). Números como v5.4.x e v5.5.0 que aparecem em comentários são marcos internos do OCR, não versões da extensão. O histórico de correções está em `CHANGELOG-v5.1.md` e em `vault/historico/`.
 
 ## Para quem vai mexer no código
 

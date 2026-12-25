@@ -777,19 +777,79 @@
    */
   const _TERCEIRO_RE = /\b(?:mae|pai|avo|avos|marido|esposa|filho|filha|irmao|irma|tia|tio|primo|prima|vizinh\w*|amig\w*|sogr\w*|cunhad\w*|namorad\w*)\b/g;
   const _EU_ENTRE_RE = /\b(?:eu|uso|usando|estou|tomo|pingo|minha\s+vez|comigo)\b/;
-  const _PASSADO_EXPLICITO_RE = /ano\s+passado|anos\s+atras|meses\s+atras|tempo\s+atras|antigamente|\bja\s+(?:us|tom|ping)\w+|\busei\b.*\bantes\b/;
+  // "já" só é passado com verbo no passado: "já uso/pingo/tomo" é presente.
+  const _JA_PASSADO = String.raw`\bja\s+(?:usei|usou|usaram|usamos|usava\w*|usad[oa]|tomei|tomou|tomaram|tomamos|tomava\w*|tomad[oa]|pinguei|pingou|pingaram|pingamos|pingava\w*)\b`;
+  const _PASSADO_EXPLICITO_RE = new RegExp(String.raw`ano\s+passado|anos\s+atras|meses\s+atras|tempo\s+atras|antigamente|\busei\b.*\bantes\b|` + _JA_PASSADO);
   const _INICIO_DE_USO_RE = /comec|inici|passei\s+a|voltei|voltar|retom/;
+  const _SEGUE_USANDO_RE = /\bcontinu(?:o|a|amos)\s+(?:usando|pingando|tomando)\b|\bcontinuo(?=\s*(?:$|[.,;!?]))|\bainda\s+(?:uso|usamos|tomo|pingo|estou\s+(?:usando|pingando|tomando))\b/;
 
-  function _classificarCitacao(a, t) {
-    const antes = t.slice(Math.max(0, a.indice - 80), a.indice).trim().split(/\s+/).slice(-7);
-    const depois = t.slice(a.indice + a.termo.length, a.indice + a.termo.length + 70).trim().split(/\s+/).slice(0, 7);
-    const janela = antes.join(' ');
-    // Terceiro: marcador de pessoa antes, sem "eu/uso/estou…" entre o marcador e o remédio.
+  // De quem é o remédio se decide por sujeito, verbo e alvo. Verbo de USO com familiar de
+  // sujeito tira o remédio; verbo de APLICAR ("minha esposa coloca o Timolol") pode ser no
+  // paciente, então sem alvo é dúvida e nada sai. O trecho entre o verbo e o nome só admite
+  // artigo e afins — "usa óculos, o Xalatan eu uso" não liga o verbo ao remédio.
+  const _LIGACAO = String.raw`(?:\s+(?:o|a|os|as|um|uma|esse|este|aquele|tal|de|do|colirio|remedio|chamado|tambem|so|ja|todo|toda|dia|noite|(?:em|pra|para)\s+mim))*\s*$`;
+  const _USA = String.raw`usa|usam|usava|usavam|usou|usando|utiliza|utilizam|utilizava|utilizando|(?:faz|fazem|fazia)\s+uso|toma|tomam|tomava|tomou|tomando|pinga|pingam|pingava|pingando`;
+  const _APLICA = String.raw`coloca|colocou|colocando|poe|bota|botou|aplica|aplicou|pingou`;
+  const _VERBO_USO_RE = new RegExp(String.raw`(\bme\s+)?\b(${_USA}|${_APLICA})` + _LIGACAO);
+  const _VERBO_APLICAR_RE = new RegExp(`^(?:${_APLICA})$`);
+  // "pinga" é uso do familiar, mas também pode ser no paciente ("me pinga o", "pinga em mim o").
+  const _ALVO_POSSIVEL_RE = new RegExp(`^(?:pinga|pingando|${_APLICA})`);
+  const _NO_PACIENTE_ENTRE_RE = /\b(?:em|pra|para)\s+mim\b/;
+  const _NO_PACIENTE_DEPOIS_RE = /^(?:(?:toda|todo)\s+(?:noite|dia|manha)\s+)?(?:(?:em\s+mim|no\s+meu\s+olho|nos\s+meus\s+olhos)\b(?!\s+(?:nunca|nao|ninguem))|(?:pra|para)\s+mim\b(?!\s*,?\s*(?:o\s+senhor|a\s+senhora|voce|(?:o\s+)?doutor|(?:a\s+)?doutora)\b))/;
+  // Outro sujeito entre o familiar e o verbo: o verbo já não é do familiar.
+  const _OUTRO_SUJEITO_RE = /\b(?:eu|uso|pingo|tomo|estou|senhor|senhora|voce|vou|vamos|mandou|passou|receitou)\b/;
+  const _EU_USO_ANTES_RE = /(?<!\b(?:faz|fazem|fazia)\s)\b(?:uso|pingo|tomo|usamos|pingamos|tomamos|estou\s+(?:usando|pingando|tomando))(?:\s+(?:o|a|um|uma|esse|este|colirio|remedio|de|so|tambem|ainda))*\s*$/;
+  const _PACIENTE_JUNTO_RE = /\beu\s+e\s+(?:o\s+|a\s+)?(?:meu|minha)\b|\bnos\s+dois\b|\b(?:usamos|pingamos|tomamos)\b|\bo\s+meu\s+e\b/;
+  // "eu também" no fim da frase é certeza; seguido de outra coisa, só dúvida.
+  const _EU_TAMBEM_CLARO_RE = /\b(?:igual|como)\s+(?:a\s+)?eu\b|\beu\s+tambem(?:\s+(?:uso|pingo|tomo))?(?=\s*(?:$|[.,;!?]))|\beu\s+(?:uso|pingo|tomo)\s+tambem\b/;
+  const _EU_TAMBEM_RE = /\beu\s+tambem\b(?!\s+nao\b)/;
+  // Sinais de que o remédio é do paciente (ou de prescrição) quando o verbo não decide.
+  const _SINAL_ANTES_RE = /\b(?:pra|para|em)\s+mim\b|\bme\s+(?:comprou|trouxe|deu|passa|passou|lembra|ajuda|manda)\b|\b(?:vou|vamos|senhor|senhora)\b/;
+  const _SINAL_DEPOIS_RE = /^(?:(?:pra|para|em)\s+mim|no\s+meu\s+olho|nos\s+meus\s+olhos)\b|\b(?:pinga|coloca|poe|bota|aplica)\s+(?:em|pra|para)\s+mim\b|\b(?:pra|para)\s+eu\s+(?:usar|pingar|tomar)\b/;
+  const _EU_USO_DEPOIS_RE = /^,?\s*(?:(?:que|ele|esse)\s+)?eu\s+(?:tambem\s+)?(?:uso|pingo|tomo|coloco|boto|aplico|estou\s+(?:usando|pingando|tomando))\b/;
+  // Familiar DEPOIS do nome, na mesma frase: "o X que minha mãe usa", "o X é do meu pai".
+  const _FAM = String.raw`(?:meu|minha|nosso|nossa)\s+(?:mae|pai|avo|marido|esposa|filho|filha|irmao|irma|tia|tio|primo|prima|vizinh\w*|amig\w*|sogr\w*|cunhad\w*|namorad\w*)`;
+  const _DONO_DEPOIS_RE = new RegExp(String.raw`^(?:que\s+(?:ela|ele|(?:(?:o|a)\s+)?${_FAM})\s+(?:tambem\s+)?(?:${_USA})\b|(?:(?:o|a)\s+)?${_FAM}\s+(?:tambem\s+)?(?:${_USA})\b|(?:e\s+)?d[oa]\s+${_FAM}\b|quem\s+(?:${_USA})\s+e\s+(?:(?:o|a)\s+)?${_FAM}\b)`);
+  const _QUEM_USA_ANTES_RE = new RegExp(String.raw`\bquem\s+(?:${_USA})(?:\s+(?:o|a))?\s*$`);
+  const _QUEM_USA_DEPOIS_RE = new RegExp(String.raw`^e\s+(?:(?:o|a)\s+)?${_FAM}\b`);
+
+  // 'terceiro' | 'passado' | 'atual' | 'duvida'. `fim` = onde começa o próximo remédio citado.
+  function _classificarCitacao(a, t, fim) {
+    const trecho = t.slice(Math.max(0, a.indice - 120), a.indice).trim();
+    const antes = trecho.split(/\s+/).slice(-7);
+    const depois = t.slice(a.indice + a.termo.length, a.indice + a.termo.length + 70).trim();
+    const resto = t.slice(a.indice + a.termo.length, Math.min(fim, a.indice + a.termo.length + 70)).trim();
+    const janela = antes.join(' ') + ' ' + depois.split(/\s+/).slice(0, 7).join(' ');
+    const passadoOuAtual = () => (_PASSADO_EXPLICITO_RE.test(janela) && !_INICIO_DE_USO_RE.test(janela) && !_SEGUE_USANDO_RE.test(janela)) ? 'passado' : 'atual';
+    const frase = resto.split(/[.!?]/)[0];
+
+    // 1) o paciente é o sujeito, ou usa junto
+    if (_EU_USO_ANTES_RE.test(trecho) || _PACIENTE_JUNTO_RE.test(antes.join(' '))) return passadoOuAtual();
+    if (_EU_TAMBEM_CLARO_RE.test(frase)) return passadoOuAtual();
+    const talvezTambem = _EU_TAMBEM_RE.test(frase);
+    const doPaciente = _EU_USO_DEPOIS_RE.test(resto) || _SINAL_DEPOIS_RE.test(resto);
+
+    // 2) o dono vem depois do nome
+    if (_DONO_DEPOIS_RE.test(resto) || (_QUEM_USA_ANTES_RE.test(trecho) && _QUEM_USA_DEPOIS_RE.test(resto))) {
+      return doPaciente ? passadoOuAtual() : (talvezTambem ? 'duvida' : 'terceiro');
+    }
+
+    // 3) o familiar vem antes
+    const palavras = trecho.split(/\s+/);
     let ult = -1;
-    antes.forEach((w, i) => { _TERCEIRO_RE.lastIndex = 0; if (_TERCEIRO_RE.test(w)) ult = i; });
-    if (ult >= 0 && !_EU_ENTRE_RE.test(antes.slice(ult + 1).join(' '))) return 'terceiro';
-    if (_PASSADO_EXPLICITO_RE.test(janela + ' ' + depois.join(' ')) && !_INICIO_DE_USO_RE.test(janela + ' ' + depois.join(' '))) return 'passado';
-    return 'atual';
+    palavras.forEach((w, i) => { _TERCEIRO_RE.lastIndex = 0; if (_TERCEIRO_RE.test(w)) ult = i; });
+    if (ult < 0) return passadoOuAtual();
+    const entre = palavras.slice(ult + 1).join(' ');
+    const uso = entre.match(_VERBO_USO_RE);
+    if (uso && !_OUTRO_SUJEITO_RE.test(entre.slice(0, uso.index))) {
+      const noPaciente = _ALVO_POSSIVEL_RE.test(uso[2])
+        && (!!uso[1] || _NO_PACIENTE_ENTRE_RE.test(uso[0]) || _NO_PACIENTE_DEPOIS_RE.test(resto));
+      if (noPaciente) return passadoOuAtual();
+      return (talvezTambem || _VERBO_APLICAR_RE.test(uso[2])) ? 'duvida' : 'terceiro';
+    }
+    // Sem verbo que ligue, só um familiar por perto levanta dúvida.
+    if (ult < palavras.length - 7 || doPaciente || _EU_ENTRE_RE.test(entre) || _SINAL_ANTES_RE.test(entre)) return passadoOuAtual();
+    return 'duvida';
   }
 
   function _guardMedicacaoDeOutraPessoa(cloned, ctx, log) {
@@ -798,12 +858,19 @@
     if (!d || !Lexico || !ctx.transcribedText) return;
     const t = Lexico.normalizarLexico(ctx.transcribedText);
     const porId = new Map();
-    for (const a of Lexico.encontrarMedicamentos(ctx.transcribedText)) {
+    const citados = Lexico.encontrarMedicamentos(ctx.transcribedText);
+    citados.forEach((a, i) => {
       const r = porId.get(a.id) || { a, tipos: [] };
-      r.tipos.push(_classificarCitacao(a, t));
+      r.tipos.push(_classificarCitacao(a, t, citados[i + 1] ? citados[i + 1].indice : t.length));
       porId.set(a.id, r);
+    });
+    // Na dúvida o remédio fica, o médico é avisado e nenhum antecedente é criado.
+    for (const r of porId.values()) {
+      if (r.tipos.includes('duvida') && !r.tipos.includes('atual')) {
+        _pushAviso(cloned, `Medicação: confira se ${r.a.principio} é do paciente — foi citado junto de um familiar.`);
+      }
     }
-    const removiveis = [...porId.values()].filter(r => r.tipos.length && r.tipos.every(x => x !== 'atual'));
+    const removiveis = [...porId.values()].filter(r => r.tipos.length && r.tipos.every(x => x === 'terceiro' || x === 'passado'));
     if (!removiveis.length) return;
 
     const tokensDe = (a) => Lexico.normalizarLexico(a.principio).split(/\s*\+\s*/).map(x => x.split(' ')[0]).filter(Boolean);
@@ -823,7 +890,11 @@
       }
       const soPassado = r.tipos.every(x => x === 'passado');
       if (soPassado && cloned.tipo_consulta !== 'retorno') previos.push(Lexico.nomeRegistrado(r.a));
-      if (tirou) log.push(`Guard 2h: ${r.a.principio} citado como ${soPassado ? 'uso anterior' : 'medicação de outra pessoa'} — fora de uso/tratamento`);
+      if (tirou) {
+        // Retirada calada esconderia um erro de leitura da fala: o médico confere.
+        _pushAviso(cloned, `${r.a.principio} retirado: a fala atribui a ${soPassado ? 'uso anterior' : 'outra pessoa'} — confira`);
+        log.push(`Guard 2h: ${r.a.principio} citado como ${soPassado ? 'uso anterior' : 'medicação de outra pessoa'} — fora de uso/tratamento`);
+      }
     }
     if (previos.length) {
       const novo = 'Uso prévio de ' + previos.join(' + ');
@@ -897,12 +968,12 @@
 
   // O remédio foi citado como PRESCRIÇÃO/MANUTENÇÃO (verbo de prescrever perto) e não como
   // história de terceiro ("minha mãe pinga Xalatan") ou passado ("ano passado usei Tobrex").
-  const _CITACAO_TERCEIRO_OU_PASSADO_RE = /\b(?:mae|pai|avo|avos|marido|esposa|filho|filha|irmao|irma|vizinh\w*|amig\w*|antigamente)\b|\bja\s+(?:us|tom|ping)\w+|ano\s+passado|anos\s+atras|tempo\s+atras/;
+  const _CITACAO_TERCEIRO_OU_PASSADO_RE = /\b(?:mae|pai|avo|avos|marido|esposa|filho|filha|irmao|irma|vizinh\w*|amig\w*|antigamente)\b|ano\s+passado|anos\s+atras|tempo\s+atras/;
   const _CITACAO_VERBO_PRESCRICAO_RE = /\b(?:pass\w+|prescrev\w+|receit\w+|inici\w+|comec\w+|troc\w+|ping\w+|usar|use|coloc\w+|aplic\w+|tom(?:ar|e|a)|mant\w+|continu\w+|segue)\b/;
   function _citacaoSustentaPrescricao(a, t) {
     const antes = t.slice(Math.max(0, a.indice - 80), a.indice).trim().split(/\s+/).slice(-7).join(' ');
     const depois = t.slice(a.indice + a.termo.length, a.indice + a.termo.length + 70).split(' ').slice(0, 7).join(' ');
-    if (_CITACAO_TERCEIRO_OU_PASSADO_RE.test(antes)) return false;
+    if (_CITACAO_TERCEIRO_OU_PASSADO_RE.test(antes) || new RegExp(_JA_PASSADO).test(antes)) return false;
     return _CITACAO_VERBO_PRESCRICAO_RE.test(antes + ' ' + depois);
   }
 

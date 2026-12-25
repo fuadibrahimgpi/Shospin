@@ -11,6 +11,10 @@ Commits do repositório e memórias de log, do mais recente ao mais antigo.
 Up: [Histórico](INDEX.md) · Related: [Changelog v5.1](changelog-v5.1.md)
 
 
+## 2026-12
+
+- 2026-12-25 · memória: [revisao-2026-12-25-remedio-em-uso-apagado](../memorias/revisao-2026-12-25-remedio-em-uso-apagado.md): "Já uso" era lido como passado e o familiar que só comprava ou aplicava o colírio virava dono dele: o remédio do paciente sumia e saía "Nega uso". Agora decide quem é o sujeito do verbo de uso; dúvida mantém e avisa; toda retirada avisa
+
 ## 2026-11
 
 - 2026-11-12 · commit: `e967202` docs(skills): revisao das dez skills contra o codigo; regras de 10-12/11 entram; testes travam a sincronia

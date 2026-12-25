@@ -1089,6 +1089,117 @@ test('[OUTRA-3] uso atual continua intacto (inclusive "eu uso" depois de citar a
   expect(e.clonedAIResponse.dados.medicacoes_em_uso.includes('Nega')).toBe(false);
 });
 
+// Item 3: remédio do próprio paciente não pode ser lido como passado nem como de outra pessoa.
+function _emUsoApos(fala, linha) {
+  return _decTrat(fala, linha, { medicacoes_em_uso: linha }).clonedAIResponse.dados;
+}
+
+test('[MED-USO-7] "já uso / já pingo / já tomo" é presente, não passado', () => {
+  for (const fala of ['ja uso o xalatan faz dois anos', 'já pingo o xalatan toda noite', 'o xalatan eu já tomo faz tempo']) {
+    const dados = _emUsoApos(fala, 'Latanoprosta (Xalatan)');
+    expect([fala, dados.medicacoes_em_uso, dados.tratamento]).toEqual([fala, 'Latanoprosta (Xalatan)', 'Latanoprosta (Xalatan)']);
+  }
+});
+
+test('[MED-USO-8] "já usei / já usava / já pinguei" segue sendo passado', () => {
+  for (const fala of ['ja usei xalatan', 'ja usava o xalatan', 'ja pinguei xalatan']) {
+    const dados = _emUsoApos(fala, 'Latanoprosta (Xalatan)');
+    expect([fala, dados.antecedentes_oftalmologicos]).toEqual([fala, 'Uso prévio de Latanoprosta (Xalatan)']);
+  }
+});
+
+test('[MED-USO-9] familiar antes do nome, mas o remédio é do paciente (pra mim / em mim / eu pingo)', () => {
+  const casos = [
+    ['meu marido comprou o lumigan pra mim e coloca toda noite', 'Bimatoprosta (Lumigan)'],
+    ['minha filha comprou o timolol e pinga em mim', 'Timolol'],
+    ['meu pai tinha glaucoma e o timolol eu pingo', 'Timolol'],
+    ['minha filha trouxe o timolol e coloca no meu olho', 'Timolol'],
+    ['meu marido comprou pra mim o lumigan', 'Bimatoprosta (Lumigan)'],
+    ['minha filha me pinga o timolol', 'Timolol'],
+    ['minha filha pinga em mim o timolol', 'Timolol'],
+    ['minha filha pinga o timolol pra mim toda noite', 'Timolol'],
+  ];
+  for (const [fala, linha] of casos) {
+    const dados = _emUsoApos(fala, linha);
+    expect([fala, dados.medicacoes_em_uso, dados.tratamento]).toEqual([fala, linha, linha]);
+  }
+});
+
+test('[MED-USO-10] remédio do familiar continua fora, mesmo com "eu/mim" sobre outra coisa', () => {
+  const falas = [
+    'minha mae usa xalatan',
+    'minha mae usa xalatan e eu nao uso nada',
+    'minha mae usa xalatan e eu uso oculos',
+    'minha mae usa xalatan eu uso so lubrificante',
+    'minha mae usa xalatan e pra mim o senhor passa o que',
+    'minha mae usa xalatan, pra mim o senhor passa outro',
+    'minha mae usa xalatan pra mim o senhor passa outro',
+    'minha mãe usa xalatan. Pra mim o senhor passa outro',
+    'meu pai pinga xalatan pra mim o doutor passa outro',
+  ];
+  for (const fala of falas) {
+    const dados = _emUsoApos(fala, 'Latanoprosta (Xalatan)');
+    expect([fala, String(dados.medicacoes_em_uso).includes('Latanoprosta'), String(dados.tratamento).includes('Latanoprosta')])
+      .toEqual([fala, false, false]);
+  }
+});
+
+test('[MED-USO-11] verbo do familiar decide o dono, não o "mim/eu" de outra oração', () => {
+  const falas = [
+    'minha mae usa xalatan em mim nunca pingaram nada',
+    'minha mae usa xalatan eu uso ha muito tempo oculos',
+    'minha mae usa xalatan passa pra mim tambem doutor',
+    'minha mae mostrou pra mim o xalatan que ela usa',
+    'ja usaram xalatan em mim no pronto socorro',
+  ];
+  for (const fala of falas) {
+    const dados = _emUsoApos(fala, 'Latanoprosta (Xalatan)');
+    expect([fala, String(dados.medicacoes_em_uso).includes('Latanoprosta')]).toEqual([fala, false]);
+  }
+  for (const fala of ['o doutor ja usou o xalatan em mim e eu continuo pingando', 'meu filho me deu o xalatan dele pra eu pingar']) {
+    expect([fala, _emUsoApos(fala, 'Latanoprosta (Xalatan)').medicacoes_em_uso]).toEqual([fala, 'Latanoprosta (Xalatan)']);
+  }
+});
+
+test('[MED-USO-12] familiar sem dono claro: remédio fica, médico é avisado, sem antecedente', () => {
+  const d = _decTrat('minha filha comprou o xalatan ano passado', 'Latanoprosta (Xalatan)',
+    { medicacoes_em_uso: 'Latanoprosta (Xalatan)', antecedentes_oftalmologicos: null });
+  expect(d.clonedAIResponse.dados.medicacoes_em_uso).toBe('Latanoprosta (Xalatan)');
+  expect(d.clonedAIResponse.dados.antecedentes_oftalmologicos).toBe(null);
+  expect(d.avisos.some(a => a.includes('é do paciente'))).toBe(true);
+});
+
+test('[MED-USO-13] "já pingo" também não é passado na hora de nomear a linha genérica', () => {
+  const d = _decTrat('ja pingo o xalatan, pode continuar', 'Medicação ocular prescrita');
+  expect(d.clonedAIResponse.dados.tratamento).toBe('Latanoprosta (Xalatan)');
+});
+
+test('[MED-USO-14] familiar depois do nome, "eu também" e verbo de aplicar sem alvo', () => {
+  const r = (fala) => {
+    const d = _decTrat(fala, 'Latanoprosta (Xalatan)', { medicacoes_em_uso: 'Latanoprosta (Xalatan)' });
+    const fica = d.clonedAIResponse.dados.medicacoes_em_uso === 'Latanoprosta (Xalatan)';
+    return fica ? (d.avisos.some(a => a.includes('é do paciente')) ? 'duvida' : 'fica') : 'sai';
+  };
+  const casos = {
+    sai: ['o xalatan que minha mae usa', 'quem usa o xalatan e o meu marido', 'o xalatan quem usa e a minha mae', 'o xalatan e do meu pai',
+      'meu pai faz uso de xalatan', 'minha mae utiliza o xalatan ha anos', 'meu pai tem pressao alta no olho e usa xalatan'],
+    fica: ['minha mae usa xalatan e eu tambem', 'minha mae usa xalatan que eu tambem uso', 'eu e minha mae usamos xalatan',
+      'minha namorada comprou o xalatan pra eu usar'],
+    duvida: ['minha esposa coloca o xalatan toda noite', 'minha mae usa xalatan e eu tambem uso um colirio'],
+  };
+  for (const [esperado, falas] of Object.entries(casos)) {
+    for (const fala of falas) expect([fala, r(fala)]).toEqual([fala, esperado]);
+  }
+});
+
+test('[MED-USO-15] toda retirada por terceiro ou uso anterior avisa o médico, uma vez por remédio', () => {
+  const avisos = (fala) => _decTrat(fala, 'Latanoprosta (Xalatan)', { medicacoes_em_uso: 'Latanoprosta (Xalatan)' })
+    .avisos.filter(a => a.includes('retirado'));
+  expect(avisos('minha mae usa xalatan. o xalatan que ela usa')).toEqual(['Latanoprosta retirado: a fala atribui a outra pessoa — confira']);
+  expect(avisos('ja usei xalatan')).toEqual(['Latanoprosta retirado: a fala atribui a uso anterior — confira']);
+  expect(avisos('uso o xalatan toda noite')).toEqual([]);
+});
+
 test('[OUTRA-4] retorno: medicação anterior sai de uso, mas não cria antecedente', () => {
   const d = DecisionEngine.buildDecision({
     tipo_consulta: 'retorno',

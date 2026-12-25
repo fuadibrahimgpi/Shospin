@@ -31,7 +31,7 @@ Up: [Cofre](../INDEX.md)
 - [exame-nomeado-por-deducao](exame-nomeado-por-deducao.md): nome de exame na conduta só pode vir da fala do médico; H400 não acompanha OCT/campo visual por padrão
 - [ordem-olhos-od-antes-de-oe](ordem-olhos-od-antes-de-oe.md): Em qualquer descrição por olho, OD vem sempre antes de OE — ordem do prontuário, nunca a da fala
 
-## Projeto (estado e logs) (40)
+## Projeto (estado e logs) (41)
 
 - [lubrificante-registro-padrao](lubrificante-registro-padrao.md): "lubrificante(s)" dito pelo médico vira "Carmelose sódica ou hialuronato de sódio" no tratamento (decisão 2026-11-05); marca/princípio dito vence
 - [laudo-oct-modo-painel](laudo-oct-modo-painel.md): Modo OCT do painel (2026-11-09) injeta o laudo da skill de OCT glaucoma no campo OCT da aba Glaucoma; rótulo/ID real do campo NUNCA conferido no DOM — PENDENTE
@@ -72,4 +72,5 @@ Up: [Cofre](../INDEX.md)
 - [log-2026-08-27-multifocal-apagado](log-2026-08-27-multifocal-apagado.md): Guard exigia a palavra "multifocal" e apagou conduta correta descrita como "longe perto junto"; H524 sobreviveu
 - [log-2026-09-02-pseudofacia-fabricada](log-2026-09-02-pseudofacia-fabricada.md): Cirurgia de PTERÍGIO relatada virou catarata→LIO→Z961 e apagou a H52.4; corrigido em prompt, guard e gatilho de voz
 - [log-2026-09-15-tobramicina-sem-colirio](log-2026-09-15-tobramicina-sem-colirio.md): Protocolo da blefarite criou Tobramicina+dexametasona sem colírio na fala; lubrificante e "vou passar um tratamento" agora não acionam; guard remove a linha
+- [revisao-2026-12-25-remedio-em-uso-apagado](revisao-2026-12-25-remedio-em-uso-apagado.md): "Já uso" era lido como passado e o familiar que só comprava ou aplicava o colírio virava dono dele: o remédio do paciente sumia e saía "Nega uso". Agora decide quem é o sujeito do verbo de uso; dúvida mantém e avisa; toda retirada avisa
 - [digitalizacao-fichas-ferramenta](digitalizacao-fichas-ferramenta.md): Ferramenta separada (fora do repo shosp) que renomeia fichas escaneadas para NOME_CPF.pdf via Google Cloud Vision; local, decisões não especificadas e pendências

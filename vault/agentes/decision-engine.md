@@ -75,7 +75,7 @@ As regras, com exemplos, estão em `skills/user/conduta-tratamento-oftalmologia/
 |---|---|
 | `_guardAssociacaoATB` | Antibiótico, corticoide ou associação são três situações: a linha de associação só fica se a fala disse os dois; senão vira a classe dita |
 | `_guardClasseAntibioticoSemFala` | Classe que a fala não disse vira "Medicação ocular prescrita" |
-| `_guardMedicacaoDeOutraPessoa` | Remédio de outra pessoa não entra; remédio oftalmológico anterior vai para os antecedentes ("Uso prévio de …") |
+| `_guardMedicacaoDeOutraPessoa` | Remédio de outra pessoa não entra; remédio oftalmológico anterior vai para os antecedentes ("Uso prévio de …"). Decide pelo sujeito do verbo de uso; dúvida mantém e avisa; toda retirada avisa |
 | `_guardMedicamentoNomeadoNaFala` | Nome dito vence a classe; associação ou marca não pronunciada é corrigida |
 | `_guardColirioMantidoSemTratamento` | Colírio mantido é tratamento |
 | `_guardBlefariteSequenciaPadrao` | Compressas → higiene → colírio 3x/dia, nesta ordem: pacote completo com Tobramicina + dexametasona |
@@ -123,6 +123,7 @@ O histórico de cada falha que gerou um guard está nas memórias relacionadas a
 - [log-2026-08-27-multifocal-apagado](../memorias/log-2026-08-27-multifocal-apagado.md): Guard exigia a palavra "multifocal" e apagou conduta correta descrita como "longe perto junto"; H524 sobreviveu
 - [log-2026-09-02-pseudofacia-fabricada](../memorias/log-2026-09-02-pseudofacia-fabricada.md): Cirurgia de PTERÍGIO relatada virou catarata→LIO→Z961 e apagou a H52.4; corrigido em prompt, guard e gatilho de voz
 - [log-2026-09-15-tobramicina-sem-colirio](../memorias/log-2026-09-15-tobramicina-sem-colirio.md): Protocolo da blefarite criou Tobramicina+dexametasona sem colírio na fala; lubrificante e "vou passar um tratamento" agora não acionam; guard remove a linha
+- [revisao-2026-12-25-remedio-em-uso-apagado](../memorias/revisao-2026-12-25-remedio-em-uso-apagado.md): "Já uso" era lido como passado e o familiar que só comprava ou aplicava o colírio virava dono dele: o remédio do paciente sumia e saía "Nega uso". Agora decide quem é o sujeito do verbo de uso; dúvida mantém e avisa; toda retirada avisa
 - [presbiopia-veto-pseudofacia](../memorias/presbiopia-veto-pseudofacia.md): Decisão do médico (2026-08-04) — paciente com LIO nos dois olhos não pode receber H52.4; veto só vale para pseudofacia BILATERAL
 - [queixa-principal-sem-negativas](../memorias/queixa-principal-sem-negativas.md): Negativa de SINTOMA não entra na HDA nem no campo retorno — nem abrindo, nem no corpo
 - [ticket-sempre-deitado](../memorias/ticket-sempre-deitado.md): Todas as fotos de ticket TOPCON da pasta da câmera estão deitadas; o médico apoia a tira na mesa e fotografa de cima — nunca de pé

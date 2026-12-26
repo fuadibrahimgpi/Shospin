@@ -2596,6 +2596,7 @@
   const _ehParArterial = (m, x, y) => (+x >= 9 && +x <= 25 && +y >= 4 && +y <= 14 && +x > +y) ||
     (+x >= 90 && +x <= 260 && +y >= 40 && +y <= 150 && +x > +y);
 
+  const _FALA_ARTERIAL_RE = /\barterial|losartan|enalapril|captopril|anlodipin|atenolol|hidroclorotiazida|cardiolog|(?:remedio|comprimido)s?\s+(?:pra|para|de|da)\s+(?:a\s+)?press|hipertens[ao]\b/;
   const _numerosPio = trecho => (trecho.match(/\d+(?:[.,]\d+)?(?!\d|\s*olhos?\b)/g) || []).map(n => parseFloat(n.replace(',', '.')));
 
   /**
@@ -2608,6 +2609,12 @@
     const texto = _algarismosPio(fala);
     const mencoes = [...texto.matchAll(/\bpress(?:ao|oes)\b/g)].map(m => m.index);
     return mencoes.some((ini, i) => {
+      // Decisão do médico (2026-12-26): arterial e olho na mesma fala, por perto, nunca
+      // retiram a suspeita. Separar qual das duas está alta errava frase comum.
+      const vizinhanca = texto.slice(0, ini).split(/\s+/).slice(-15).join(' ') + ' ' +
+        texto.slice(ini).split(/\s+/).slice(0, 20).join(' ');
+      if (/\bolhos?\b|ocular|\bvistas?\b|\bpio\b/.test(vizinhanca) &&
+          (_FALA_ARTERIAL_RE.test(vizinhanca) || [...vizinhanca.matchAll(_PAR_ARTERIAL_RE)].some(p => _ehParArterial(...p)))) return true;
       const bruto = texto.slice(ini, mencoes[i + 1]).split(/\s+/).slice(0, 40).join(' ');
       const antes = texto.slice(Math.max(0, ini - 60), ini);
       let trecho = bruto.replace(_NUMERO_DE_OUTRA_COISA_RE, ' ');
@@ -2621,9 +2628,7 @@
         (/losartan|enalapril|captopril|anlodipin|atenolol|hidroclorotiazida|cardiolog/.test(perto) ||
          /(?:remedio|comprimido)s?\s+(?:pra|para|de|da)\s+(?:a\s+)?$/.test(antes));
       if (parProximo || remedioArterial || /^press\w+\s+(?:\w+\s+)?arterial/.test(bruto)) {
-        // A arterial não conta; valor alto solto, ou "alta" dito do olho, ainda é do olho.
-        const doOlho = (trecho.match(/\b(?:olhos?|ocular|vistas?)\b.*/) || [''])[0];
-        if (_PIO_ALTERADA_RE.test(doOlho) || /^\w+\s+(?:ja\s+)?nao\b/.test(doOlho)) return true;
+        // Só arterial: não conta, mas um valor alto solto no trecho ainda pode ser do olho.
         return altos(trecho.replace(_PAR_ARTERIAL_RE, (...p) => (_ehParArterial(...p) ? ' ' : p[0])));
       }
 

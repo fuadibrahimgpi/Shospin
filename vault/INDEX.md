@@ -14,7 +14,7 @@ Extensão Chrome MV3 (v5.1.5) que automatiza o prontuário oftalmológico no SHO
 - [Agentes](agentes/INDEX.md): quem faz o quê — entrevista, exames, OCT, DecisionEngine, recheck, auto-feedback de medicações, contrato dos subagentes, hooks de voz
 - [Skills](skills/INDEX.md): as 10 skills que documentam as regras clínicas (CID, conduta, OCR, gatilhos…)
 - [Módulos](modulos/INDEX.md): gatilhos clínicos, léxico de medicamentos, content script, background, mensagens, páginas de permissão, fila de dilatação, estado
-- [Memórias](memorias/INDEX.md): 55 notas de aprendizado e pendências, por tipo
+- [Memórias](memorias/INDEX.md): 56 notas de aprendizado e pendências, por tipo
 - [Histórico](historico/INDEX.md): linha do tempo de commits e logs, changelog v5.1
 - [Análise de estrutura e correções (2026-11-10)](analise-estrutura-2026-11-10.md): os 15 achados da análise do projeto inteiro e o que foi feito de cada um
 - [Revisão da estrutura do agente e das skills (2026-11-07)](revisao-estrutura-agente-2026-11-07.md): quem manda, a skill ou o código, e a cobertura dos testes de sincronia

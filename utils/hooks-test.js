@@ -3045,7 +3045,14 @@ noiseTest('[NERVO-PIO-6] pressão arterial boa não esconde a do olho alta', () 
     'a pressão arterial tá controlada mas a ocular não', 'pressão 12 por 8 mas a do olho tá alta', 'pressão boa não tá']) {
     if (!_nervoPio(f).manteve) throw new Error(`removeu indevidamente: "${f}"`);
   }
-  if (_nervoPio('pressão arterial alta, 16 por 10, e a do olho tá boa').manteve) throw new Error('arterial alta sustentou H400');
+  // Decisão do médico (2026-12-26): misturou arterial e olho, a suspeita fica.
+  for (const f of ['a do olho tá alta mas a pressão arterial tá normal', 'pressão arterial tá alta e a do olho também',
+    'a pressão arterial está normal porém a intraocular está aumentada', 'pressão arterial alta, 16 por 10, e a do olho tá boa',
+    'a pressão do olho 16 e a arterial 14 por 9', 'toma losartana? tomo. a pressão do olho está normal',
+    'o cardiologista ajustou o remédio da pressão e no olho ela tá ótima', 'medi a vista deu treze, a pressão você falou que é 13 por 8']) {
+    if (!_nervoPio(f).manteve) throw new Error(`removeu na mistura: "${f}"`);
+  }
+  if (_nervoPio('pressão arterial 12 por 8, toma losartana').manteve) throw new Error('arterial isolada sustentou H400');
 });
 noiseTest('[NERVO-PIO-5] número de idade, prazo ou acuidade não vira pressão alta', () => {
   for (const f of ['pressão 15, tenho 62 anos, volta em 30 dias', 'pressão 13 nos dois, acuidade 20 40 sem correção',

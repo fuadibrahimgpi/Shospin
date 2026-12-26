@@ -13,6 +13,7 @@ Up: [Histórico](INDEX.md) · Related: [Changelog v5.1](changelog-v5.1.md)
 
 ## 2026-12
 
+- 2026-12-26 · memória: [revisao-2026-12-26-suspeita-glaucoma-some](../memorias/revisao-2026-12-26-suspeita-glaucoma-some.md): Pressão seguida de qualquer número contava como normal: "pressão 28, vamos investigar" apagava o H400 sem aviso. Agora a suspeita fica por padrão; só sai com tudo até 21 ou só pressão arterial, sempre com aviso; arterial e olho juntos nunca retiram (decisão do médico)
 - 2026-12-26 · memória: [revisao-2026-12-26-colirio-suspenso-volta](../memorias/revisao-2026-12-26-colirio-suspenso-volta.md): Suspender um colírio e manter outro na mesma fala devolvia o suspenso ao tratamento. Agora cada remédio tem a sua situação; suspenso não entra; manutenção genérica ("mantém tudo") só avisa onde a regra antiga não preenchia (decisão do médico)
 - 2026-12-25 · memória: [revisao-2026-12-25-remedio-em-uso-apagado](../memorias/revisao-2026-12-25-remedio-em-uso-apagado.md): "Já uso" era lido como passado e o familiar que só comprava ou aplicava o colírio virava dono dele: o remédio do paciente sumia e saía "Nega uso". Agora decide quem é o sujeito do verbo de uso; dúvida mantém e avisa; toda retirada avisa
 

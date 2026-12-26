@@ -23,6 +23,7 @@ Substitui a chave única `_shospDilatacaoPhase1` por uma fila `_shospDilatacaoPa
 - [refracao-estatica-pos-dilatacao](../memorias/refracao-estatica-pos-dilatacao.md): Feature de captura pós-dilatação → Refração estática; implementada mas NÃO verificada (faltam IDs reais do bloco estática)
 - [speech-log-truncado-120](../memorias/speech-log-truncado-120.md): O log "[Speech] Final:" mostra só os últimos 120 chars — não é o texto que os gatilhos veem
 - [revisao-2026-12-26-negacao-dilatacao](../memorias/revisao-2026-12-26-negacao-dilatacao.md): "Hoje não precisa dilatar" virava pausa de dilatação e apagava conduta e exame; "não vamos encerrar ainda" virava encerramento. Agora o "não" só vale para o verbo a que está ligado
+- [revisao-2026-12-26-pausa-exame-paciente-seguinte](../memorias/revisao-2026-12-26-pausa-exame-paciente-seguinte.md): A pausa de exame nascia armada e entrava sozinha na gravação seguinte, mesmo de outro paciente; "retorno daqui um ou dois anos" criava essa pausa. Agora nasce desarmada e só o clique em Retomar a anexa
 
 ---
 

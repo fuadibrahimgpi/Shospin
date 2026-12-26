@@ -948,6 +948,19 @@ test('[EXAM-PROGRESS-3] "um ou dois primeira ou segunda fica mais claro" detecta
   expect(detected).toBe(true);
 });
 
+test('[EXAM-PROGRESS-4] "um ou dois" de prazo ou quantidade NÃO é exame em andamento', () => {
+  ['o retorno e daqui um ou dois anos', 'volta em um ou dois meses', 'daqui a um ou dois voce volta',
+   'pinga um ou dois gotas', 'usa um ou dois comprimidos', 'pode levar um ou dois dias', 'uma limpeza a cada um ou dois',
+   'isso começou há um ou dois', 'aumentou um ou dois graus', 'aplica um ou dois vezes', 'em um ou dois dias me liga']
+    .forEach(f => expect([f, ctx.ClinicalTriggers.detectaExameEmAndamento(f)].join()).toBe(f + ',false'));
+});
+
+test('[EXAM-PROGRESS-5] comparação de lentes continua sendo exame em andamento', () => {
+  ['um ou dois', 'qual fica melhor um ou dois', 'retorno daqui um ano. agora me fala um ou dois',
+   'voce enxerga melhor em um ou dois', 'a letra fica nitida em um ou dois']
+    .forEach(f => expect([f, ctx.ClinicalTriggers.detectaExameEmAndamento(f)].join()).toBe(f + ',true'));
+});
+
 test('[NO-AUTO-1] frases de exame em andamento NÃO disparam stop nem inject no hook runner', () => {
   speak('olha para baixo encosta o queixo fecha o outro');
   expect(ctx._BRIDGE.stopCommandTimeout).toBe(null);

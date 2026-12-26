@@ -48,6 +48,8 @@ async function _atualizarGuardada(guardada, patch) {
 /** Entrou no prontuário (ou o texto já está em outra fila): sai da lista. */
 async function _concluirGuardada() {
   const atual = _consultaAtual;
+  // reter: a pausa dela não foi gravada na fila; este registro é a única cópia do texto.
+  if (atual && atual.reter) return;
   _consultaAtual = null;
   if (!atual) return;
   _consultasEmVoo.delete(atual.id);
@@ -177,7 +179,7 @@ function mostrarAvisoConsulta(id, texto, acoes) {
 }
 
 function limparAvisosConsulta() {
-  for (const id of ['exameContraditorio', 'cidsNaoLancados', 'consultaPerdida']) {
+  for (const id of ['exameContraditorio', 'cidsNaoLancados', 'consultaPerdida', 'pausaNaoGuardada']) {
     const el = document.getElementById(id);
     if (el) el.remove();
   }

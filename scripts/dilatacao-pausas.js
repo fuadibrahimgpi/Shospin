@@ -34,8 +34,8 @@
  *   - Gravação nova sem slot armado = paciente NOVO (nada é anexado/mesclado).
  *   - Slot armado (retomar=true) é consumido pela fase 2 e removido ao fim.
  *   - Pausas de OUTROS pacientes nunca são tocadas por consultas intercaladas.
- *   - motivo='exame' (pausa manual no meio do exame, mesmo paciente na sala)
- *     nasce ARMADO: a próxima gravação continua a mesma consulta.
+ *   - motivo='exame' (parada no meio do exame) também nasce DESARMADO: a
+ *     próxima gravação só continua a consulta depois do clique em "Retomar".
  *
  * Migração: uma _shospDilatacaoPhase1 legada é convertida em slot na primeira
  * leitura e a chave antiga é removida.
@@ -113,6 +113,19 @@ const DilatacaoPausas = (() => {
     await _storageSet({ [STORAGE_KEY]: pausas });
   }
 
+  /**
+   * Grava e relê: _storageSet não lança, e a falha pode ser muda. Quem cria ou
+   * atualiza uma pausa precisa saber, para não dizer que guardou o que se perdeu.
+   */
+  async function _saveConferido(pausas, slot) {
+    await _save(pausas);
+    const data = await _storageGet([STORAGE_KEY]);
+    const lido = (data[STORAGE_KEY] || []).find(p => p.id === slot.id);
+    if (!lido || lido.transcript !== slot.transcript || lido.retomar !== slot.retomar) {
+      throw new Error('pausa não gravada no navegador');
+    }
+  }
+
   /** Identidade do prontuário aberto no momento (melhor esforço, nunca lança). */
   async function capturarAbaAtual() {
     try {
@@ -162,7 +175,7 @@ const DilatacaoPausas = (() => {
     // No máximo um slot armado por vez
     if (slot.retomar) pausas.forEach(p => { p.retomar = false; });
     pausas.push(slot);
-    await _save(pausas);
+    await _saveConferido(pausas, slot);
     return slot.id;
   }
 
@@ -173,7 +186,7 @@ const DilatacaoPausas = (() => {
     if (!slot) return null;
     if (patch.retomar === true) pausas.forEach(p => { if (p.id !== id) p.retomar = false; });
     Object.assign(slot, patch);
-    await _save(pausas);
+    await _saveConferido(pausas, slot);
     return slot;
   }
 

@@ -571,6 +571,8 @@ async function injectAll(force = false) {
   }
   _setRunningState(true);
   const _sessaoInjecao = _sessaoConsulta;
+  // Pausa que ESTA consulta consumiu, fotografada antes de qualquer await.
+  const _slotConsumido = (typeof _consultaAtual !== 'undefined' && _consultaAtual?.slotRetomada) || null;
 
   let skipAudioDueToError = false;
 
@@ -664,7 +666,12 @@ async function injectAll(force = false) {
   // content script nas candidatas órfãs como último recurso (reinject).
   // A leitura do slot de dilatação (storage local) não depende da aba escolhida:
   // roda junto com a sondagem das abas em vez de depois dela.
-  const _phase1Promise = DilatacaoPausas.obterRetomada().catch(() => null);
+  // Com áudio, vale o slot que a análise consumiu, não o armado agora: o médico pode
+  // ter clicado em Retomar de outro paciente enquanto esta consulta era analisada.
+  // Só câmera (no meio da gravação) não tem consulta ainda: usa o armado.
+  const _phase1Promise = !temAudio ? DilatacaoPausas.obterRetomada().catch(() => null)
+    : !_slotConsumido ? Promise.resolve(null)
+    : DilatacaoPausas.listar().then(ps => ps.find(p => p.id === _slotConsumido) || null).catch(() => null);
   let tab;
   try {
     tab = await selectShospTab(tabs, { retries: 4, reinject: true });
@@ -681,9 +688,9 @@ async function injectAll(force = false) {
   }
   console.log('[InjectAll] Aba de injeção selecionada:', tab.id, tab.url?.slice(0, 60));
 
-  // Carregar dados persistidos da fase 1 SOMENTE do slot ARMADO da fila de
-  // pausas (retomar=true — o médico confirmou o retorno DESTE paciente). Sem
-  // slot armado, nenhum campo de fase 1 é mesclado na injeção atual — evita
+  // Carregar dados persistidos da fase 1 SOMENTE do slot desta consulta (o que
+  // estava ARMADO quando a gravação foi processada). Sem
+  // ele, nenhum campo de fase 1 é mesclado na injeção atual — evita
   // levar a entrevista de um paciente ao prontuário de outro atendido durante
   // a espera (caso 2026-07-17). Slots expirados são podados na leitura; os
   // não-armados são apenas ignorados (seguem aguardando na sala de espera).

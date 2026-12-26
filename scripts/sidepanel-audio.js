@@ -151,7 +151,52 @@ function _avisarGravacaoBloqueada() {
   statusText.style.color = '#eab308';
 }
 
+/**
+ * A fila não gravou a pausa: a consulta guardada é a única cópia do texto.
+ * O aviso fica na tela mesmo depois que a injeção reescreve o status.
+ */
+function _avisarPausaNaoGuardada(tipo, guardada) {
+  const msg = `NÃO foi possível guardar a pausa de ${tipo}. ` + (guardada
+    ? 'O texto está em consultas guardadas: use "Analisar de novo" na ficha deste paciente.'
+    : 'Anote agora o que foi dito deste paciente, antes de gravar de novo.');
+  statusText.textContent = msg;
+  statusText.style.color = '#dc2626';
+  statusText.style.fontWeight = 'bold';
+  mostrarAvisoConsulta('pausaNaoGuardada', msg);
+  const caixa = document.getElementById('pausaNaoGuardada');
+  if (caixa) caixa.style.color = '#dc2626';
+}
+
+/**
+ * A gravação que ia consumir a retomada acabou sem processar (curta, sem fala,
+ * microfone): o slot volta a esperar, com o texto. Armado, seria anexado à gravação
+ * seguinte, que pode ser de outro paciente. `slot` é o desta gravação, fotografado
+ * na hora: um Retomar clicado depois, para outro paciente, não é tocado.
+ * @returns {Promise<boolean>} true se o status passou a pedir a ação do médico
+ */
+async function _devolverRetomada(slot) {
+  if (!slot) return false;
+  let pedido = 'O texto deste paciente continua guardado: clique em Retomar de novo antes de gravar.';
+  let falhou = false;
+  try {
+    if (!await DilatacaoPausas.atualizar(slot.id, { retomar: false })) return false;
+  } catch (e) {
+    console.error('[Audio] Retomada não desarmada:', e && e.message);
+    pedido = 'A retomada continua armada: clique em Desarmar antes de atender outro paciente.';
+    falhou = true;
+  }
+  // Vai ao fim da mensagem que já está na tela (microfone mudo, não encontrado,
+  // permissão): a causa não pode sumir.
+  if (!isRecording) {
+    statusText.textContent = statusText.textContent + ' — ' + pedido;
+    if (falhou) statusText.style.color = '#dc2626';
+  }
+  return true;
+}
+
 async function startRecording() {
+  // Retomada armada no clique em gravar: é a que se devolve se o microfone falhar.
+  const _armadoAoIniciar = DilatacaoPausas.obterRetomada().catch(() => null);
   try {
     // Reutilizar stream existente ou criar novo.
     // `muted` conta como inválido: uma track MUDA passa em `readyState` como se
@@ -252,6 +297,9 @@ async function startRecording() {
         return;
       }
 
+      // Retomada que esta gravação ia consumir, lida antes de qualquer espera.
+      const _armadoAoParar = DilatacaoPausas.obterRetomada().catch(() => null);
+
       // ── Guard de sessão mínima (anti-sessão-vazia) ──
       // Se a sessão durou menos de 3 segundos E não há texto reconhecido nem buffer,
       // descartar silenciosamente — evita enviar sessões acidentais ao Gemini.
@@ -264,6 +312,7 @@ async function startRecording() {
         statusText.textContent = 'Sessão descartada (muito curta)';
         statusText.style.color = '#eab308';
         statusText.style.fontWeight = 'normal';
+        if (await _devolverRetomada(await _armadoAoParar)) return;
         setTimeout(() => {
           statusText.textContent = 'Clique para iniciar o ditado';
           statusText.style.color = '';
@@ -353,7 +402,7 @@ async function startRecording() {
       }
 
       const audioBlob = new Blob(audioChunks, { type: 'audio/webm' });
-      await processAudioInBackground(audioBlob, capturedText);
+      await processAudioInBackground(audioBlob, capturedText, undefined, await _armadoAoParar);
     };
 
     mediaRecorder.start();
@@ -382,6 +431,7 @@ async function startRecording() {
       statusText.textContent = 'Erro: ' + error.message;
       statusText.style.color = '#dc2626';
     }
+    await _devolverRetomada(await _armadoAoIniciar);
   }
 }
 
@@ -765,8 +815,9 @@ async function _recuperarTextoDaGravacao(audioBlob, textoAtual) {
  * @param {Blob|null} audioBlob gravação (null ao reprocessar uma consulta guardada)
  * @param {string} capturedText fala reconhecida
  * @param {object} [retomada] item de ConsultasGuardadas que o médico mandou inserir
+ * @param {object} [armado] slot armado quando a gravação parou
  */
-async function processAudioInBackground(audioBlob, capturedText, retomada) {
+async function processAudioInBackground(audioBlob, capturedText, retomada, armado) {
   processingIndicator.classList.remove('hidden');
   _analiseEmAndamento = true;
 
@@ -778,6 +829,7 @@ async function processAudioInBackground(audioBlob, capturedText, retomada) {
   const _consultaCortada = retomada ? !!retomada.cortada : paradaPorSilencioSemDespedida;
   let _guardada = null;
   let _motivoPendente = 'não entrou no prontuário';
+  let _pausaNaoGuardada = false;
 
   try {
     processingStatus.textContent = 'Analisando com Gemini... não troque de ficha até terminar.';
@@ -812,6 +864,7 @@ async function processAudioInBackground(audioBlob, capturedText, retomada) {
           statusText.style.color = '#eab308';
           statusText.style.fontWeight = 'normal';
         }
+        if (await _devolverRetomada(armado)) return;
         setTimeout(() => {
           statusText.textContent = 'Clique para iniciar o ditado';
           statusText.style.color = '';
@@ -826,6 +879,7 @@ async function processAudioInBackground(audioBlob, capturedText, retomada) {
       statusText.textContent = 'Áudio muito curto, ignorado.';
       statusText.style.color = '#eab308';
       processingStatus.textContent = '';
+      await _devolverRetomada(armado);
       return;
     }
 
@@ -901,34 +955,40 @@ async function processAudioInBackground(audioBlob, capturedText, retomada) {
       // Persistir a transcrição ANTES de adiar: a próxima gravação chama
       // resetSession() e apaga recognizedText — sem isso, a entrevista de uma
       // pausa manual (ex.: gatilho de dilatação não reconhecido) era destruída
-      // em silêncio. O slot nasce/continua ARMADO (retomar=true): pausa de
-      // exame é do MESMO paciente, que segue na sala — a próxima gravação
-      // anexa este texto via marcador automaticamente. motivo='exame' NÃO
-      // suprime o hook de dilatação na próxima sessão (a dilatação ainda pode
-      // ser anunciada nela). Pausas de outros pacientes na fila ficam intactas.
+      // em silêncio. O slot nasce/continua DESARMADO (retomar=false): a próxima
+      // gravação pode ser de outro paciente, e a detecção erra; só o clique em
+      // "Retomar" anexa este texto. motivo='exame' NÃO suprime o hook de
+      // dilatação na retomada (a dilatação ainda pode ser anunciada nela).
+      // Pausas de outros pacientes na fila ficam intactas.
       try {
-        if (_phase1Store) {
-          await DilatacaoPausas.atualizar(_phase1Store.id, {
-            transcript: analysisText,
-            ts: Date.now(),
-            retomar: true,
-          });
-        } else {
+        // Slot que sumiu no meio (descartado ou expirado) vira slot novo: o texto não se perde.
+        const _atualizado = _phase1Store && await DilatacaoPausas.atualizar(_phase1Store.id, {
+          transcript: analysisText,
+          ts: Date.now(),
+          retomar: false,
+        });
+        if (!_atualizado) {
           const _aba = await DilatacaoPausas.capturarAbaAtual();
           dilatacaoPausaAtualId = await DilatacaoPausas.criar({
             transcript: analysisText,
             motivo: 'exame',
-            retomar: true,
+            retomar: false,
             ...(_aba || {}),
           });
         }
-        console.log('[Audio] Exame em andamento — transcrição persistida; será anexada à próxima gravação.');
+        console.log('[Audio] Exame em andamento — transcrição guardada na sala de espera (aguarda Retomar).');
         await _concluirGuardada(); // a pausa de exame já guarda o texto
-      } catch (_e) { /* storage indisponível — não-fatal */ }
-      statusText.textContent = 'Exame em andamento, aguardando encerramento';
-      statusText.style.color = '#eab308';
-      statusText.style.fontWeight = 'normal';
-      processingStatus.textContent = 'Exame em andamento — aguardando gatilho de fim ou pausa';
+        statusText.textContent = 'Exame em andamento — texto guardado. Para continuar este paciente, clique em Retomar antes de gravar.';
+        statusText.style.color = '#eab308';
+        statusText.style.fontWeight = 'normal';
+        processingStatus.textContent = 'Exame em andamento — aguardando Retomar';
+      } catch (_e) {
+        // Sem a pausa, a consulta guardada é a única cópia: não é concluída.
+        console.error('[Audio] Pausa de exame não guardada:', _e && _e.message);
+        _motivoPendente = 'a pausa de exame não pôde ser guardada';
+        _avisarPausaNaoGuardada('exame', _guardada);
+        processingStatus.textContent = 'Pausa de exame não guardada';
+      }
       console.log('[Audio] Exame em andamento detectado — análise com Gemini adiada.');
       return;
     }
@@ -1030,14 +1090,13 @@ async function processAudioInBackground(audioBlob, capturedText, retomada) {
         // ATUALIZADO e desarmado. Sem retomada: nasce um slot NOVO na fila —
         // outros pacientes já em dilatação não são sobrescritos.
         try {
-          if (_phase1Store) {
-            await DilatacaoPausas.atualizar(_phase1Store.id, {
-              transcript: analysisText,
-              ts: Date.now(),
-              motivo: 'dilatacao',
-              retomar: false,
-            });
-          } else {
+          const _atualizado = _phase1Store && await DilatacaoPausas.atualizar(_phase1Store.id, {
+            transcript: analysisText,
+            ts: Date.now(),
+            motivo: 'dilatacao',
+            retomar: false,
+          });
+          if (!_atualizado) {
             const _aba = await DilatacaoPausas.capturarAbaAtual();
             dilatacaoPausaAtualId = await DilatacaoPausas.criar({
               transcript: analysisText,
@@ -1046,7 +1105,13 @@ async function processAudioInBackground(audioBlob, capturedText, retomada) {
             });
           }
           console.log('[Audio] Transcrição da fase 1 (pré-dilatação) persistida na fila de pausas.');
-        } catch (_e) { /* storage indisponível — não-fatal */ }
+        } catch (_e) {
+          // A ficha segue sendo preenchida, mas a consulta guardada não é concluída.
+          console.error('[Audio] Pausa de dilatação não guardada:', _e && _e.message);
+          _pausaNaoGuardada = true;
+          _motivoPendente = 'a pausa de dilatação não pôde ser guardada';
+          if (_consultaAtual) _consultaAtual.reter = true;
+        }
 
         // Comando puro de dilatação: nenhum dado clínico coletado — registrar pausa sem injetar.
         if (!_temDadosClinicos(workingData.dados)) {
@@ -1055,7 +1120,7 @@ async function processAudioInBackground(audioBlob, capturedText, retomada) {
           statusText.style.color = '#eab308';
           statusText.style.fontWeight = 'normal';
           console.log('[Audio] Dilatação sem dados clínicos novos — injeção adiada; transcrição preservada para a fase 2.');
-          await _concluirGuardada(); // o texto está na sala de espera
+          await _concluirGuardada(); // o texto está na sala de espera (se não, fica retida)
           return;
         }
 
@@ -1119,6 +1184,7 @@ async function processAudioInBackground(audioBlob, capturedText, retomada) {
     _analiseEmAndamento = false;
     _concluindoConsulta = false;
     await _marcarPendente(_guardada, _motivoPendente);
+    if (_pausaNaoGuardada) _avisarPausaNaoGuardada('dilatação', _guardada);
     // Consulta não injetada (erro/revisão): libera o "Registrar agora" dos remédios da câmera.
     if (typeof _remedioRenderPendentes === 'function') _remedioRenderPendentes();
     processingIndicator.classList.add('hidden');
@@ -1155,7 +1221,7 @@ async function renderDilatacaoPausas() {
   } catch (_e) { pausas = []; }
 
   if (cancelDilatacaoBtn) {
-    cancelDilatacaoBtn.classList.toggle('hidden', pausas.length === 0);
+    cancelDilatacaoBtn.classList.toggle('hidden', !pausas.some(p => p.motivo === 'dilatacao'));
   }
   if (!dilatacaoPausasContainer) return;
 
@@ -1179,7 +1245,7 @@ async function renderDilatacaoPausas() {
     // Slot armado (paciente voltou da dilatação): oferece capturar o NOVO grau
     // dilatado e injetá-lo SOMENTE na Refração estática. Opt-in — nem toda
     // retomada tem refração pós-dilatação.
-    if (slot.retomar) {
+    if (slot.retomar && slot.motivo !== 'exame') {
       const estatica = document.createElement('button');
       estatica.className = 'btn btn-secondary';
       estatica.style.cssText = 'padding:2px 8px;font-size:11px;width:auto;';
@@ -1200,7 +1266,9 @@ async function renderDilatacaoPausas() {
       acao.addEventListener('click', () => desarmarRetomadaDilatacao());
     } else {
       acao.textContent = 'Retomar';
-      acao.title = 'Este paciente voltou da dilatação — a próxima gravação continua a consulta dele';
+      acao.title = slot.motivo === 'exame'
+        ? 'É o mesmo paciente — a próxima gravação continua a consulta dele'
+        : 'Este paciente voltou da dilatação — a próxima gravação continua a consulta dele';
       acao.addEventListener('click', () => confirmarRetomadaDilatacao(slot.id));
     }
     row.appendChild(acao);
@@ -1243,7 +1311,9 @@ async function confirmarRetomadaDilatacao(id) {
   }
   console.log('[Audio] Retomada armada — próxima gravação usará o contexto da fase 1 de:', DilatacaoPausas.rotulo(slot));
   if (statusText) {
-    statusText.textContent = 'Retorno confirmado — grave a fase 2 deste paciente.';
+    statusText.textContent = slot.motivo === 'exame'
+      ? 'Retomada confirmada — grave a continuação deste paciente.'
+      : 'Retorno confirmado — grave a fase 2 deste paciente.';
     statusText.style.color = '#16a34a';
     statusText.style.fontWeight = 'normal';
   }

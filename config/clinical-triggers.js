@@ -1839,10 +1839,17 @@ function cirurgiaNomeadaNaoCatarata(text) {
   return CIRURGIA_NAO_CATARATA_RE.test(norm) && !CIRURGIA_CATARATA_RE.test(norm);
 }
 
+// "em" solto não exclui: "voce enxerga melhor em um ou dois" é exame.
+const UM_OU_DOIS_NAO_EXAME_RE = /\b(?:daqui(?:\s+a)?|a cada|ha)\s+um ou dois\b|\bum ou dois\s+(?:mais\s+)?(?:anos?|mes|meses|dias?|semanas?|horas?|minutos?|vez|vezes|comprimidos?|gotas?|graus?)\b/g;
+
 function detectaExameEmAndamento(text) {
   const norm = normalizeText(text);
   const tail = norm.slice(-300);
-  return EXAME_EM_ANDAMENTO_COMMANDS.some(cmd => tail.includes(cmd));
+  // "um ou dois" também é prazo e quantidade ("retorno daqui um ou dois anos",
+  // "um ou dois gotas"), comum no fim da consulta: essas ocorrências saem antes da busca.
+  return EXAME_EM_ANDAMENTO_COMMANDS.some(cmd => (cmd === 'um ou dois'
+    ? tail.replace(UM_OU_DOIS_NAO_EXAME_RE, ' ')
+    : tail).includes(cmd));
 }
 
 // ============================================================================

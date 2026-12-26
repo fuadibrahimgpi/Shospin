@@ -276,6 +276,132 @@ teste('[CONS-5] pausa armada por A é solta quando B começa a gravar', async ()
   ok((p.store._shospDilatacaoPausas || []).length === 0, 'pausa de A não foi concluída');
 });
 
+// ── PAUSA DE EXAME: SÓ CONTINUA COM O CLIQUE EM "RETOMAR" ────────────────────
+
+const EXAME_A = 'estou com a visao embacada no olho direito. olha para baixo encosta o queixo';
+const semDespedida = { consultaEncerradaDetectada: false };
+const pausar = async (p, fala) => { await p.gravar(); await p.parar(fala, semDespedida); };
+const retomarPausa = async (p) => {
+  const achar = (e) => (e.tag === 'button' && e.textContent === 'Retomar' ? e : e.filhos.map(achar).find(Boolean));
+  const b = achar(p.els.dilatacaoPausasContainer);
+  ok(b, 'sem botão Retomar na sala de espera');
+  await b.clicar(); await espera(50);
+};
+
+teste('[EXAM-PAUSA-1] pausa de exame nasce desarmada, aparece na sala de espera e a próxima gravação começa limpa', async () => {
+  const p = montarPainel();
+  await pausar(p, EXAME_A);
+  const fila = p.store._shospDilatacaoPausas || [];
+  ok(p.analises.length === 0, 'analisou exame em andamento');
+  ok(fila.length === 1 && fila[0].motivo === 'exame' && fila[0].retomar === false && fila[0].transcript === EXAME_A, 'pausa errada: ' + JSON.stringify(fila));
+  ok(/clique em Retomar antes de gravar/.test(p.els.statusText.textContent), 'sem instrução: ' + p.els.statusText.textContent);
+  ok(/Pausa de exame/.test(p.els.dilatacaoPausasContainer.textContent), 'linha não apareceu');
+  await p.gravar(); await p.parar(FALA_B);
+  ok(p.analises[0].texto === FALA_B, 'texto anterior foi anexado: ' + p.analises[0].texto);
+  ok(p.store._shospDilatacaoPausas.length === 1, 'o texto guardado se perdeu');
+});
+
+teste('[EXAM-PAUSA-2] depois do clique em Retomar a gravação anexa o texto guardado', async () => {
+  const p = montarPainel();
+  await pausar(p, EXAME_A);
+  await retomarPausa(p);
+  await p.gravar(); await p.parar(FALA_A);
+  ok(p.analises[0].texto.startsWith(EXAME_A) && p.analises[0].texto.endsWith(FALA_A), 'não anexou: ' + p.analises[0].texto);
+});
+
+teste('[EXAM-PAUSA-3] exame ainda em andamento na retomada: a pausa volta a ficar desarmada', async () => {
+  const p = montarPainel();
+  await pausar(p, EXAME_A);
+  await retomarPausa(p);
+  await pausar(p, 'agora olha para cima e nao pisca');
+  const fila = p.store._shospDilatacaoPausas;
+  ok(fila.length === 1 && fila[0].retomar === false, 'continuou armada: ' + JSON.stringify(fila));
+  ok(fila[0].transcript.includes(EXAME_A) && fila[0].transcript.includes('nao pisca'), 'perdeu texto');
+  await p.gravar(); await p.parar(FALA_B);
+  ok(p.analises[0].texto === FALA_B, 'texto de A foi para B');
+});
+
+teste('[EXAM-PAUSA-4] "retorno daqui um ou dois anos" não cria pausa', async () => {
+  const p = montarPainel();
+  await p.gravar(); await p.parar('a senhora tem miopia. retorno daqui um ou dois anos', semDespedida);
+  ok(p.analises.length === 1 && !(p.store._shospDilatacaoPausas || []).length, 'criou pausa');
+});
+
+const armarDurante = async (dilatacao) => {
+  const p = montarPainel();
+  await p.gravar(); await p.parar(EXAME_A, { consultaEncerradaDetectada: false, dilatacaoDetectada: dilatacao });
+  if (dilatacao) { p.analises[0].ok({ ...resposta('HDA DE A', null), dilatacaoDetectada: true }); await espera(3500); }
+  const n = p.analises.length, inj = p.injecoes().length;
+  await p.gravar(); await p.parar(FALA_B);
+  await retomarPausa(p);
+  p.analises[n].ok(resposta('HDA DE B', 'H521 - Miopia')); await espera(3500);
+  ok(p.injecoes().length === inj + 1, 'B não entrou');
+  ok(!JSON.stringify(p.injecoes()[inj]).includes('HDA DE A'), 'áudio de A na ficha de B');
+  const fila = p.store._shospDilatacaoPausas || [];
+  ok(fila.length === 1 && fila[0].transcript === EXAME_A && fila[0].retomar, 'pausa de A perdida: ' + JSON.stringify(fila));
+};
+teste('[EXAM-PAUSA-5] Retomar exame durante a análise de outro: a pausa sobrevive', () => armarDurante(false));
+teste('[EXAM-PAUSA-6] Retomar dilatação durante a análise de outro: a pausa sobrevive', () => armarDurante(true));
+
+for (const [n, lanca] of [[7, false], [8, true]]) {
+  teste(`[EXAM-PAUSA-${n}] fila que não grava (${lanca ? 'erro' : 'muda'}): avisa e o texto fica em consultas guardadas`, async () => {
+    const p = montarPainel();
+    const local = p.run('chrome.storage.local'), set = local.set;
+    local.set = (o, cb) => { if (!o._shospDilatacaoPausas) return set(o, cb); if (lanca) throw new Error('quota'); if (cb) cb(); };
+    await pausar(p, EXAME_A);
+    const st = p.els.statusText.textContent;
+    ok(/NÃO foi possível guardar/.test(st) && !/texto guardado\./.test(st), 'status: ' + st);
+    ok(p.guardadas().length === 1 && p.guardadas()[0].texto === EXAME_A && p.guardadas()[0].situacao === 'pendente', 'texto perdido: ' + JSON.stringify(p.guardadas()));
+  });
+}
+
+teste('[EXAM-PAUSA-9] retomada que termina sem processar é desarmada, sem perder o texto', async () => {
+  for (const motivo of ['exame', 'dilatacao']) {
+    const slot = (id, texto, retomar) => ({ id, ts: Date.now(), motivo, transcript: texto, retomar });
+    for (const fim of ['curta', 'vazia', 'sem fala', 'microfone']) {
+      const p = montarPainel({ _shospDilatacaoPausas: [slot('a', EXAME_A, true), slot('c', 'texto de C', false)] });
+      if (fim === 'microfone') {
+        p.run("navigator.mediaDevices.getUserMedia = async () => { throw Object.assign(new Error('x'), { name: 'NotFoundError' }); }");
+        await p.gravar();
+      } else {
+        await p.gravar();
+        if (fim === 'vazia') p.run('stopRecording()'); // menos de 3 s
+        else p.run(`recognizedText = ${JSON.stringify(fim === 'curta' ? 'oi oi' : '')}; sessionStartTime = Date.now() - 600000; stopRecording()`);
+        // Retomar de outro paciente logo depois de parar: não é desta gravação.
+        if (fim === 'curta') await p.run("DilatacaoPausas.marcarRetomada('c')");
+      }
+      await espera(200);
+      const fila = p.store._shospDilatacaoPausas;
+      const a = fila.find(s => s.id === 'a'), c = fila.find(s => s.id === 'c');
+      ok(a && a.retomar === false && a.transcript === EXAME_A, `${motivo}/${fim}: ${JSON.stringify(fila)}`);
+      ok(c.retomar === (fim === 'curta'), `${motivo}/${fim}: mexeu no outro`);
+      if (fim !== 'curta') ok(/Retomar de novo/.test(p.els.statusText.textContent), `${motivo}/${fim}: ${p.els.statusText.textContent}`);
+    }
+  }
+});
+
+for (const [n, comDados] of [[1, false], [2, true]]) {
+  teste(`[DIL-STORAGE-${n}] fila que não grava na dilatação (${comDados ? 'com dados' : 'só comando'}): aviso e texto mantido`, async () => {
+    const p = montarPainel();
+    const local = p.run('chrome.storage.local'), set = local.set;
+    local.set = (o, cb) => { if (!o._shospDilatacaoPausas) return set(o, cb); if (cb) cb(); };
+    await p.gravar(); await p.parar(EXAME_A, { dilatacaoDetectada: true });
+    p.analises[0].ok({ ...resposta(comDados ? 'HDA DE A' : null, null, comDados ? {} : { conduta: null }), dilatacaoDetectada: true });
+    await espera(3500);
+    ok(p.injecoes().length === (comDados ? 1 : 0), 'injeção: ' + p.injecoes().length);
+    ok(p.guardadas().length === 1 && p.guardadas()[0].texto === EXAME_A && p.guardadas()[0].situacao === 'pendente', 'texto perdido: ' + JSON.stringify(p.guardadas()));
+    const aviso = p.run("document.getElementById('pausaNaoGuardada')");
+    ok(aviso && /NÃO foi possível guardar a pausa de dilatação/.test(aviso.textContent) && aviso.style.color === '#dc2626', 'sem aviso');
+  });
+}
+
+teste('[EXAM-PAUSA-10] erro de microfone continua visível junto do pedido de Retomar', async () => {
+  const p = montarPainel({ _shospDilatacaoPausas: [{ id: 'a', ts: Date.now(), motivo: 'exame', transcript: EXAME_A, retomar: true }] });
+  await p.gravar(); p.run('micMudoDetectado = true'); await p.parar(''); await espera(100);
+  const st = p.els.statusText.textContent;
+  ok(/Microfone mudo/.test(st) && /Retomar de novo/.test(st) && p.els.statusText.style.color === '#dc2626', st);
+});
+
 teste('[CONS-6] C.I.D. da consulta anterior não segue na ficha nova e o médico é avisado', async () => {
   const p = montarPainel();
   await p.gravar(); await p.parar(FALA_A);

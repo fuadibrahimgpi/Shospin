@@ -8143,7 +8143,7 @@ async function _dilatacaoQueueTests() {
     expect((await DilatacaoPausas.obterRetomada()) === null).toBe(true);
   });
 
-  await testAsync('[DILQ-7] pausa de exame nasce ARMADA (mesmo paciente continua na sala)', async () => {
+  await testAsync('[DILQ-7] a fila respeita retomar:true na criação', async () => {
     global.chrome = _mockChrome();
     await DilatacaoPausas.criar({ transcript: 'meio do exame', motivo: 'exame', retomar: true });
     const armado = await DilatacaoPausas.obterRetomada();

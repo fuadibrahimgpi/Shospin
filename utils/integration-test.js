@@ -803,6 +803,11 @@ function _susp(fala, linhas, extra) {
     { medicacoes_em_uso: linhas.join('\n'), tratamento: null }, extra || {}) }, { transcribedText: fala, hookFlags: {}, tipoConsulta: 'retorno' });
   return [d.clonedAIResponse.dados.tratamento || '', d.avisos.filter(a => /suspen/.test(a)).length];
 }
+function _avisoGeral(fala, linhas) {
+  const d = DecisionEngine.buildDecision({ tipo_consulta: 'retorno', dados: { medicacoes_em_uso: linhas.join('\n'), tratamento: null } },
+    { transcribedText: fala, hookFlags: {}, tipoConsulta: 'retorno' });
+  return [d.clonedAIResponse.dados.tratamento || '', d.avisos.filter(a => /^Medicação:/.test(a)).length];
+}
 const _T = 'Timolol 2x/dia', _B = 'Brimonidina 2x/dia', _D = 'Dorzolamida (Trusopt) 2x/dia';
 
 test('[SUSP-1] suspensão antes ou depois do nome, com ou sem pontuação, marca ou princípio', () => {
@@ -810,7 +815,6 @@ test('[SUSP-1] suspensão antes ou depois do nome, com ou sem pontuação, marca
     ['a dorzolamida a senhora vai parar o timolol continua', [_D, _T]],
     ['para o trusopt e continua o timolol', [_D, _T]],
     ['nao vai mais usar a brimonidina continua o timolol', [_B, _T]],
-    ['mantem tudo menos a brimonidina que te deu alergia', [_B, _T]],
     ['troca a brimonidina pelo lumigan mantem o timolol', [_B, _T]],
     ['voce tem alergia a brimonidina continua so o timolol', [_B, _T]],
   ];
@@ -844,7 +848,6 @@ test('[SUSP-6] a ação vale para a lista de remédios até o próximo verbo, e 
   const casos = [
     ['suspende o timolol e a dorzolamida e mantem o xalatan', [_T, _D, X], X],
     ['pode parar o timolol, a brimonidina mantendo o xalatan', [_T, _B, X], X],
-    ['mantem tudo menos o timolol e a dorzolamida', [_T, _D, X], X],
     ['o xalatan o senhor deixa de usar e continua o timolol', [X, _T], _T],
     ['larga o xalatan segue so com o timolol', [X, _T], _T],
     ['o clinico suspendeu a losartana mas mantenha o timolol', [_T], _T],
@@ -868,6 +871,45 @@ test('[SUSP-8] autocorreção é dúvida, "não suspende" é manter e marca de d
   expect(_susp('o lumigan a senhora nao suspende de jeito nenhum', [L])).toEqual([L, 0]);
   expect(_susp('o lumigan continua e a lente pode suspender', [L])).toEqual([L, 0]);
   expect(_susp('o fresh tears continua quatro vezes por dia', [C])[0]).toContain('Carmelose');
+});
+
+test('[SUSP-9] manutenção genérica que não preenche só avisa, uma vez', () => {
+  for (const fala of ['mantem tudo', 'pode manter tudo', 'segue com os mesmos', 'continua o colirio', 'vamos manter o tratamento atual']) {
+    expect([fala, ..._avisoGeral(fala, [_T, _B])]).toEqual([fala, '', 1]);
+  }
+  for (const fala of ['ta tudo bem', 'no exame segue tudo normal', 'em casa continua tudo normal', 'mantem os oculos']) {
+    expect([fala, _avisoGeral(fala, [_T])[1]]).toEqual([fala, 0]);
+  }
+});
+
+test('[SUSP-11] manutenção genérica só preenche o que a regra antiga preencheria; o resto avisa', () => {
+  for (const fala of ['mantem tudo menos a brimonidina que te deu alergia', 'mantem tudo tirando a brimonidina',
+    'mantenha os colirios', 'mantenho os colirios atuais']) {
+    expect([fala, ..._avisoGeral(fala, [_T, _B])]).toEqual([fala, '', 1]);
+  }
+  {
+    const [t, n] = _avisoGeral('mantem tudo menos o timolol e a dorzolamida', [_T, _D, 'Latanoprosta (Xalatan) 1x/noite']);
+    expect([/timolol|dorzolamida/i.test(t), n > 0]).toEqual([false, true]);
+  }
+  for (const fala of ['mantida a conduta', 'mantido tratamento atual']) {
+    expect([fala, _avisoGeral(fala, [_T, _B])[0]]).toEqual([fala, _T + '\n' + _B]);
+  }
+  for (const fala of ['mantida a conduta, vamos suspender um deles', 'mantida a conduta? nao, vou mudar',
+    'mantido o tratamento mas alguns vamos trocar']) {
+    expect([fala, ..._avisoGeral(fala, [_T, _B])]).toEqual([fala, '', 1]);
+  }
+  expect(_avisoGeral('sem a brimonidina os outros mantida a conduta', [_T, _B])[0]).toBe(_T);
+  expect(_avisoGeral('para com o timolol quer dizer continua usando', [_T])).toEqual(['', 1]);
+  expect(_avisoGeral('timolol mantido retorno em seis meses', [_T, _B])[0]).toBe(_T);
+});
+
+test('[SUSP-10] manutenção genérica negada, parar tudo ou desfeita não preenche e avisa', () => {
+  for (const fala of ['usando timolol e brimonidina nao vou manter os colirios', 'nao e pra continuar tudo igual',
+    'vamos suspender os colirios', 'mantem os colirios na verdade suspende', 'o timolol pode continuar nao na verdade suspende']) {
+    const [t, n] = _avisoGeral(fala, [_T]);
+    expect([fala, t, n > 0]).toEqual([fala, '', true]);
+  }
+  expect(_susp('nao vou manter os colirios. mantem o timolol', [_T, _B])[0]).toBe(_T);
 });
 
 test('[DE-3i] Guard 2e: colírio mantido é mesclado ao tratamento quando outro remédio já foi prescrito', () => {

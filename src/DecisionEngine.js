@@ -1271,7 +1271,6 @@
   const _VERBO_MANTER_RE = new RegExp(`\\b(?:mantid[oa]s?|mantem|mantenho|manter|mantendo|continu(?:a|ar|e|o|ando)|segue\\s+com|seguir\\s+com)(?!\\s+${_OBJ_NAO_REMEDIO_RE})\\b`, 'i');
   const _VERBO_SUSPENDER_RE = /\b(?:suspend(?:er|o|e|a|eu|ido|am|em)?|interromp(?:er|a|o|eu|ido|am|em)?|par(?:ar|o|a|ou|em)?|descontinu(?:ar|e|o|ou|em)?|retir(?:ar|o|a|ou|em)?|cort(?:ar|o|a|ou|em)?|tir(?:ar|o|a|e|amos|ou)|troc(?:ar|o|a|e|amos|ou))\b/i;
   const _MANTER_GERAL_RE = /\b(?:mantid[oa]s?\s+(?:as?\s+)?(?:conduta|medicac(?:ao|oes)|remedios?|colirios?|tratamento|o\s+que|o\s+uso|prescric(?:ao|oes))|manter\s+(?:as?\s+)?(?:conduta|medicac(?:ao|oes)|remedios?|colirios?|tratamento|o\s+que|o\s+uso|prescric(?:ao|oes))|continua\s+(?:com\s+)?(?:tudo|o\s+mesmo|as?\s+mesmas?)|mesm[oa]\s+(?:conduta|tratamento))\b/i;
-  const _MANTER_COLIRIOS_RE = /\b(?:mantem|mantenha|manter|mantenho|continua|continue|segue)\s+(?:com\s+)?(?:tudo\b.{0,10}\b(?:menos|exceto|tirando)\b|(?:os\s+|as\s+)?(?:colirios|medicacoes|remedios)\b)|\bo\s+resto\s+(?:continua|segue|mantem)\b|\b(?:colirios|medicacoes|remedios)\s+(?:continuam?|seguem?)\b/;
   const _USO_NAO_PRESCRITIVO_RE = /\b(?:nega\s+uso\s+regular|sem\s+uso\s+regular|uso\s+esporadic|esporadic[oa]|eventual(?:mente)?|ocasional(?:mente)?|rar[oa]|raramente|as\s+vezes|quando\s+(?:irritad|ard|vermelh|sec|incomod)|nao\s+identificad|uso\s+previo|ja\s+usou|parou\s+de\s+usar)\b/i;
   const _NARRATIVA_ANAMNESE_RE = /^(?:relata|refere)\s+uso\b/i;
   const _NAO_E_REMEDIO_RE = /^(?:nega|relata|refere|uso|usa|usando|colirio|medicacao|medicacoes|ocular|oculares|nao|identificado|consulta|paciente|vezes|dia|olho|olhos|direito|esquerdo|ambos|gotas?|noite|manha|tarde|ao|esporadico|esporadica|eventual|eventualmente|ocasional|ocasionalmente|raro|rara|raramente|quando|irritado|irritada|regular|apenas|somente|seco|vermelho|ardendo|necessario|conforme|sintoma|sintomas|previo|previa|anterior|atual|ativo|continuo|diario|diariamente|horas|semana|semanas|meses|anos|cada|dois|duas|tres|quatro|pela|pelo|para|como|mais|menos|muito|pouco|antes|depois|durante|sobre|entre|alem|tambem|ainda|agora|hoje|sempre|nunca|pingar|pinga|aplicar|passar|tomar|comprimido|comprimidos|capsula|capsulas|frasco|vidro|tratamento|conduta|quadro|pressao|glaucoma|alergia|blefarite|catarata|visao|vista|remedio|remedios|oculos|grau)$/i;
@@ -1305,7 +1304,7 @@
     ['M', String.raw`mantid[oa]s?|mantem|mantenha|mantenho|manter|mantendo|continu(?:a|am|ar|e|em|o|ando)|segue(?:m)?|seguir|fica(?:m)?(?=\s+(?:so|somente|apenas)\b)`],
   ];
   // Verbo sem objeto só puxa o remédio anterior se nada mais lhe servir de objeto ("vou tirar a pressão").
-  const _SEM_OBJETO_RE = /^\s*(?:$|[.,;!?]|#|(?:e|mas|so|agora|hoje|tambem|por|se|caso|quando|esse|este|mantem|mantenha|mantendo|continua|continue|segue|igual|como|normal|toda|todo|sem|que)\b|de\s+(?:usar|pingar|tomar)(?=\s*(?:$|[.,;!?]|e\b))|de\s+(?:jeito|forma|maneira)\b|em\s+hipotese\b|(?:ele|ela|isso)\b|(?:alias|ou\s+melhor|na\s+verdade|pensando|melhor|pera|nao\s*,?\s*(?:pera|espera|melhor))\b|(?:uma|duas|tres|quatro|seis)\s+vez|\d|cada\b|a\s+noite\b|de\s+(?:manha|noite|doze|oito|seis)\b|n[oa]\s+(?:olho\s+)?(?:direit|esquerd))/;
+  const _SEM_OBJETO_RE = /^\s*(?:$|[.,;!?]|#|(?:e|mas|so|agora|hoje|tambem|por|se|caso|quando|esse|este|mantem|mantenha|mantendo|continua|continue|segue|igual|como|normal|toda|todo|sem|que)\b|de\s+(?:usar|pingar|tomar)(?=\s*(?:$|[.,;!?]|e\b))|nao\s*,?\s*(?:na\s+verdade|alias|melhor|pera|espera|pensando)\b|de\s+(?:jeito|forma|maneira)\b|em\s+hipotese\b|retorn\w*\b|(?:ele|ela|isso)\b|(?:alias|ou\s+melhor|na\s+verdade|pensando|melhor|pera|nao\s*,?\s*(?:pera|espera|melhor))\b|(?:uma|duas|tres|quatro|seis)\s+vez|\d|cada\b|a\s+noite\b|de\s+(?:manha|noite|doze|oito|seis)\b|n[oa]\s+(?:olho\s+)?(?:direit|esquerd))/;
   const _NEGA_SUSPENSAO_RE = /\b(?:nao|nunca|sem)\s+(?:(?:precisa|e|para|pra|vai|vamos|pode|deve|que|de)\s+){0,3}$/;
   const _SUSPENSAO_INCERTA_RE = /\bse\s+(?!o\b|a\b)\w+|\bcaso\b|\bquando\b|\bpor\s+(?:\d+|um|uma|dois|duas|tres|alguns|uns)\s+(?:dias?|semanas?|mes(?:es)?)\b|\bdepois\s+(?:continua|volta|retoma)|\b(?:direit[oa]|esquerd[oa]|od|oe)\b/;
 
@@ -1360,7 +1359,9 @@
         const ini = m.index;
         const depois = t.slice(ini + m[0].length);
         if (eventos.some(e => ini < e.fim && ini + m[0].length > e.ini)) continue;
-        if (tipo === 'M' && new RegExp(`^\\s+${_OBJ_NAO_REMEDIO_RE}\\b`).test(depois)) continue;
+        // "Timolol mantido, retorno em…": o particípio colado ao nome é do remédio, não do retorno.
+        const doNome = /^mantid/.test(m[0]) && /#\d+\s*$/.test(t.slice(0, ini));
+        if (tipo === 'M' && !doNome && new RegExp(`^\\s+${_OBJ_NAO_REMEDIO_RE}\\b`).test(depois)) continue;
         const obj = depois.match(new RegExp(`^${_DET_REMEDIO}#(\\d+)`));
         const negado = tipo === 'S' && !m[0].startsWith('nao') && _NEGA_SUSPENSAO_RE.test(t.slice(0, ini));
         eventos.push({ ini, fim: ini + m[0].length, tipo: negado ? 'N' : tipo, obj: obj ? Number(obj[1]) : null, depois });
@@ -1436,6 +1437,9 @@
       /#(\d+)(?:(?!#|\bnao\b)[^.;!?]){0,40}?\b(?:deu|dando|causou|fez)\s+(?:uma\s+)?(?:alergia|reacao)/g,
       /(?<!\bnao\s(?:tem|teve|deu)\s)\b(?:alergia|alergico|alergica|reacao|intolerancia)\s+(?:a|ao|do|da|pelo|pela|com)\s+(?:(?:o|a|colirio)\s+)*#(\d+)/g,
     ];
+    // "sem a Dorzolamida os outros mantém", "mantém os colírios, só que o Timolol não".
+    extras.push(new RegExp(String.raw`\bsem\b${_DET_REMEDIO}#(\d+)(?=[^.;!?]{0,12}\b(?:os\s+outros|o\s+resto|os\s+demais)\b)`, 'g'),
+      new RegExp(String.raw`\bso\s+que\b${_DET_REMEDIO}#(\d+)\s+nao\b`, 'g'));
     for (const re of extras) {
       for (const m of t.matchAll(re)) {
         let i = Number(m[1]);
@@ -1467,6 +1471,51 @@
     return parcial ? 'duvida' : null;
   }
 
+  // Manutenção genérica ("mantém tudo"): o que já preenchia continua; o resto só AVISA.
+  const _VERBO_MANTER_GENERICO = String.raw`(?:mantem|mantenha|manter|mantenho|mantendo|mantid[oa]s?|continu(?:a|am|ar|e|o|ando)|segue(?:m)?|seguir)`;
+  const _TUDO_OU_COLIRIOS = String.raw`(?:com\s+)?(?:tudo\b|os\s+mesmos\b|(?:(?:o|os)\s+)?(?:mesmos?\s+)?colirios?\b)`;
+  // "segue tudo normal", "em casa continua tudo": fala de outra coisa, sem aviso.
+  const _GENERICO_AVISO_RE = new RegExp(String.raw`(?<!\b(?:exame|em\s+casa|trabalho)\b[^.,;!?]{0,20})\b(?:${_VERBO_MANTER_GENERICO}\s+(?:${_TUDO_OU_COLIRIOS}|(?:com\s+)?(?:(?:o|a|os|as)\s+)?(?:mesm[oa]s?\s+)?(?:tratamento|medicac(?:ao|oes)|medicamentos?|remedios?)\b)(?!\s+(?:igual\s+)?(?:bem|normal|certo|tranquilo|limpo|ok|otimo|joia|em\s+ordem|em\s+casa|n[oa]\s+(?:exame|casa|trabalho))\b)|tudo\s+mantido\b)`);
+  // Manutenção genérica nunca preenche além do que a regra antiga preencheria, e nem isso quando a
+  // fala a nega, a pergunta, ou manda parar/trocar sem dizer qual. "#" é um nome de remédio.
+  const _VERBO_MANUT = String.raw`(?:mantem|mantenha|mantenho|manter|mantendo|mantid[oa]s?|continu(?:a|am|ar|e|em|o|ando)|segue(?:m)?|seguir)\b`;
+  const _MANUT_NEGADA_RE = new RegExp(String.raw`\b(?:nao|nunca|nem)\b(?:\s+[a-z]+){0,3}?\s+${_VERBO_MANUT}`);
+  const _MANUT_DUVIDOSA_RE = new RegExp(String.raw`\b${_VERBO_MANUT}(?:[\s\S]*\?|[^.;!]*?(?:,|\balias\b|\bquer\s+dizer\b|\bou\s+melhor\b)\s*nao\b|[\s\S]*\bnao\s*[.!]*$)`);
+  const _PARAR_QUALQUER_RE = /\b(?:suspend\w*|suspens\w*|interromp\w*|descontinu\w*|parar|pare|troc\w+|troque|mud(?:ar|a|e|o|amos)|tir(?:ar|a|e|o|amos)|retir\w*|cort(?:ar|a|e|o)|encerr\w*|larg\w*|chega\s+de|deix\w*\s+de\s+(?:usar|pingar|tomar)|para(?=\s+(?:com\b|de\s+(?:usar|pingar|tomar)\b|tudo\b|todos\b|os\s+(?:colirios|remedios|dois)\b)))(?![a-z])/g;
+  const _COLETIVO = String.raw`(?:tudo|todos|todas|ambos|eles|elas|deles|delas|nenhum|(?:um|uma|algum|alguns|algumas)\b(?!\s+(?:colirio\s+)?#)|(?:(?:os|as|esses|todos\s+os)\s+)(?:dois|duas|colirios|remedios|medicamentos|medicacoes|outros))\b`;
+  const _OBJ_INDEFINIDO_RE = new RegExp(String.raw`^(?:\s+(?:de\s+(?:usar|pingar|tomar)|com|mais|de))*\s*(?:(${_COLETIVO}|esses?\b(?!\s+#)|isso\b|outr\w+)|$|[.,;!?]|(?:e|mas)\b)`);
+  const _COLETIVO_ANTES_RE = new RegExp(String.raw`\b${_COLETIVO}(?:\s+(?:o\s+senhor|a\s+senhora|a\s+gente|eu|voce|vai|vou|vamos|pode))*\s*$`);
+  const _NOME_ANTES_RE = /#(?:\s+(?:o\s+senhor|a\s+senhora|a\s+gente|eu|voce|vai|vou|vamos|pode|ja|hoje|entao|esse))*\s*$/;
+
+  /** { veto, coletivo }: a manutenção genérica desta fala não vale. */
+  function _vetoDaManutencaoGenerica(fala, Lexico) {
+    let marcada = Lexico.normalizarLexico(fala);
+    for (const a of Lexico.encontrarMedicamentos(fala).slice().reverse()) {
+      marcada = marcada.slice(0, a.indice) + '#' + marcada.slice(a.indice + a.termo.length);
+    }
+    let coletivo = false;
+    let parar = false;
+    for (const m of marcada.matchAll(_PARAR_QUALQUER_RE)) {
+      const antes = marcada.slice(0, m.index).split(/[.;!?]/).pop();
+      if (/\b(?:nao|nunca|sem|nem)\s+(?:(?:vou|vamos|vai|e|para|pra|precisa|pode|deve)\s+){0,3}$/.test(antes)) continue;
+      const obj = marcada.slice(m.index + m[0].length).match(_OBJ_INDEFINIDO_RE);
+      if (_COLETIVO_ANTES_RE.test(antes) || (obj && obj[1])) coletivo = true;
+      // Sem objeto, mas com o nome antes ("o Timolol pode parar"), a suspensão é daquele nome.
+      else if (!obj || _NOME_ANTES_RE.test(antes)) continue;
+      parar = true;
+    }
+    const veto = parar || _MANUT_NEGADA_RE.test(marcada) || _MANUT_DUVIDOSA_RE.test(marcada);
+    return { veto, coletivo };
+  }
+
+  // Linhas de em uso que são colírio regular (fora negativas, narrativa e remédio sistêmico).
+  function linhasDeColirio(emUso) {
+    return String(emUso || '').split(/[\n;]+/).map(l => l.trim()).filter(l => {
+      const n = _normalizeForGuard(l);
+      return n && !/^nega\b/.test(n) && !_NARRATIVA_ANAMNESE_RE.test(n) && !_USO_NAO_PRESCRITIVO_RE.test(n) && !_OUTRO_REMEDIO_RE.test(n);
+    });
+  }
+
   function _guardColirioMantidoSemTratamento(cloned, ctx, log) {
     const d = cloned.dados;
     if (!d) return;
@@ -1488,10 +1537,27 @@
     }
     if (!em_uso) return;
     const fala = _normalizeForGuard(ctx.transcribedText);
-    // "mantém tudo, menos o X" e "mantém os colírios da pressão" falam de todos os em uso.
-    const temManutencaoGeral = _MANTER_GERAL_RE.test(fala) || _MANTER_COLIRIOS_RE.test(fala);
+    // Fase 1 de dilatação: nada muda.
+    const dilatando = !!(cloned.dilatacaoDetectada || (ctx.hookFlags && ctx.hookFlags.dilatacaoDetectada));
+    const { veto, coletivo } = dilatando ? {} : _vetoDaManutencaoGenerica(ctx.transcribedText || '', Lexico);
+    const temManutencaoGeral = !veto && _MANTER_GERAL_RE.test(fala);
+    const avisarGenerico = (tratamentoFinal) => {
+      if (dilatando) return;
+      if (!_GENERICO_AVISO_RE.test(fala) && !(veto && (coletivo || _VERBO_MANTER_RE.test(fala)))) return;
+      const final = _normalizeForGuard(tratamentoFinal);
+      const fora = linhasDeColirio(em_uso).filter(l => {
+        const s = _situacaoDaLinha(l, situacao, Lexico);
+        if (s === 'suspenso' || s === 'duvida') return false;
+        if (_extrairNomesRemedioLinha(l, _normalizeForGuard(l)).some(n => final.includes(n))) return false;
+        return !(cloned.avisos || []).some(a => a.includes(`"${l}"`));
+      });
+      if (!fora.length) return;
+      _pushAviso(cloned, veto
+        ? 'Medicação: a fala indica suspender ou não manter os colírios em uso — confira o tratamento.'
+        : 'Medicação: a fala indica manter os colírios em uso — confira o tratamento.');
+    };
     const verboPorRemedio = [...situacao.values()].some(s => (s.negou || s.mantem) && !s.suspende);
-    if (!_VERBO_MANTER_RE.test(fala) && !temManutencaoGeral && !verboPorRemedio) return;
+    if (!_VERBO_MANTER_RE.test(fala) && !verboPorRemedio) return avisarGenerico(d.tratamento || '');
 
     const linhas = String(em_uso).split(/[\n;]+/).map(l => l.trim()).filter(Boolean);
     const mantidas = linhas.filter(linha => {
@@ -1504,7 +1570,9 @@
       // Suspenso ou incerto, pela fala ou pela conduta, não é acrescentado.
       const s = _situacaoDaLinha(linha, situacao, Lexico);
       if (s === 'suspenso' || s === 'duvida') return false;
+      // Manutenção nominal (o verbo ligado a este remédio). O resto só pela regra antiga.
       if (s === 'mantido') return true;
+      if (veto || !_VERBO_MANTER_RE.test(fala)) return false;
 
       // Nome fora do léxico: vale a ordem expressa de suspender colada ao nome.
       const suspenso = nomes.some(nome => {
@@ -1516,7 +1584,13 @@
         const reSusp = new RegExp(`(?:${_VERBO_SUSPENDER_RE.source})\\s+(?:com\\s+)?(?:o|a|os|as)?\\s*${padraoNome}|${padraoNome}\\s+(?:suspend|interromp|par(?:ar|ou|e|em|ad[oa])\\b|para\\s+de\\b|descontinu|retir|cort)|nao\\s+precisa\\s+mais\\s+(?:de\\s+|do\\s+|da\\s+)?(?:o\\s+|a\\s+)?${padraoNome}|nao\\s+(?:ping|us|tom|coloc)\\w*\\s+(?:mais\\s+)?(?:o\\s+|a\\s+|os\\s+|as\\s+)?${padraoNome}|${padraoNome}\\s+(?:\\w+\\s+){0,2}nao\\s+precisa\\s+mais`, 'i');
         return reSusp.test(fala);
       });
-      if (suspenso && !Lexico.encontrarMedicamentos(linha).length) return false;
+      if (suspenso) {
+        // O analisador não viu suspensão e a regra antiga viu ("para com o X… continua"): avisa.
+        if (Lexico.encontrarMedicamentos(linha).length) {
+          _pushAviso(cloned, `Medicação: "${linha}" — a fala é incerta sobre suspender; não foi acrescentado ao tratamento. Confira.`);
+        }
+        return false;
+      }
 
       // 1. Verbo de manutenção colado ao remédio (regra estrita)
       const pertoDoRemedio = nomes.some(nome => {
@@ -1547,6 +1621,7 @@
       _pushAviso(cloned, `Medicação: "${linha}" está em uso e não entrou no tratamento, embora a fala indique manter — confira.`);
     }
 
+    avisarGenerico(`${d.tratamento || ''}\n${mantidas.join('\n')}`);
     if (!mantidas.length) return;
 
     if (!d.tratamento || !String(d.tratamento).trim()) {

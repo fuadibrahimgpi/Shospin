@@ -143,7 +143,9 @@ function _hookMatches(hook, normalizedFinal, normalizedCurrent, recentTextBuffer
   // Na fala corrida, o "não" do paciente a uma pergunta anterior ("mais alguma
   // dúvida? não. então vou fazer sua declaração") caía na janela de 15
   // caracteres e bloqueava o atestado (caso real 2026-12-21).
-  const _negado = hook.negacaoSoImediata
+  const _negado = hook.negacaoPorVerbo
+    ? ClinicalTriggers.negadoNaFala
+    : hook.negacaoSoImediata
     ? (src, idx) => /\b(?:nao|não|nunca)\s+$/.test(src.slice(Math.max(0, idx - 8), idx))
     : _negadoAntes;
   const _aceita = (src, idx) => {
@@ -186,7 +188,10 @@ function _hookMatches(hook, normalizedFinal, normalizedCurrent, recentTextBuffer
   // matchComboPair exige fronteira de palavra no início ("lata" não casa "relata").
   if (hook.combos && hook.combos.length > 0) {
     for (const pair of hook.combos) {
-      if (ClinicalTriggers.matchComboPair(recentTextBuffer, pair)) {
+      const casaPar = hook.negacaoPorVerbo
+        ? ClinicalTriggers.comboDilatacaoAfirmado
+        : ClinicalTriggers.matchComboPair;
+      if (casaPar(recentTextBuffer, pair)) {
         return `${pair[0]}+${pair[1]}`;
       }
     }

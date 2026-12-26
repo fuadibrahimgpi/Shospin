@@ -3150,6 +3150,68 @@ test('[V5116-10] "feliz natal" abrindo a consulta não encerra', () => {
 });
 
 // ──────────────────────────────────────────────────────────────────────────────
+// NEGAÇÃO DE DILATAÇÃO E ENCERRAMENTO (ao vivo e nos fallbacks)
+// ──────────────────────────────────────────────────────────────────────────────
+
+const _dil = (t) => ctx.ClinicalTriggers.detectaDilatacaoNaFala(t);
+const _fim = (t) => ctx.ClinicalTriggers.detectaEncerramentoNaFala(t);
+
+function negCaso(id, frases, fn, esperado) {
+  test(id, () => {
+    for (const f of frases) if (fn(f) !== esperado) throw new Error(`"${f}" deveria dar ${esperado}`);
+  });
+}
+const _dilVivo = (t) => { resetState(); speak(t); return !!ctx._BRIDGE.dilatacaoDetectada; };
+
+const _DIL_NEGADAS = [
+  'hoje não precisa dilatar',
+  'não precisa dilatar a pupila',
+  'não vou pingar para dilatar',
+  'hoje não tem necessidade de dilatar o olho',
+  'não vamos precisar fazer a dilatação',
+  'nunca precisa dilatar',
+  'não é necessário pingar o colírio para dilatar',
+  'não precisa pingar tropicamida',
+  'dilatar o olho hoje não',
+];
+const _DIL_AFIRMADAS = [
+  'não vai doer, vou dilatar',
+  'não vai doer nada vou dilatar',
+  'ele não vê bem vamos dilatar',
+  'não, vamos dilatar',
+  'não precisa se preocupar vou dilatar',
+  'não precisa vamos dilatar',
+  'não hoje vamos dilatar',
+  'não dilatou ainda vamos pingar o colírio para dilatar',
+  'não precisa dilatar esse olho pensando bem vamos dilatar',
+  'vou dilatar não precisa se preocupar',
+];
+
+negCaso('[DIL-NEG-1] dilatação negada não é detectada no fallback', _DIL_NEGADAS, _dil, false);
+negCaso('[DIL-NEG-2] dilatação negada não pausa ao vivo (frases e combos)', _DIL_NEGADAS, _dilVivo, false);
+negCaso('[DIL-NEG-3] "não" de outra oração não bloqueia o fallback', _DIL_AFIRMADAS, _dil, true);
+negCaso('[DIL-NEG-4] "não" de outra oração não bloqueia ao vivo', _DIL_AFIRMADAS, _dilVivo, true);
+test('[DIL-NEG-5] sem vírgula, o "não" da oração anterior não anula a ordem seguinte', () => {
+  const T = ctx.ClinicalTriggers;
+  for (const f of ['não precisa pode esperar lá fora', 'não precisa vamos dilatar', 'não precisa tem que dilatar']) if (T.detectaDilatacaoNaFala(f) !== true) throw new Error(f);
+  for (const f of ['não precisa pode ir na recepção', 'não precisa pode passar no balcão', 'não tem pode ir embora', 'não precisa pode encerrar a consulta']) if (T.detectaEncerramentoNaFala(f) !== true) throw new Error(f);
+  for (const f of ['não vai precisar dilatar', 'hoje não vai precisa dilatar', 'não precisa precisa dilatar hoje', 'não tem necessidade de dilatar', 'não precisa dilatar']) if (T.detectaDilatacaoNaFala(f) !== false) throw new Error(f);
+});
+negCaso('[STOP-NEG-1] encerramento negado não é detectado no fallback', [
+  'não vamos encerrar a consulta ainda',
+  'ainda não pode encerrar a consulta',
+  'não vou finalizar a consulta agora',
+  'não precisa passar na recepção',
+], _fim, false);
+negCaso('[STOP-NEG-2] despedida verdadeira depois de "não" continua valendo', [
+  'não, tchau',
+  'então não tchau',
+  'não esquece, passe no balcão',
+  'não esquece passe no balcão',
+  'não vamos encerrar a consulta ainda... pronto pode encerrar a consulta',
+], _fim, true);
+
+// ──────────────────────────────────────────────────────────────────────────────
 // RELATÓRIO
 // ──────────────────────────────────────────────────────────────────────────────
 

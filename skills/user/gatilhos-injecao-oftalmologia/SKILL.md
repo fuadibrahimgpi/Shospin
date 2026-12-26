@@ -430,6 +430,8 @@ o encerramento (provável marcador faltando). `encerrar consulta` ignora o gate.
 > `DILATACAO_COMBOS` cobre co-ocorrências como `['tropicamida', 'pingar']`.
 > ⚠️ Não entram: `'ja dilatou'` (frase do RETORNO da dilatação, re-disparava a pausa),
 > `'dilata'` isolado e as formas de "pingar o colírio" (casavam prescrição de colírio).
+> **Negação (2026-12-26):** "hoje não precisa dilatar" não pausa, nem ao vivo nem ao parar a gravação. O "não" só
+> vale para o verbo a que está ligado: "não vai doer, vou dilatar" e "não precisa, pode esperar lá fora" pausam.
 
 ### EXAMES_NORMAIS_COMMANDS
 ```

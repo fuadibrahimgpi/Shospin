@@ -27,6 +27,7 @@ aliases: ["voice-hooks"]
 - [reestruturacao-fases](../memorias/reestruturacao-fases.md): Plano de reestruturação Caminho B — fases −1/0/1 executadas (2026-07-14); fases 2–4 planejadas sob demanda
 - [speech-log-truncado-120](../memorias/speech-log-truncado-120.md): O log "[Speech] Final:" mostra só os últimos 120 chars — não é o texto que os gatilhos veem
 - [tempo-relativo-na-hda](../memorias/tempo-relativo-na-hda.md): Tempo na HDA é sempre duração relativa ("há ~X meses"), nunca data de calendário; e só entra o que é pertinente à queixa
+- [revisao-2026-12-26-negacao-dilatacao](../memorias/revisao-2026-12-26-negacao-dilatacao.md): "Hoje não precisa dilatar" virava pausa de dilatação e apagava conduta e exame; "não vamos encerrar ainda" virava encerramento. Agora o "não" só vale para o verbo a que está ligado
 
 ---
 

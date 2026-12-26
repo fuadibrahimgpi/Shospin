@@ -583,6 +583,9 @@ const VOICE_HOOKS = [
     guard: (s) => s.dilatacaoDetectada || s.despedidaNaSessao,
     multiSource: true,
     fase2TailOnly: true,
+    // Negação pela ligação com o verbo (a mesma dos fallbacks), também nos
+    // combos: "não precisa dilatar a pupila" não pausa.
+    negacaoPorVerbo: true,
     onMatch: (text, s) => {
       s.dilatacaoDetectada = true;
       console.log('[Hook] DILATAÇÃO detectada — stop agendado (pausa, não fim de consulta)');

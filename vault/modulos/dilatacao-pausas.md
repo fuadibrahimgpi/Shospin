@@ -22,6 +22,7 @@ Substitui a chave única `_shospDilatacaoPhase1` por uma fila `_shospDilatacaoPa
 - [log-2026-08-07-microfone-mudo](../memorias/log-2026-08-07-microfone-mudo.md): Consulta inteira perdida por track de áudio MUDA (readyState='live'); corrigido com leitura de `muted`, sonda de liveness do STT e fim do guard de câmera
 - [refracao-estatica-pos-dilatacao](../memorias/refracao-estatica-pos-dilatacao.md): Feature de captura pós-dilatação → Refração estática; implementada mas NÃO verificada (faltam IDs reais do bloco estática)
 - [speech-log-truncado-120](../memorias/speech-log-truncado-120.md): O log "[Speech] Final:" mostra só os últimos 120 chars — não é o texto que os gatilhos veem
+- [revisao-2026-12-26-negacao-dilatacao](../memorias/revisao-2026-12-26-negacao-dilatacao.md): "Hoje não precisa dilatar" virava pausa de dilatação e apagava conduta e exame; "não vamos encerrar ainda" virava encerramento. Agora o "não" só vale para o verbo a que está ligado
 
 ---
 

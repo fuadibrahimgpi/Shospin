@@ -1495,6 +1495,80 @@ function matchComboPair(normText, [a, b]) {
   return _comboWordRegex(a).test(normText) && _comboWordRegex(b).test(normText);
 }
 
+// ============================================================================
+// NEGAÇÃO DE DILATAÇÃO E DE ENCERRAMENTO
+// ============================================================================
+// "hoje não precisa dilatar" virava pausa de dilatação (apagando conduta e
+// exame) e "não vamos encerrar a consulta" virava encerramento. O negador só
+// vale quando ligado ao verbo por palavras AUXILIARES desta lista fechada:
+// pontuação ou outro verbo no meio ("não vai doer, vou dilatar", "não vê bem
+// vamos dilatar") quebram a ligação — o ASR nem sempre pontua.
+const _NEG_AUXILIAR = '(?:vamos|vou|vai|vao|precisa(?:mos|r)?|preciso|necessita(?:mos|r)?|quero|queremos|devemos|deve|pode(?:mos|r)?|posso|tem|temos|tenho|ter|ha|ser|vejo|acho que|sei se|que|de|a gente|te|lhe|necessidade|necessario|e (?:o|para|necessario|preciso)|mais|ainda|fazer(?: a)?|(?:pingar|colocar|aplicar)(?: o)?(?: colirio)?(?: para)?)';
+// "hoje"/"agora" só depois de um auxiliar: "não, hoje vamos dilatar" afirma.
+const _NEG_ANTES_RE = new RegExp('\\b(nao|nunca|sem)((?:\\s+' + _NEG_AUXILIAR + '(?:\\s+(?:hoje|agora))?){0,4})\\s+$');
+// "dilatar a pupila hoje não": só quando a fala (ou a frase) termina ali —
+// "vou dilatar não precisa se preocupar" continua sendo dilatação.
+const _NEG_DEPOIS_RE = /^[a-z]*(?:\s+(?:o olho|os olhos|a pupila|as pupilas))?(?:\s+hoje)?\s+nao(?:\s+(?:precisa|e preciso|e necessario|vai precisar))?\s*(?:$|[.!?;])/;
+
+/**
+ * true se a ocorrência que começa em `idx` está negada. Usada pelos fallbacks
+ * (detecta*NaFala) e pelo hook de dilatação ao vivo.
+ *
+ * @param {string} src - texto normalizado
+ * @param {number} idx - posição da ocorrência
+ * @returns {boolean}
+ */
+function negadoNaFala(src, idx) {
+  const antes = src.slice(Math.max(0, idx - 60), idx);
+  const depois = src.slice(idx);
+  const m = _NEG_ANTES_RE.exec(antes);
+  if (m) {
+    const ponte = m[2];
+    // "não precisa, vamos dilatar" / "não precisa, pode esperar lá fora" sem vírgula: dois verbos conjugados
+    // seguidos — o "não" é do primeiro.
+    const duasOracoes = /\b(?:precisa|precisamos|preciso|pode|tem|vai|quero|deve)(?:\s+(?:mais|hoje|agora|ainda))*\s+(?:vamos|vou|podem?|tem que)\b/
+      .test((ponte + ' ' + depois.slice(0, 12)).replace(/\s+/g, ' '));
+    // "por que não dilatamos hoje" é proposta; "porque não precisa" é negação.
+    const proposta = /\b(?:por que|porque)(?:\s+a gente)?\s+$/.test(antes.slice(0, m.index)) &&
+      !/precis|necess/.test(ponte + depois.slice(0, 10));
+    if (!duasOracoes && !proposta) return true;
+  }
+  return /^dilat/.test(depois) && !/\b(?:vou|vamos|vai)\s+$/.test(antes) && _NEG_DEPOIS_RE.test(depois);
+}
+
+// true se há ocorrência NÃO negada de `cmd` a partir de `from` — uma menção
+// negada não encerra a busca ("não precisa dilatar... vamos dilatar").
+function _temOcorrenciaAfirmada(src, cmd, from = 0) {
+  for (let i = src.indexOf(cmd, from); i !== -1; i = src.indexOf(cmd, i + 1)) {
+    if (!negadoNaFala(src, i)) return true;
+  }
+  return false;
+}
+
+/**
+ * matchComboPair ignorando o par cujo verbo/ato de dilatar está negado em
+ * todas as ocorrências ("não precisa dilatar a pupila").
+ */
+function comboDilatacaoAfirmado(normText, pair) {
+  if (!matchComboPair(normText, pair)) return false;
+  // Palavra que carrega o ato: a de "dilat*"; na tropicamida, o verbo.
+  const chave = pair.find(w => w.startsWith('dilat')) || (pair[0] === 'tropicamida' ? pair[1] : pair[0]);
+  const re = new RegExp(_comboWordRegex(chave).source, 'g');
+  let m;
+  while ((m = re.exec(normText)) !== null) {
+    if (!negadoNaFala(normText, m.index)) return true;
+  }
+  return false;
+}
+
+// Só frases com VERBO podem ser negadas: em "não, tchau" (ou "não tchau", sem
+// pontuação) o "não" responde a outra coisa.
+const _STOP_NEGAVEL_RE = /encerr|finaliz|parar|fim d[ae] consulta|\b(?:pode|passa|passar|passe|pega|pegar|pegue|retira|retirar|retire)\b/;
+
+function _temDespedida(src, cmd, from = 0) {
+  return _STOP_NEGAVEL_RE.test(cmd) ? _temOcorrenciaAfirmada(src, cmd, from) : src.indexOf(cmd, from) !== -1;
+}
+
 /**
  * Detecta dilatação na fala verificando frases exatas E pares de palavras.
  * Mais abrangente que checar apenas DILATACAO_COMMANDS, pois captura
@@ -1505,7 +1579,7 @@ function matchComboPair(normText, [a, b]) {
  */
 function detectaDilatacaoNaFala(text) {
   const norm = normalizeText(text);
-  if (DILATACAO_COMMANDS.some(cmd => norm.includes(cmd))) return true;
+  if (DILATACAO_COMMANDS.some(cmd => _temOcorrenciaAfirmada(norm, cmd))) return true;
   // Combos por co-ocorrência: só na CAUDA do texto (últimas 500 chars),
   // espelhando o hook runner (_hookMatches). No texto acumulado inteiro as
   // duas palavras podem co-ocorrer em trechos distantes e sem relação
@@ -1513,7 +1587,7 @@ function detectaDilatacaoNaFala(text) {
   // marcando como pausa de dilatação uma consulta COMPLETA no fallback de
   // parada — conduta/tratamento eram zerados indevidamente.
   const tail = norm.slice(-500);
-  return DILATACAO_COMBOS.some(pair => matchComboPair(tail, pair));
+  return DILATACAO_COMBOS.some(pair => comboDilatacaoAfirmado(tail, pair));
 }
 
 /**
@@ -1527,17 +1601,17 @@ function detectaDilatacaoNaFala(text) {
  */
 function detectaEncerramentoNaFala(text) {
   const norm = normalizeText(text);
-  if (STOP_FORCAR_COMMANDS.some(cmd => norm.includes(cmd))) return true;
-  if (STOP_COMMANDS.some(cmd => norm.includes(cmd))) return true;
-  if (matchDespedidaRecepcao(norm).length > 0) return true;
-  const tail = norm.slice(-40);
-  if (STOP_COMMANDS_CURTOS.some(cmd => tail.includes(cmd))) return true;
+  if (STOP_FORCAR_COMMANDS.some(cmd => _temDespedida(norm, cmd))) return true;
+  if (STOP_COMMANDS.some(cmd => _temDespedida(norm, cmd))) return true;
+  if (matchDespedidaRecepcao(norm).some(h => !negadoNaFala(norm, h.idx))) return true;
+  const fim = Math.max(0, norm.length - 40);
+  if (STOP_COMMANDS_CURTOS.some(cmd => _temDespedida(norm, cmd, fim))) return true;
   // Ancorados: aqui a gravação já terminou — se a frase está na cauda, foi a
   // última coisa dita e vale como encerramento.
-  if (STOP_COMMANDS_ANCORADOS.some(cmd => tail.includes(cmd))) return true;
+  if (STOP_COMMANDS_ANCORADOS.some(cmd => _temDespedida(norm, cmd, fim))) return true;
   // Saudações-despedida: aqui a gravação já terminou, então uma saudação no
   // FIM do texto é despedida (a saudação de abertura fica no início do texto).
-  return STOP_SAUDACAO_COMMANDS.some(cmd => tail.includes(cmd));
+  return STOP_SAUDACAO_COMMANDS.some(cmd => _temDespedida(norm, cmd, fim));
 }
 
 /**
@@ -1951,6 +2025,8 @@ const ClinicalTriggers = {
   TRATAMENTO_FALA_MARKERS,
   TRATAMENTO_FALA_REGEXES,
   matchComboPair,
+  negadoNaFala,
+  comboDilatacaoAfirmado,
   CIRURGIA_NAO_CATARATA_RE,
   cirurgiaNomeadaNaoCatarata,
   detectaDilatacaoNaFala,

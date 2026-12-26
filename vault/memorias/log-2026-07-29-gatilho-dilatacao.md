@@ -29,7 +29,8 @@ não disparou nenhum gatilho — duas falhas independentes na mesma frase:
 Nota: `detectaDilatacaoNaFala()` (fallback do `onstop`) usa `includes` puro — sem
 checagem de negação nem de fronteira de palavra, ao contrário do `_hookMatches` do
 runner. "não precisa dilatar" dispara nesse caminho. É pré-existente para TODAS as
-entradas, não uma regressão — mas conta na hora de avaliar entrada nova.
+entradas, não uma regressão — mas conta na hora de avaliar entrada nova. **Resolvido em
+2026-12-26:** [revisao-2026-12-26-negacao-dilatacao](revisao-2026-12-26-negacao-dilatacao.md).
 
 Testes de regressão em `utils/hooks-test.js`: `[DIL-AREM-1/2]`, `[DIL-EFEITO-1/2]`,
 `[DIL-LOG-2026-07-29]` (cauda real do log; verifica que dilatação vence o stop).

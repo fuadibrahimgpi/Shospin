@@ -31,7 +31,7 @@ Up: [Cofre](../INDEX.md)
 - [exame-nomeado-por-deducao](exame-nomeado-por-deducao.md): nome de exame na conduta só pode vir da fala do médico; H400 não acompanha OCT/campo visual por padrão
 - [ordem-olhos-od-antes-de-oe](ordem-olhos-od-antes-de-oe.md): Em qualquer descrição por olho, OD vem sempre antes de OE — ordem do prontuário, nunca a da fala
 
-## Projeto (estado e logs) (43)
+## Projeto (estado e logs) (44)
 
 - [lubrificante-registro-padrao](lubrificante-registro-padrao.md): "lubrificante(s)" dito pelo médico vira "Carmelose sódica ou hialuronato de sódio" no tratamento (decisão 2026-11-05); marca/princípio dito vence
 - [laudo-oct-modo-painel](laudo-oct-modo-painel.md): Modo OCT do painel (2026-11-09) injeta o laudo da skill de OCT glaucoma no campo OCT da aba Glaucoma; rótulo/ID real do campo NUNCA conferido no DOM — PENDENTE
@@ -75,4 +75,5 @@ Up: [Cofre](../INDEX.md)
 - [revisao-2026-12-25-remedio-em-uso-apagado](revisao-2026-12-25-remedio-em-uso-apagado.md): "Já uso" era lido como passado e o familiar que só comprava ou aplicava o colírio virava dono dele: o remédio do paciente sumia e saía "Nega uso". Agora decide quem é o sujeito do verbo de uso; dúvida mantém e avisa; toda retirada avisa
 - [revisao-2026-12-26-colirio-suspenso-volta](revisao-2026-12-26-colirio-suspenso-volta.md): Suspender um colírio e manter outro na mesma fala devolvia o suspenso ao tratamento. Agora cada remédio tem a sua situação; suspenso não entra; manutenção genérica ("mantém tudo") só avisa onde a regra antiga não preenchia (decisão do médico)
 - [revisao-2026-12-26-suspeita-glaucoma-some](revisao-2026-12-26-suspeita-glaucoma-some.md): Pressão seguida de qualquer número contava como normal: "pressão 28, vamos investigar" apagava o H400 sem aviso. Agora a suspeita fica por padrão; só sai com tudo até 21 ou só pressão arterial, sempre com aviso; arterial e olho juntos nunca retiram (decisão do médico)
+- [revisao-2026-12-26-negacao-dilatacao](revisao-2026-12-26-negacao-dilatacao.md): "Hoje não precisa dilatar" virava pausa de dilatação e apagava conduta e exame; "não vamos encerrar ainda" virava encerramento. Agora o "não" só vale para o verbo a que está ligado
 - [digitalizacao-fichas-ferramenta](digitalizacao-fichas-ferramenta.md): Ferramenta separada (fora do repo shosp) que renomeia fichas escaneadas para NOME_CPF.pdf via Google Cloud Vision; local, decisões não especificadas e pendências

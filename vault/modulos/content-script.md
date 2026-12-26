@@ -29,6 +29,7 @@ Desde 2026-11-09 também escreve o laudo de OCT no campo OCT da aba Glaucoma (`i
 - [queixa-principal-sem-negativas](../memorias/queixa-principal-sem-negativas.md): Negativa de SINTOMA não entra na HDA nem no campo retorno — nem abrindo, nem no corpo
 - [refracao-estatica-pos-dilatacao](../memorias/refracao-estatica-pos-dilatacao.md): Feature de captura pós-dilatação → Refração estática; implementada mas NÃO verificada (faltam IDs reais do bloco estática)
 - [tempo-relativo-na-hda](../memorias/tempo-relativo-na-hda.md): Tempo na HDA é sempre duração relativa ("há ~X meses"), nunca data de calendário; e só entra o que é pertinente à queixa
+- [revisao-2026-12-26-cilindro-antigo-na-refoto](../memorias/revisao-2026-12-26-cilindro-antigo-na-refoto.md): Leitura do TOPCON sem cilindro limpava o eixo e deixava o cilindro antigo na ficha. Agora cilindro e eixo saem juntos, com aviso do olho e do valor apagado; esférico ausente segue a mesma regra
 
 ---
 

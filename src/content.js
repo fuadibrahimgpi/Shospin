@@ -1077,29 +1077,52 @@ class ShospInjector {
     return filled;
   }
 
-  async fillRefractionFields(tabName, fieldType, data) {
+  // `avisos` (opcional) recebe o texto de cada valor que a leitura apagou da
+  // ficha: o campo pode ter sido digitado à mão, e o médico precisa saber.
+  async fillRefractionFields(tabName, fieldType, data, avisos) {
     const tabId = this.detector.getTabId(tabName);
     if (tabId && !(await this.clickTab(tabId))) return false;
 
     let filled = false;
+
+    const ausente = (v) => v === null || v === undefined || String(v).trim() === '';
+    // Limpa o campo e devolve o que havia nele ('' se vazio ou não encontrado).
+    const apagar = async (eye, prop) => {
+      const id = this.detector.getFieldId(`${fieldType}.${eye}.${prop}`);
+      const input = id ? await waitForElement(() => document.getElementById(id), 200) : null;
+      if (!input) return '';
+      const antigo = String(input.value == null ? '' : input.value).trim();
+      setInputValue(input, '');
+      return antigo.replace(/^-/, '−');
+    };
+    const avisar = (eye, motivo, apagados) => {
+      if (!apagados || !avisos) return;
+      const bloco = fieldType === 'refracaoEstatica' ? 'Estática ' : '';
+      avisos.push(`${bloco}${eye.toUpperCase()}: ${motivo}; apaguei ${apagados} que estava na ficha. Confira.`);
+    };
+    const cilEixo = (cil, eixo) => (cil && eixo ? `${cil} × ${eixo}` : cil || (eixo && `o eixo ${eixo}`));
 
     for (const eye of ['od', 'oe']) {
       const eyeData = data[eye];
       if (!eyeData) {
         // [CORREÇÃO CLÍNICA] Se o olho for nulo (ex: olho cego), limpar os campos
         // para evitar que graus de consultas antigas permaneçam residuais na tela.
-        const esfFieldId = this.detector.getFieldId(`${fieldType}.${eye}.esf`);
-        const cilFieldId = this.detector.getFieldId(`${fieldType}.${eye}.cil`);
-        const eixoFieldId = this.detector.getFieldId(`${fieldType}.${eye}.eixo`);
-        
-        if (esfFieldId) { const input = await waitForElement(() => document.getElementById(esfFieldId), 200); if (input) setInputValue(input, ''); }
-        if (cilFieldId) { const input = await waitForElement(() => document.getElementById(cilFieldId), 200); if (input) setInputValue(input, ''); }
-        if (eixoFieldId) { const input = await waitForElement(() => document.getElementById(eixoFieldId), 200); if (input) setInputValue(input, ''); }
+        const esf = await apagar(eye, 'esf');
+        const cil = await apagar(eye, 'cil');
+        const eixo = await apagar(eye, 'eixo');
+        avisar(eye, 'sem leitura deste olho', [esf, cilEixo(cil, eixo)].filter(Boolean).join(cil ? ' ' : ' e '));
         continue;
       }
 
-      // ESF
-      if (eyeData.esf !== null && eyeData.esf !== undefined) {
+      // Objeto sem esfera nem cilindro não é leitura: não mexe na ficha.
+      const semEsf = ausente(eyeData.esf);
+      const semCil = ausente(eyeData.cil);
+      if (semEsf && semCil) continue;
+
+      // ESF — valor antigo ao lado de cilindro novo misturaria duas leituras.
+      if (semEsf) {
+        avisar(eye, 'a leitura veio sem esférico', await apagar(eye, 'esf'));
+      } else {
         const fieldId = this.detector.getFieldId(`${fieldType}.${eye}.esf`);
         if (fieldId) {
           const input = await waitForElement(() => document.getElementById(fieldId), 2000);
@@ -1111,8 +1134,21 @@ class ShospInjector {
         }
       }
 
+      // CIL e EIXO andam juntos: leitura sem cilindro (ausente ou zero) limpa os
+      // dois — o cilindro de outra leitura não pode ficar com o esférico novo.
+      if (this._isZeroOrEmptyCil(eyeData.cil)) {
+        const cil = await apagar(eye, 'cil');
+        const eixo = await apagar(eye, 'eixo');
+        // O OCR marca quando descartou um cilindro que viu, mas sem eixo.
+        const motivo = eyeData._cilDescartadoPorEixo
+          ? 'o cilindro não pôde ser lido com segurança (sem eixo)'
+          : 'a leitura veio sem cilindro';
+        avisar(eye, motivo, cilEixo(cil, eixo));
+        continue;
+      }
+
       // CIL
-      if (eyeData.cil !== null && eyeData.cil !== undefined) {
+      {
         const fieldId = this.detector.getFieldId(`${fieldType}.${eye}.cil`);
         if (fieldId) {
           const input = await waitForElement(() => document.getElementById(fieldId), 2000);
@@ -1125,11 +1161,8 @@ class ShospInjector {
       }
 
       // EIXO
-      const cilValue = (eyeData.cil !== null && eyeData.cil !== undefined)
-        ? parseFloat(String(eyeData.cil).replace(',', '.'))
-        : null;
       const eixoFieldId = this.detector.getFieldId(`${fieldType}.${eye}.eixo`);
-      if (cilValue !== null && !isNaN(cilValue) && cilValue !== 0 && eyeData.eixo !== null && eyeData.eixo !== undefined) {
+      if (eyeData.eixo !== null && eyeData.eixo !== undefined) {
         if (eixoFieldId) {
           const input = await waitForElement(() => document.getElementById(eixoFieldId), 2000);
           if (input) {
@@ -1139,9 +1172,8 @@ class ShospInjector {
             filled = true;
           }
         }
-      } else if (eixoFieldId) {
-        const input = await waitForElement(() => document.getElementById(eixoFieldId), 200);
-        if (input) setInputValue(input, '');
+      } else {
+        await apagar(eye, 'eixo');
       }
     }
 
@@ -2116,7 +2148,7 @@ class ShospInjector {
         }
       }
       if (data.exames.refracao) {
-        if (await this.fillRefractionFields('refracao', 'refracao', data.exames.refracao)) {
+        if (await this.fillRefractionFields('refracao', 'refracao', data.exames.refracao, warnings)) {
           fieldsInjected++;
         }
       }
@@ -3020,7 +3052,8 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
             resolvidos[p] = injector.detector.getFieldId(`refracaoEstatica.${p}`) || null;
           }
 
-          const filled = await injector.fillRefractionFields('refracao', 'refracaoEstatica', refr);
+          const warnings = [];
+          const filled = await injector.fillRefractionFields('refracao', 'refracaoEstatica', refr, warnings);
 
           // Quando não preenche, a causa é sempre mapeamento ausente (a estática não
           // tem FALLBACK_IDS). Anexar o dump estrutural faz a própria falha entregar
@@ -3028,8 +3061,8 @@ window.__shospMessageListener = (message, _sender, sendResponse) => {
           // campos" e a sessão seguinte recomeça do zero — foi o que aconteceu nas
           // três capturas estáticas do log 2026-07-29.
           const diag = filled
-            ? { resolvidos, tabClicked }
-            : { resolvidos, tabClicked, candidatos: injector.detector.dumpRefractionCandidates() };
+            ? { resolvidos, tabClicked, warnings }
+            : { resolvidos, tabClicked, warnings, candidatos: injector.detector.dumpRefractionCandidates() };
           sendResponse({ success: filled, diag });
         } catch (err) {
           sendResponse({ success: false, error: err.message });

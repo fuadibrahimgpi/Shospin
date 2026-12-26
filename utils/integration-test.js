@@ -11101,6 +11101,62 @@ async function _fase1AuditoriaTests() {
     expect(inputs['ref.od.eixo'].value).toBe('');
   });
 
+  // Item 8: leitura nova sem cilindro não pode deixar o da leitura anterior.
+  const _refCil = async (ficha, od, tipo = 'refracao') => {
+    const inputs = {};
+    for (const p of ['esf', 'cil', 'eixo']) if (p in ficha) inputs[`${tipo}.od.${p}`] = { value: ficha[p] };
+    const sb = {
+      document: { getElementById: (id) => inputs[id] || null },
+      formatEsf: (v) => String(v), formatCil: (v) => (Number(v) === 0 ? '' : String(v)),
+      parseRefEixo: (v) => parseInt(v, 10),
+      setInputValue: (el, v) => { el.value = v; },
+      waitForElement: async (fn) => fn(),
+      highlightElement() {},
+    };
+    vmMod.createContext(sb);
+    vmMod.runInContext(contentSrc.slice(contentSrc.indexOf('class ShospInjector {'),
+      contentSrc.indexOf('const fieldDetector = new ShospFieldDetector();')), sb);
+    const inj = new (vmMod.runInContext('ShospInjector', sb))({ getTabId: () => null, getFieldId: (k) => k });
+    const avisos = [];
+    await inj.fillRefractionFields('refracao', tipo, { od, oe: null }, avisos);
+    const v = (p) => inputs[`${tipo}.od.${p}`]?.value;
+    return { esf: v('esf'), cil: v('cil'), eixo: v('eixo'), avisos };
+  };
+  const _velha = { esf: '+2,00', cil: '-1,25', eixo: '90' };
+
+  await testAsync('[REF-CIL-1] leitura sem cilindro (null, ausente, vazio, zero) limpa CIL e EIXO e avisa olho e valor', async () => {
+    for (const cil of [null, undefined, '', '0.00']) {
+      const r = await _refCil(_velha, { esf: '+1.00', cil, eixo: null });
+      expect([r.esf, r.cil, r.eixo].join('|')).toBe('+1.00||');
+      expect(r.avisos.join()).toBe('OD: a leitura veio sem cilindro; apaguei −1,25 × 90 que estava na ficha. Confira.');
+    }
+  });
+
+  await testAsync('[REF-CIL-2] sem valor antigo ou sem campo na página não há aviso', async () => {
+    expect((await _refCil({ esf: '', cil: '', eixo: '' }, { esf: '+1.00', cil: null })).avisos.length).toBe(0);
+    expect((await _refCil({ esf: '+2,00' }, { esf: '+1.00', cil: null })).avisos.length).toBe(0);
+  });
+
+  await testAsync('[REF-CIL-3] estática, cilindro descartado sem eixo, esférico ausente e olho nulo avisam com texto próprio', async () => {
+    const est = await _refCil(_velha, { esf: '+1.00', cil: null, _cilDescartadoPorEixo: true }, 'refracaoEstatica');
+    expect(est.avisos.join()).toContain('Estática OD: o cilindro não pôde ser lido com segurança');
+    const semEsf = await _refCil(_velha, { esf: null, cil: '-0.50', eixo: 10 });
+    expect([semEsf.esf, semEsf.cil, semEsf.eixo].join('|')).toBe('|-0.50|10');
+    expect(semEsf.avisos.join()).toContain('sem esférico; apaguei +2,00');
+    const nulo = await _refCil(_velha, null);
+    expect([nulo.esf, nulo.cil, nulo.eixo].join('|')).toBe('||');
+    expect(nulo.avisos.join()).toContain('apaguei +2,00 −1,25 × 90');
+    const vazio = await _refCil(_velha, { esf: null, cil: null, eixo: null });
+    expect([vazio.esf, vazio.cil, vazio.eixo].join('|')).toBe('+2,00|-1,25|90');
+  });
+
+  test('[REF-CIL-4] o painel mostra os avisos de refração na lista "Confira estes pontos"', () => {
+    expect(injectionJsSource).toContain('showExamWarnings([...(cameraData?._avisos || []), ..._apagados])');
+    expect(injectionJsSource).toContain('showExamWarnings([...(avisosCaptura || []), ...diag.warnings])');
+    expect(contentJsSource).toContain("'refracaoEstatica', refr, warnings)");
+    expect(contentJsSource).toContain("data.exames.refracao, warnings)");
+  });
+
   test('[AUD-F1-6] Ctrl+Shift+C (captureExam) preserva _captureMode="estatica" sem chamar switchMode', () => {
     let listener = null;
     let switchChamado = 0;

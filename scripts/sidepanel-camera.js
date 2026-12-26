@@ -433,7 +433,7 @@ async function _concluirTicket(examData, captureMode) {
     const refr = validated.refracao;
     let ok = false;
     if (refr && (refr.od || refr.oe)) {
-      try { ok = await injectRefracaoEstaticaDirect(refr); }
+      try { ok = await injectRefracaoEstaticaDirect(refr, validated._avisos); }
       catch (e) { console.error('[Camera] Erro na injeção da refração estática:', e); }
     }
     cameraData = null;

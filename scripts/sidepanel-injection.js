@@ -1036,6 +1036,15 @@ async function injectAll(force = false) {
   // Só relata — não corrige nada no SHOSP.
   if (injectResp.readback) _recheckInjecao(combinedData, injectResp.readback);
 
+  // Valores que a refoto apagou da ficha: vão por extenso para "Confira estes
+  // pontos", junto dos avisos da captura para não substituí-los. Saem de
+  // `warnings` antes da faixa que conta "campos não preenchidos".
+  const _apagados = (injectResp.warnings || []).filter(w => w.includes('; apaguei '));
+  if (_apagados.length) {
+    showExamWarnings([...(cameraData?._avisos || []), ..._apagados]);
+    injectResp.warnings = injectResp.warnings.filter(w => !_apagados.includes(w));
+  }
+
   if (injectResp.success) {
     if (combinedData.audio) {
       await _concluirGuardada();
@@ -1902,7 +1911,7 @@ async function injectReceitaOculosDirect(textoFala) {
  * @param {{od:object|null, oe:object|null}} refracao objeto no formato do OCR
  * @returns {Promise<boolean>} true se ao menos um campo foi preenchido
  */
-async function injectRefracaoEstaticaDirect(refracao) {
+async function injectRefracaoEstaticaDirect(refracao, avisosCaptura) {
   if (!refracao || (refracao.od == null && refracao.oe == null)) return false;
   const tab = await _getShospTab();
   if (!tab) return false;
@@ -1928,6 +1937,7 @@ async function injectRefracaoEstaticaDirect(refracao) {
   // copiado pelo médico perde exatamente o conteúdo que interessa. Ver
   // [InjectAll] check: Object no log 2026-07-29.
   const diag = response.diag;
+  if (diag?.warnings?.length) showExamWarnings([...(avisosCaptura || []), ...diag.warnings]);
   if (diag) {
     console.log('[RefracaoEstatica] IDs resolvidos:', JSON.stringify(diag.resolvidos), '| aba clicada:', diag.tabClicked);
     if (diag.candidatos) _printRefracaoDump(diag.candidatos);

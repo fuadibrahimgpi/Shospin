@@ -13,6 +13,7 @@ Up: [Histórico](INDEX.md) · Related: [Changelog v5.1](changelog-v5.1.md)
 
 ## 2026-12
 
+- 2026-12-26 · memória: [revisao-2026-12-26-cilindro-antigo-na-refoto](../memorias/revisao-2026-12-26-cilindro-antigo-na-refoto.md): Leitura do TOPCON sem cilindro limpava o eixo e deixava o cilindro antigo na ficha. Agora cilindro e eixo saem juntos, com aviso do olho e do valor apagado; esférico ausente segue a mesma regra
 - 2026-12-26 · memória: [revisao-2026-12-26-pausa-exame-paciente-seguinte](../memorias/revisao-2026-12-26-pausa-exame-paciente-seguinte.md): A pausa de exame nascia armada e entrava sozinha na gravação seguinte, mesmo de outro paciente; "retorno daqui um ou dois anos" criava essa pausa. Agora nasce desarmada e só o clique em Retomar a anexa
 - 2026-12-26 · memória: [revisao-2026-12-26-negacao-dilatacao](../memorias/revisao-2026-12-26-negacao-dilatacao.md): "Hoje não precisa dilatar" virava pausa de dilatação e apagava conduta e exame; "não vamos encerrar ainda" virava encerramento. Agora o "não" só vale para o verbo a que está ligado
 - 2026-12-26 · memória: [revisao-2026-12-26-suspeita-glaucoma-some](../memorias/revisao-2026-12-26-suspeita-glaucoma-some.md): Pressão seguida de qualquer número contava como normal: "pressão 28, vamos investigar" apagava o H400 sem aviso. Agora a suspeita fica por padrão; só sai com tudo até 21 ou só pressão arterial, sempre com aviso; arterial e olho juntos nunca retiram (decisão do médico)

@@ -293,6 +293,11 @@ async function handleSearchCid(field, opts = {}) {
       if (_key) _cidsLancadosNaSessao.add(_key);
       // Atualiza o campo com os restantes (remove o termo já buscado)
       field.value = terms.slice(1).join('\n');
+      // Consulta que continua guardada (a pausa dela não gravou): o código fica
+      // anotado NELA, para o "Analisar de novo" não lançar outra vez.
+      if (typeof _consultaAtual !== 'undefined' && _consultaAtual?.reter) {
+        _atualizarGuardada(_consultaAtual, { cids: [..._cidsLancadosNaSessao] });
+      }
       // Feedback de sucesso.
       // `skipped` = o content script NÃO clicou (código já estava na ficha, ou
       // H52.9 redundante). Dizer "C.I.D. lançado" aí é mentira — foi assim que

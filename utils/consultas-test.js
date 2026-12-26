@@ -402,6 +402,60 @@ teste('[EXAM-PAUSA-10] erro de microfone continua visível junto do pedido de Re
   ok(/Microfone mudo/.test(st) && /Retomar de novo/.test(st) && p.els.statusText.style.color === '#dc2626', st);
 });
 
+const filaMuda = (p) => {
+  const local = p.run('chrome.storage.local'), set = local.set;
+  local.set = (o, cb) => { if (!o._shospDilatacaoPausas) return set(o, cb); if (cb) cb(); };
+  return () => { local.set = set; };
+};
+const dilatacao = (hda, dx = null) => ({ ...resposta(hda, dx), dilatacaoDetectada: true });
+
+teste('[DIL-STORAGE-3] "Analisar de novo" não relança o C.I.D. já lançado, nem depois de outra gravação', async () => {
+  const p = montarPainel();
+  const soltar = filaMuda(p);
+  const buscas = () => p.enviadas.filter(m => m.action === 'searchCid').length;
+  await p.gravar(); await p.parar(EXAME_A, { dilatacaoDetectada: true });
+  p.analises[0].ok(dilatacao('HDA DE A', 'H259 - Catarata senil')); await espera(6000);
+  const antes = buscas();
+  ok(antes > 0, 'C.I.D. não foi lançado');
+  p.run('clearAll({ clearAudio: true, discardDilatacao: true })');
+  await p.gravar(); await p.parar('oi oi', semDespedida);
+  soltar();
+  p.botao('Analisar de novo').clicar(); await espera(300);
+  p.analises[1].ok(dilatacao('HDA DE A', 'H259 - Catarata senil')); await espera(6000);
+  // Quem não clica de novo é o content script, pelo que o painel declara antes da busca.
+  const i = p.enviadas.map(m => m.action).lastIndexOf('searchCid');
+  ok(buscas() > antes, 'a nova análise não chegou à busca de C.I.D.');
+  const declarado = p.enviadas.slice(0, i).filter(m => m.action === 'setInjectedCids').pop();
+  ok(declarado.codes.includes('H259'), 'C.I.D. já lançado não foi declarado: ' + JSON.stringify(declarado.codes));
+});
+
+teste('[DIL-STORAGE-4] fila que não grava na retomada: a gravação seguinte não leva a fase 1, até Retomar de novo', async () => {
+  const p = montarPainel({ _shospDilatacaoPausas: [{ id: 'a', ts: Date.now(), motivo: 'dilatacao', transcript: EXAME_A, retomar: true }] });
+  const soltar = filaMuda(p);
+  await p.gravar(); await p.parar(FALA_A, { dilatacaoDetectada: true });
+  p.analises[0].ok(dilatacao('HDA DE A')); await espera(3500);
+  await p.gravar(); await p.parar(FALA_B);
+  ok(p.analises[1].texto === FALA_B, 'B recebeu a fase 1: ' + p.analises[1].texto);
+  p.analises[1].ok(resposta('HDA DE B', null)); await espera(3500);
+  soltar();
+  await retomarPausa(p);
+  await p.gravar(); await p.parar(FALA_A);
+  ok(p.analises[2].texto.startsWith(EXAME_A), 'Retomar não liberou');
+});
+
+teste('[DIL-STORAGE-5] B começa durante a análise de A e a fila falha: faixa de A, sem mexer em B', async () => {
+  const p = montarPainel();
+  filaMuda(p);
+  await p.gravar(); await p.parar(EXAME_A, { dilatacaoDetectada: true });
+  await p.gravar();
+  p.analises[0].ok(dilatacao('HDA DE A')); await espera(400);
+  const faixa = () => p.run(`document.getElementById('pausaRetida-${p.guardadas()[0].id}')`);
+  ok(faixa() && /NÃO foi possível guardar/.test(faixa().textContent) && faixa().style.color === '#dc2626', 'sem faixa');
+  ok(p.run('isRecording') && p.els.statusText.textContent === 'Gravando...', 'mexeu na gravação de B');
+  await p.parar(FALA_B);
+  ok(faixa(), 'faixa sumiu');
+});
+
 teste('[CONS-6] C.I.D. da consulta anterior não segue na ficha nova e o médico é avisado', async () => {
   const p = montarPainel();
   await p.gravar(); await p.parar(FALA_A);

@@ -155,8 +155,9 @@ function _avisarGravacaoBloqueada() {
  * A fila não gravou a pausa: a consulta guardada é a única cópia do texto.
  * O aviso fica na tela mesmo depois que a injeção reescreve o status.
  */
-function _avisarPausaNaoGuardada(tipo, guardada) {
-  const msg = `NÃO foi possível guardar a pausa de ${tipo}. ` + (guardada
+function _avisarPausaNaoGuardada(tipo, guardada, retomada) {
+  const msg = `NÃO foi possível guardar a pausa de ${tipo}. ` +
+    (retomada ? 'A retomada foi desligada: a próxima gravação é de paciente novo. ' : '') + (guardada
     ? 'O texto está em consultas guardadas: use "Analisar de novo" na ficha deste paciente.'
     : 'Anote agora o que foi dito deste paciente, antes de gravar de novo.');
   statusText.textContent = msg;
@@ -830,6 +831,7 @@ async function processAudioInBackground(audioBlob, capturedText, retomada, armad
   let _guardada = null;
   let _motivoPendente = 'não entrou no prontuário';
   let _pausaNaoGuardada = false;
+  let _retomadaDesligada = false;
 
   try {
     processingStatus.textContent = 'Analisando com Gemini... não troque de ficha até terminar.';
@@ -986,7 +988,8 @@ async function processAudioInBackground(audioBlob, capturedText, retomada, armad
         // Sem a pausa, a consulta guardada é a única cópia: não é concluída.
         console.error('[Audio] Pausa de exame não guardada:', _e && _e.message);
         _motivoPendente = 'a pausa de exame não pôde ser guardada';
-        _avisarPausaNaoGuardada('exame', _guardada);
+        await _soltarRetomada(_phase1Store?.id);
+        _avisarPausaNaoGuardada('exame', _guardada, !!_phase1Store);
         processingStatus.textContent = 'Pausa de exame não guardada';
       }
       console.log('[Audio] Exame em andamento detectado — análise com Gemini adiada.');
@@ -1111,6 +1114,8 @@ async function processAudioInBackground(audioBlob, capturedText, retomada, armad
           _pausaNaoGuardada = true;
           _motivoPendente = 'a pausa de dilatação não pôde ser guardada';
           if (_consultaAtual) _consultaAtual.reter = true;
+          await _soltarRetomada(_phase1Store?.id);
+          _retomadaDesligada = !!_phase1Store;
         }
 
         // Comando puro de dilatação: nenhum dado clínico coletado — registrar pausa sem injetar.
@@ -1184,7 +1189,7 @@ async function processAudioInBackground(audioBlob, capturedText, retomada, armad
     _analiseEmAndamento = false;
     _concluindoConsulta = false;
     await _marcarPendente(_guardada, _motivoPendente);
-    if (_pausaNaoGuardada) _avisarPausaNaoGuardada('dilatação', _guardada);
+    if (_pausaNaoGuardada) _avisarPausaNaoGuardada('dilatação', _guardada, _retomadaDesligada);
     // Consulta não injetada (erro/revisão): libera o "Registrar agora" dos remédios da câmera.
     if (typeof _remedioRenderPendentes === 'function') _remedioRenderPendentes();
     processingIndicator.classList.add('hidden');

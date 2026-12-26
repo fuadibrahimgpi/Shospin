@@ -48,6 +48,12 @@ const DilatacaoPausas = (() => {
   const LEGACY_KEY = '_shospDilatacaoPhase1';
   const TTL_MS = 6 * 60 * 60 * 1000; // 6h — mesma validade do modelo antigo
 
+  // Retomadas que não puderam ser desarmadas porque a fila não grava. Vale em
+  // memória, até o médico clicar em Retomar naquele slot de novo.
+  const _bloqueados = new Set();
+
+  function bloquear(id) { _bloqueados.add(id); }
+
   function _novoId() {
     return (typeof crypto !== 'undefined' && crypto.randomUUID)
       ? crypto.randomUUID()
@@ -106,6 +112,7 @@ const DilatacaoPausas = (() => {
 
     ativos.sort((a, b) => (a.ts || 0) - (b.ts || 0));
     if (mudou) await _storageSet({ [STORAGE_KEY]: ativos });
+    ativos.forEach(p => { if (_bloqueados.has(p.id)) p.retomar = false; });
     return ativos;
   }
 
@@ -199,7 +206,13 @@ const DilatacaoPausas = (() => {
 
   /** Arma a retomada de UM slot (desarma os demais). Retorna o slot ou null. */
   async function marcarRetomada(id) {
-    return atualizar(id, { retomar: true });
+    const bloqueado = _bloqueados.delete(id);
+    try {
+      return await atualizar(id, { retomar: true });
+    } catch (e) {
+      if (bloqueado) _bloqueados.add(id);
+      throw e;
+    }
   }
 
   /** Desarma qualquer retomada pendente (ex.: botão Limpar — paciente novo). */
@@ -235,6 +248,7 @@ const DilatacaoPausas = (() => {
     remover,
     marcarRetomada,
     desmarcarRetomadas,
+    bloquear,
     capturarAbaAtual,
     rotulo,
   };

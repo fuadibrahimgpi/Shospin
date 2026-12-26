@@ -91,7 +91,19 @@ async function _reterConsulta(guardada, resposta, motivo) {
       const slot = item.slotRetomada ? await DilatacaoPausas.atualizar(item.slotRetomada, dados) : null;
       patch.slotDilatacao = slot ? slot.id : await DilatacaoPausas.criar(dados);
       patch.slotRetomada = null;
-    } catch (e) { console.error('[Consultas] Pausa de dilatação não criada:', e && e.message); }
+    } catch (e) {
+      console.error('[Consultas] Pausa de dilatação não criada:', e && e.message);
+      await _soltarRetomada(item.slotRetomada);
+      // Outra gravação está em curso: faixa própria (o início dela não a apaga),
+      // sem tocar no status.
+      const idAviso = 'pausaRetida-' + item.id;
+      mostrarAvisoConsulta(idAviso,
+        `NÃO foi possível guardar a pausa de dilatação da consulta das ${ConsultasGuardadas.hora(item)}. ` +
+        'O texto está em consultas guardadas: depois desta gravação, abra a ficha daquele paciente e use o botão dela.',
+        [{ rotulo: 'Entendi', aoClicar: () => document.getElementById(idAviso)?.remove() }]);
+      const caixa = document.getElementById(idAviso);
+      if (caixa) caixa.style.color = '#dc2626';
+    }
   }
   await _atualizarGuardada(guardada, patch);
   console.warn('[Consultas] Resultado retido — ' + motivo + '. Nada foi escrito no SHOSP.');
@@ -123,15 +135,32 @@ function _abrirNovaConsulta() {
   return anterior;
 }
 
+/** A fila não gravou: a retomada deste slot não pode cair na gravação seguinte. */
+async function _soltarRetomada(id) {
+  if (!id) return;
+  DilatacaoPausas.bloquear(id);
+  try { await DilatacaoPausas.atualizar(id, { retomar: false }); }
+  catch (e) { console.error('[Consultas] Pausa anterior não desarmada:', e && e.message); }
+  // Sem escrita não há storage.onChanged: redesenhar para o botão Retomar aparecer.
+  renderDilatacaoPausas();
+}
+
 /** Guarda o que faltava da consulta anterior e solta a pausa que ela estava usando. */
 async function _soltarConsultaAnterior(anterior) {
   const consulta = anterior && anterior.consulta;
   if (!consulta) return;
+  // Retida: os C.I.D. lançados já foram anotados nela um a um; um Limpar no meio
+  // esvaziaria a memória do painel e os apagaria aqui.
+  if (consulta.reter) delete anterior.extras.cids;
   await _atualizarGuardada(consulta, anterior.extras);
   if (consulta.slotRetomada) {
     // Armada, a pausa do paciente anterior seria anexada a esta gravação.
     try { await DilatacaoPausas.atualizar(consulta.slotRetomada, { retomar: false }); }
-    catch (e) { console.error('[Consultas] Pausa anterior não desarmada:', e && e.message); }
+    catch (e) {
+      console.error('[Consultas] Pausa anterior não desarmada:', e && e.message);
+      DilatacaoPausas.bloquear(consulta.slotRetomada);
+      renderDilatacaoPausas();
+    }
   }
   renderConsultasGuardadas();
 }
@@ -300,6 +329,7 @@ async function retomarConsultaGuardada(id) {
     _abrirNovaConsulta();
     StateManager.resetSession();
     limparAvisosConsulta();
+    document.getElementById('pausaRetida-' + c.id)?.remove();
     const banner = document.getElementById('clinicalWarningBanner');
     if (banner) banner.remove();
     _bioOrfaSnapshot = null;

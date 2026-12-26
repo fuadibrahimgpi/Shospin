@@ -2713,6 +2713,8 @@
     if (!cloned.dados) return;
     const fala = _normalizeForGuard(ctx.transcribedText || '');
     if (!fala || !_NERVO_ESTRUTURA_FALA_RE.test(fala) || _LADO_OU_ASSIMETRIA_FALA_RE.test(fala)) return;
+    // Aqui bloquear é o lado seguro (mantém o aviso): vale qualquer olho apontado.
+    if (_apontaOlhoSemLado(fala, true) || _lerLadoNaFala(fala).mencoes.length) return;
 
     const d = cloned.dados;
     const alterados = [];
@@ -2760,24 +2762,192 @@
     log.push(`Alteração de aspecto/tamanho do nervo óptico sem lateralidade normalizada para AO em ${alterados.join(', ')}`);
   }
 
-  // Lado dito na fala com âncora anatômica (olho, face, rosto, pálpebra...).
-  // "direito" solto NÃO conta: na fala do consultório é quase sempre advérbio
-  // ("não sei direito", "não lembro direito", "não dá para ver direito").
-  const _LADO_ANATOMICO_FALA_RE = /\b(?:olho|olhinho|vista|face|hemiface|rosto|lado|palpebra|sobrancelha|supercilio|bochecha|testa|orbita|tempora)\s+(?:do\s+|da\s+|aqui\s+)?(direit[oa]|esquerd[oa])\b|\b(?:no|do|pro|para\s+o)\s+(?:olho\s+)?(direito|esquerdo)\b/g;
   // Achados unilaterais por natureza (mesma lista do prompt): só eles herdam o
   // lado da anamnese. Catarata, glaucoma, refração e nervo ficam de fora.
   const _ACHADO_UNILATERAL_RE = /trauma|corpo\s+estranho|hemorragia\s+subconjuntival|hiposfagma|abras|erosao|arranh|lacera|hifema|contus|hematoma|equimose|ceratite\s+traumat|ulcera\s+traumat/;
 
-  /** 'OD' | 'OE' | null (nenhum lado, ou os dois lados ditos = ambíguo). */
-  function _ladoUnicoNaFala(falaNorm) {
-    const lados = new Set();
+  // Leitor de lado. O guard só preenche com PROVA POSITIVA (um lado do paciente,
+  // de hoje, afirmado e ligado a evento ou sintoma); todo o resto mantém o marcador.
+  const _ANCORA_LADO = '(?:olho|olhinho|vista|face|hemiface|rosto|palpebra|sobrancelha|supercilio|bochecha|testa|orbita|tempora|nervo(?:\\s+optico)?)';
+  const _PALAVRA_DE_LADO_RE = /\b(?:direit[oa]|esquerd[oa]|od|oe)\b/g;
+  const _ANCORA_ANTES_RE = new RegExp(`\\b${_ANCORA_LADO}\\s+(?:(?:do|da)\\s+(?:lado\\s+)?|aqui\\s+)?$`);
+  const _LADO_DA_ANCORA_DEPOIS_RE = new RegExp(`^\\s+(?:do|da)\\s+${_ANCORA_LADO}\\b`);
+  // "o esquerdo", "no direito", "a esquerda": lado sem a palavra olho.
+  const _ARTIGO_ANTES_RE = /\b(?:o|a|no|na|ao|do|da|pro|pra|para\s+o|para\s+a|lado)\s+$/;
+  const _ARTIGO_DE_PROVA_RE = /\b(?:o|a|no|na)\s+$/;
+  const _NOME_NAO_OCULAR = '(?:carro|moto|onibus|porta|janela|parede|mesa|rua|casa|sala|praca|braco|perna|joelho|ombro|cotovelo|mao|pe|tornozelo|quadril|costas|peito|mama|seio|rim|pulmao|ouvido|orelha|dente)s?';
+  const _NAO_OCULAR_RE = new RegExp(`\\b${_NOME_NAO_OCULAR}\\b`);
+  const _DE_OUTRA_COISA_ANTES_RE = new RegExp(`\\b${_NOME_NAO_OCULAR}\\s+(?:(?:do|no)\\s+lado\\s+)?$`);
+  const _DIRECAO_DO_OLHAR_RE = /\b(?:olha|olhe|olhar|olhando|vira|vire|virar)\s+(?:(?:o\s+(?:olho|rosto)|bem|agora)\s+)?(?:(?:para|pra|pro)\s+)?(?:(?:o|a)\s+)?(?:lado\s+)?$/;
+  const _SEGUE_O_OLHAR_RE = /\b(?:agora|isso)\s+(?:(?:para|pra|pro)\s+)(?:(?:o|a)\s+)?$/;
+  // Primeira pessoa ("meu olho direito", "sinto ... no olho"): é o paciente contando.
+  const _PACIENTE_CONTA_RE = /\b(?:meu|minha)\s+(?:olho|olhinho|vista)\s+$|\b(?:sinto|tenho|estou\s+com|to\s+com|bati|machuquei)\b[^.!?]{0,30}$/;
+  // "não" de resposta (e não "não dói", "não enxergo").
+  const _NAO_DE_RESPOSTA_RE = /\bnao\b(?=\s*(?:$|[.,;!?]|(?:doutor\w*|senhora?|foi|e|era|nao|no|na|o|a|eu|esse|este)\b))/;
+  // Médico perguntando: fala com a pessoa sobre o que houve.
+  const _SEGUNDA_PESSOA_RE = /\b(?:o\s+senhor|a\s+senhora|voce|que\s+machucou)\b/;
+  const _CONFIRMOU_RE = /\?\s*(?:foi|isso|sim|e)\s*(?:[.,!]|sim\b|$)|\b(?:sim|isso\s+mesmo|foi\s+isso)\b/;
+  const _EXAMINANDO_ANTES_RE = /\b(?:vamos\s+(?:comecar|examinar|ver|olhar)|comecando|deixa\s+eu\s+ver|agora|aqui)\b(?:\s+\w+){0,4}\s+$/;
+  // Comando ou etapa do exame: diz qual olho está sendo examinado, não o do achado.
+  const _ETAPA_DE_EXAME_RE = /\b(?:encost\w+|tampa|tampe|tapa|tape|cobre|cubra|fecha|feche|abre|abra|leia|le)\s+(?:(?:o|esse|seu|no)\s+)?(?:(?:olho|olhinho|vista)\s+)?$|\b(?:primeiro|agora)\s+(?:(?:e\s+)?(?:o|no|a)\s+)(?:(?:olho|olhinho|vista)\s+)?$|\b(?:vou|vamos|deixa)\b[^.!?]{0,45}\b(?:no|o|do|a|na)\s+(?:(?:olho|olhinho|vista)\s+)?$/;
+  const _NEGADO_RE = /\bnao\s+(?:(?:foi|e|era)\s+)?(?:(?:no|na|o|a)\s+)?(?:(?:olho|vista)\s+)?$/;
+  const _HIPOTESE_RE = /\b(?:se|caso)\b(?:\s+\w+){0,8}\s+$|\b(?:pode|podia|poderia)\b(?:\s+\w+){0,4}\s+$/;
+  const _PERGUNTA_SEM_PONTO_RE = /\b(?:o\s+senhor|a\s+senhora|voce|sera\s+que)\b(?:\s+\w+){0,5}\s+$/;
+  const _SADIO_DEPOIS_RE = /^\s+(?:ta|esta|e)\s+(?:bom|otimo|normal|ok|tranquilo|perfeito|limpo)\b(?![^.!,;]{0,6}\?)/;
+  const _EVENTO_OU_SINTOMA_RE = /\b(?:bat(?:i|eu|emos|ida|endo)|machu(?:c|qu)\w*|caiu|cai|entrou|pegou|acert\w+|saltou|grudou|voou|respingou|pancada|cotovelada|bolada|areia|cisco|ferro|caco|galho|farpa|vermelh\w*|sangu\w*|sangr\w*|derrame|hemorrag\w*|dor|doi|doeu|doendo|dolorid\w*|trauma\w*|arranh\w*|coc(?:a|ou|ei|ando|eira)|lacrimej\w*|inch\w*|rox[oa]|arde\w*|ardendo|incomod\w*|irrit\w*|mancha|estourou|furou|furei|cort\w+|queim\w+|lesao|queixa|problema|corpo\s+estranho|bicho|inseto|fagulha)\b/g;
+  const _AMBOS_OLHOS_RE = /\b(?:dois|duas)\s+(?:olhos|vistas)\b|\bambos\b|\bnos\s+dois\b/;
+  const _CONTEXTO_OCULAR_RE = /\b(?:olh(?:o|os|inho)|vista|visao|enxerg\w*|palpebra|embaca\w*|lacrimej\w*|cisco|conjuntiv\w*|cornea|catarata|pterigio)\b/;
+  // Referência a um olho sem dizer qual: quem sabe o lado é o médico.
+  const _OUTRO_OLHO_RE = /\boutro\s+olho\b|\b(?:o|no|do|pro|para\s+o)\s+outro\b(?!\s+(?:dia|medico|doutor|oftalmo\w*|colirio|remedio|exame|oculos|ano|mes|hospital|lugar|consultorio|grau)\b)/g;
+  const _ESSE_OLHO_RE = /\b[dn]?(?:esse|este)\s+(?:olho|olhinho|aqui)\b(?!\s+(?:aqui\s+)?(?:direit|esquerd))/;
+  // "o outro tá bom" descarta o outro olho, não cria dúvida.
+  const _OUTRO_SEM_NADA_RE = /^(?:\s+olho)?\s+(?:(?:ta|esta|e)\s+(?:bom|otimo|normal|ok|tranquilo|limpo|perfeito)|nao\s+tem\s+nada|sem\s+nada|sem\s+alterac\w+)\b/;
+  const _OLHO_DO_PASSADO_RE = /\b(?:operei|operou|operad[oa]|cirurgia|transplante|em\s+(?:19|20)\d\d|anos?\s+atras|meses\s+atras|ano\s+passado|ja\s+aconteceu|antes(?!\s+de)|sarou|(?:da|na)\s+outra\s+vez|na\s+infancia|quando\s+(?:era|crianca)|(?:ha|faz)\s+(?:uns\s+)?\w+\s+(?:anos?|mes|meses))\b/;
+
+  /** Trecho ao redor de `pos`, cortado pelos separadores. */
+  function _trechoAoRedor(texto, pos, separador) {
+    let ini = 0;
+    const re = new RegExp(separador, 'g');
     let m;
-    _LADO_ANATOMICO_FALA_RE.lastIndex = 0;
-    while ((m = _LADO_ANATOMICO_FALA_RE.exec(falaNorm)) !== null) {
-      const palavra = m[1] || m[2];
-      lados.add(/^direit/.test(palavra) ? 'OD' : 'OE');
+    while ((m = re.exec(texto)) !== null) {
+      if (m.index >= pos) return texto.slice(ini, m.index);
+      ini = m.index + m[0].length;
     }
-    return lados.size === 1 ? [...lados][0] : null;
+    return texto.slice(ini);
+  }
+
+  // De quem é o olho (mesma lista de familiares do guard de medicação).
+  const _DONO_E_O_FAMILIAR_RE = new RegExp(`^\\s+d[oa]\\s+(?:${_FAM}|(?:mae|pai|avo)\\b)`);
+  const _OLHO_DO_PACIENTE_RE = /\b(?:meu|minha|me|mim|eu|bati|machuquei|levei|cortei|furei|arranhei|cocei|operei|perdi|tenho|to|estou|sinto)\b/;
+  // Familiar que só relata: o olho continua sendo o do paciente.
+  const _FAMILIAR_RELATA_RE = /^\s+(?:(?:que|tambem|ja)\s+)?(?:viu|notou|percebeu|reparou|observou|achou|falou|disse|contou|relat\w+|refer\w+|inform\w+)\b/;
+  // Acompanhante falando do paciente criança: não dá para saber de quem se fala.
+  const _ACOMPANHANTE_RE = /^\s+(?:ta|esta|anda|chegou|veio)\b/;
+  const _FAMILIAR_CAUSOU_RE = /\b(?:a\s+mao|o\s+dedo|o\s+brinquedo|a\s+unha|o\s+cotovelo)\b/;
+
+  /** 'paciente' | 'terceiro' | 'duvida' para o lado dito em [inicio, fim). */
+  function _donoDoOlho(texto, inicio, fim) {
+    const seguinte = texto.slice(fim);
+    if (_DONO_E_O_FAMILIAR_RE.test(seguinte) || /^\s+del[ea]\b/.test(seguinte)) return 'terceiro';
+    if (/\bdel[ea]\s+(?:(?:o|a)\s+)?(?:(?:olho|vista)\s+)?$/.test(texto.slice(0, inicio))) return 'terceiro';
+    const oracoes = texto.slice(0, inicio).split(/[.!?\n]/).pop().split(/[,;]|\bmas\b/);
+    const antes = oracoes.pop();
+    const outros = new RegExp(`${_TERCEIRO_RE.source}|\\b(?:cachorr\\w+|gat[oa]|colega|patra[oa])\\b`, 'g');
+    const familiar = [...antes.matchAll(outros)].pop();
+    if (!familiar) {
+      if (/\b(?:ele|ela)\b/.test(antes)) return 'duvida';
+      // "meu pai tem glaucoma, perdeu o olho direito": o sujeito ficou na oração anterior.
+      const herdado = /^\s*(?:ja\s+)?(?:perdeu|operou|furou|cegou|machucou)\b/.test(antes) &&
+        new RegExp(_TERCEIRO_RE.source).test(oracoes.join(' '));
+      return herdado ? 'duvida' : 'paciente';
+    }
+    // Inclui a própria menção: "no meu olho direito".
+    const depois = antes.slice(familiar.index + familiar[0].length) + texto.slice(inicio, fim);
+    if (_OLHO_DO_PACIENTE_RE.test(depois) || _FAMILIAR_RELATA_RE.test(depois)) return 'paciente';
+    if (/^filh[oa]$/.test(familiar[0]) && _ACOMPANHANTE_RE.test(depois)) return 'duvida';
+    return _FAMILIAR_CAUSOU_RE.test(depois) ? 'duvida' : 'terceiro';
+  }
+
+  /** Há "o outro" / "esse olho" sem lado? `outroSadioConta` = false ignora "o outro tá bom". */
+  function _apontaOlhoSemLado(falaNorm, outroSadioConta) {
+    if (_ESSE_OLHO_RE.test(falaNorm)) return true;
+    return [...falaNorm.matchAll(_OUTRO_OLHO_RE)].some(m =>
+      outroSadioConta || !_OUTRO_SEM_NADA_RE.test(falaNorm.slice(m.index + m[0].length)));
+  }
+
+  /**
+   * Leitor de lado (função pura, reaproveitável). Recebe a fala ou um trecho dela
+   * já passado por _normalizeForGuard.
+   *
+   * @returns {{lado: 'OD'|'OE'|null,
+   *            motivo: 'unico'|'nenhum'|'dois_lados'|'ambos'|'sem_lado_dito'|'sem_prova'|'so_passado'|'de_outra_pessoa'|'dono_incerto',
+   *            mencoes: Array<{lado:'OD'|'OE', trecho:string, indice:number, passado:boolean,
+   *                            dono:'paciente'|'terceiro'|'duvida', ligadoAEvento:boolean,
+   *                            pergunta:boolean, exame:boolean, negado:boolean}>}}
+   * `lado` só vem preenchido com motivo 'unico'; o resto é dúvida.
+   */
+  function _lerLadoNaFala(falaNorm) {
+    const texto = String(falaNorm || '');
+    const inicios = [...texto.matchAll(/\w+/g)].map(m => m.index);
+    const palavra = (pos) => inicios.filter(i => i < pos).length;
+    const eventos = [...texto.matchAll(_EVENTO_OU_SINTOMA_RE)].map(m => palavra(m.index));
+    const mencoes = [];
+
+    for (const m of texto.matchAll(_PALAVRA_DE_LADO_RE)) {
+      const fim = m.index + m[0].length;
+      const antes = texto.slice(0, m.index);
+      const depois = texto.slice(fim);
+      const sigla = m[0] === 'od' || m[0] === 'oe';
+      const ancorado = sigla || _ANCORA_ANTES_RE.test(antes) ||
+        (/\blado\s+$/.test(antes) && _LADO_DA_ANCORA_DEPOIS_RE.test(depois));
+      // O que não é lado de olho: advérbio/posse, outra parte do corpo ou objeto,
+      // direção do olhar.
+      if (/^direit/.test(m[0]) && !ancorado && (!_ARTIGO_ANTES_RE.test(antes) || /^\s+de\b/.test(depois))) continue;
+      if (_DIRECAO_DO_OLHAR_RE.test(antes) || _SEGUE_O_OLHAR_RE.test(antes)) continue;
+      if (!ancorado && (_DE_OUTRA_COISA_ANTES_RE.test(antes) ||
+          (/\blado\s+$/.test(antes) && /^\s+(?:do|da)\s+\w/.test(depois)))) continue;
+
+      const frase = _trechoAoRedor(texto, m.index, '[.!?\\n]');
+      const antesNaFrase = antes.split(/[.!?\n]/).pop();
+      const oracao = _trechoAoRedor(texto, m.index, '[.,;!?\\n]|\\b(?:hoje|agora|ontem)\\b');
+      const posicao = palavra(m.index);
+      // Pergunta confirmada ("... o olho direito? Foi, sim.") passa a valer.
+      const terminaEmPergunta = /^[^.!\n]*?\?/.test(depois) && !/^[^.!?\n]*\?\s*(?:foi|isso|sim|e)\s*(?:[.,!]|sim\b|$)/.test(depois);
+      const conta = _PACIENTE_CONTA_RE.test(antesNaFrase);
+      // ~8 palavras depois da menção, mesmo atravessando a pontuação.
+      const adiante = (depois.match(/^(?:\W*\w+){0,8}\W*/) || [''])[0];
+      const perguntaDoMedico = !conta && (_SEGUNDA_PESSOA_RE.test(antesNaFrase) ||
+        _SEGUNDA_PESSOA_RE.test(adiante)) && !_CONFIRMOU_RE.test(adiante);
+      mencoes.push({
+        lado: /^(?:direit|od)/.test(m[0]) ? 'OD' : 'OE',
+        trecho: oracao.trim(),
+        indice: m.index,
+        palavra: posicao,
+        passado: _OLHO_DO_PASSADO_RE.test(oracao),
+        dono: _donoDoOlho(texto, m.index, fim),
+        ocular: ancorado || (_ARTIGO_DE_PROVA_RE.test(antes) && !_NAO_OCULAR_RE.test(frase) &&
+          _CONTEXTO_OCULAR_RE.test(texto.slice(inicios[Math.max(0, posicao - 12)], inicios[posicao + 12]))),
+        pergunta: terminaEmPergunta || perguntaDoMedico || (!conta && _PERGUNTA_SEM_PONTO_RE.test(antesNaFrase)),
+        exame: _ETAPA_DE_EXAME_RE.test(antesNaFrase) || /^\s+aqui\b/.test(depois) ||
+          (!conta && _EXAMINANDO_ANTES_RE.test(antesNaFrase)),
+        negado: _NEGADO_RE.test(antesNaFrase) || _NAO_DE_RESPOSTA_RE.test(adiante),
+        hipotese: _HIPOTESE_RE.test(antesNaFrase) && (!conta || /\bse\b/.test(antesNaFrase)),
+        sadio: _SADIO_DEPOIS_RE.test(depois)
+      });
+    }
+
+    // Ligado a evento: a até 10 palavras, sem outro lado no meio.
+    for (const x of mencoes) {
+      x.eventos = eventos.filter(e => Math.abs(e - x.palavra) <= 10 &&
+        !mencoes.some(o => o.lado !== x.lado && !o.negado && (o.palavra - x.palavra) * (o.palavra - e) < 0));
+      x.ligadoAEvento = x.eventos.length > 0;
+    }
+
+    const provas = mencoes.filter(x => x.ocular && x.ligadoAEvento && x.dono === 'paciente' &&
+      !x.passado && !x.pergunta && !x.exame && !x.negado && !x.hipotese && !x.sadio);
+    // "não é o direito, é o esquerdo": o negado com o outro afirmado logo depois.
+    const corrigido = (x) => x.negado && !x.pergunta && provas.some(p => p.lado !== x.lado &&
+      /^\w+\s*,?\s*(?:e|foi|mas)\s+(?:(?:no|o)\s+)?(?:(?:olho|vista)\s+)?$/.test(texto.slice(x.indice, p.indice)));
+    // "o direito? não, doutor, foi o esquerdo": resposta que troca o lado.
+    const respondido = (x) => x.negado && provas.some(p => p.lado !== x.lado &&
+      /^\w+\s*(?:\?\s*nao\b[\s,.]*(?:(?:doutor\w*|senhora?)\b[\s,.]*)?|nao\s*[,.]?\s*(?:doutor\w*|senhora?)\b[\s,.]*)(?:(?:e|foi)\s+)?(?:(?:no|o)\s+)?(?:(?:olho|vista)\s+)?$/.test(texto.slice(x.indice, p.indice)));
+    // O outro lado impede se estiver perto da prova ou ligado a evento em qualquer ponto.
+    const contrarios = mencoes.filter(x => x.dono !== 'terceiro' && !x.sadio && !corrigido(x) && !respondido(x) &&
+      provas.some(p => p.lado !== x.lado && ((x.ligadoAEvento && !x.exame) ||
+        [p.palavra, ...p.eventos].some(i => Math.abs(i - x.palavra) <= 20))));
+
+    let motivo = 'unico';
+    if (_apontaOlhoSemLado(texto, false)) motivo = 'sem_lado_dito';
+    else if (_AMBOS_OLHOS_RE.test(texto)) motivo = 'ambos';
+    else if (!mencoes.length) motivo = 'nenhum';
+    else if (contrarios.length || new Set(provas.map(p => p.lado)).size > 1) motivo = 'dois_lados';
+    else if (!provas.length) {
+      if (mencoes.every(x => x.dono === 'terceiro')) motivo = 'de_outra_pessoa';
+      else if (mencoes.every(x => x.dono !== 'paciente')) motivo = 'dono_incerto';
+      else if (mencoes.every(x => x.passado)) motivo = 'so_passado';
+      else motivo = 'sem_prova';
+    }
+    return { lado: motivo === 'unico' ? provas[0].lado : null, motivo, mencoes };
   }
 
   /**
@@ -2797,7 +2967,7 @@
     if (!cloned.dados) return;
     const fala = _normalizeForGuard(ctx.transcribedText || '');
     if (!fala) return;
-    const lado = _ladoUnicoNaFala(fala);
+    const { lado } = _lerLadoNaFala(fala);
     if (!lado) return;
 
     const d = cloned.dados;

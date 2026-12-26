@@ -3613,6 +3613,149 @@ test('[LADO-ANAMNESE-6] lado já escrito pelo modelo e oposto ao da fala: não t
   expect(decision.clonedAIResponse.dados.biomicroscopia).toBe('[CONFIRMAR OLHO AFETADO] OE: erosão de córnea traumática');
 });
 
+// [LADO-FALA] (item 5 do lote 1): lado só vale ligado ao olho ou à face, e
+// referência sem lado ("o outro", "desse olho") ou olho do passado é dúvida.
+function _ladoPreenchido(fala) {
+  const d = DecisionEngine.buildDecision(_rawHemorragiaSemLado(), { transcribedText: fala, hookFlags: {} })
+    .clonedAIResponse.dados.diagnostico;
+  const m = d.match(/subconjuntival (OD|OE)$/m);
+  return m ? m[1] : 'duvida';
+}
+
+function _conferirLados(falas, esperado) {
+  for (const f of falas) expect(`${f} => ${_ladoPreenchido(f)}`).toBe(`${f} => ${esperado}`);
+}
+
+test('[LADO-FALA-1] lado de objeto, rua ou outra parte do corpo não é olho', () => {
+  _conferirLados([
+    'bati o lado direito do carro e o olho ficou vermelho',
+    'bateu do lado direito da porta',
+    'eu moro do lado direito da rua',
+    'o joelho doi mais no direito',
+    'dor no ouvido, pior no esquerdo, e o olho vermelho'
+  ], 'duvida');
+});
+
+test('[LADO-FALA-2] advérbio, posse e comando de exame não são lado', () => {
+  _conferirLados([
+    'nao vejo direito', 'e um seu direito', 'olha para a direita', 'olha pro direito',
+    'vira para o lado direito', 'faz direito', 'tampa o olho esquerdo e le a letra'
+  ], 'duvida');
+});
+
+test('[LADO-FALA-3] "o outro", "desse olho" e "nesse aqui" mantêm o aviso', () => {
+  _conferirLados([
+    'machuquei o olho direito uma vez, agora foi no outro olho',
+    'o olho direito e o operado, caiu cisco nesse aqui',
+    'falou do olho direito, mas desse olho aqui que arde',
+    'caiu areia no olho direito, o esquerdo tambem ta ardendo',
+    'bati o olho direito e o esquerdo'
+  ], 'duvida');
+});
+
+test('[LADO-FALA-4] olho operado no passado não define o olho de hoje', () => {
+  _conferirLados([
+    'operei o olho direito em 2019, hoje bateu nesse olho',
+    'operei o olho direito em 2019, hoje bati a vista',
+    'fiz cirurgia no olho esquerdo ha cinco anos, hoje levei uma bolada'
+  ], 'duvida');
+});
+
+test('[LADO-FALA-5] lado ligado ao olho ou à face com clareza continua preenchendo', () => {
+  _conferirLados([
+    'caiu areia no olho direito, o outro ta bom',
+    'machucou do lado direito do olho',
+    'o olho ficou vermelho, foi no direito',
+    'operei o olho direito em 2019, hoje caiu um cisco no olho direito'
+  ], 'OD');
+  _conferirLados(['arranhou a palpebra esquerda', 'meu olho coca, principalmente no esquerdo'], 'OE');
+});
+
+test('[LADO-FALA-6] nervo não vira AO quando a fala aponta um olho sem dizer o lado', () => {
+  for (const fala of ['o nervo desse olho esta aumentado', 'no outro o nervo esta aumentado', 'nesse aqui o nervo esta aumentado']) {
+    const d = DecisionEngine.buildDecision({
+      tipo_consulta: 'primeira_consulta',
+      dados: { diagnostico: 'H470 - Transtorno do nervo óptico - confirmar olho' },
+      injectExamesNormais: false
+    }, { transcribedText: fala, hookFlags: {} }).clonedAIResponse.dados;
+    expect(d.diagnostico).toContain('- confirmar olho');
+  }
+});
+
+test('[LADO-FALA-7] olho de parente não é o do paciente', () => {
+  _conferirLados([
+    'meu pai perdeu o olho direito', 'minha filha furou o olho esquerdo', 'o olho direito da minha mae',
+    'meu pai tem glaucoma, perdeu o olho direito'
+  ], 'duvida');
+});
+
+test('[LADO-FALA-8] parente que relata ou causou não tira o lado do paciente', () => {
+  _conferirLados([
+    'meu filho bateu a mao no meu olho direito', 'minha mae viu que o olho direito tava vermelho'
+  ], 'OD');
+  _conferirLados(['meu pai perdeu o olho direito, eu bati o olho esquerdo'], 'OE');
+});
+
+test('[LADO-FALA-9] acompanhante falando do paciente é ambíguo: o aviso fica', () => {
+  _conferirLados([
+    'ele bateu o olho direito', 'meu filho ta com o olho direito vermelho', 'meu filho bateu a mao no olho direito'
+  ], 'duvida');
+});
+
+test('[LADO-FALA-10] sem prova positiva o aviso fica: pergunta, exame, negado, hipótese', () => {
+  _conferirLados([
+    'o senhor machucou o olho direito? nao, doutor. o olho ficou vermelho sozinho',
+    'encoste o olho direito aqui no aparelho. esta vermelho',
+    'vamos medir a pressao agora. primeiro o olho direito. o vermelho comecou ontem',
+    'nao foi no olho direito que bateu', 'se bater o olho direito pode sangrar',
+    'os dois olhos ficaram vermelhos o direito e o esquerdo', 'o olho direito enxerga bem',
+    'o olho dela o esquerdo ficou vermelho e o meu tambem'
+  ], 'duvida');
+});
+
+test('[LADO-FALA-11] outro lado dito sem a palavra olho, perto do evento, impede o preenchimento', () => {
+  _conferirLados([
+    'minha vista direita sempre foi fraca mas ontem machuquei a esquerda ta vermelha',
+    'o olho direito ficou vermelho na terca, depois o esquerdo tambem'
+  ], 'duvida');
+});
+
+test('[LADO-FALA-12] resposta a "qual olho?" e correção explícita preenchem', () => {
+  _conferirLados(['qual olho que machucou? o esquerdo. foi a tampa da garrafa',
+    'o olho vermelho nao e o direito, e o olho esquerdo'], 'OE');
+  _conferirLados(['o olho que ficou vermelho foi o direito', 'o direito ta vermelho e o olho coca'], 'OD');
+});
+
+// Fala longa sem termo clínico cai no guard de transcrição incoerente, que apaga
+// o diagnóstico: o fecho de exame mantém o campo para conferir o lado.
+function _conferirComExame(falas, esperado) {
+  _conferirLados(falas.map(f => `${f}. cornea, pupila e cristalino transparentes`), esperado);
+}
+
+test('[LADO-FALA-13] "não" de resposta e pergunta do médico não provam o lado', () => {
+  _conferirComExame([
+    'foi no olho direito que o senhor machucou nao foi nao eu bati e ficou vermelho',
+    'e o olho esquerdo. nao, senhora. o vermelho apareceu depois que cocei',
+    'e o olho esquerdo que o senhor cocou ficou vermelho',
+    'se entrar areia no meu olho direito de novo eu volto'
+  ], 'duvida');
+});
+
+test('[LADO-FALA-14] etapa de exame e episódio anterior não provam o lado', () => {
+  _conferirComExame([
+    'vamos comecar pelo olho direito olhe no meu dedo tem uma hemorragia aqui',
+    'ja aconteceu antes no olho direito, uns meses atras, e sarou. agora voltou a ficar vermelho'
+  ], 'duvida');
+});
+
+test('[LADO-FALA-15] "meu olho X" com sintoma preenche, mesmo seguido de "não dói"', () => {
+  _conferirComExame([
+    'o que aconteceu com o senhor caiu areia no meu olho direito la na construcao',
+    'pode falar doutor meu olho direito amanheceu vermelho hoje nao doi'
+  ], 'OD');
+  _conferirComExame(['sinto um corpo estranho no olho esquerdo'], 'OE');
+});
+
 test('[FUNDO-NERVO-AO-1] fundoscopia com [CONFIRMAR OLHO AFETADO] e tamanho do nervo sem lado vira AO', () => {
   const raw = {
     tipo_consulta: 'primeira_consulta',

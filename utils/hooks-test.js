@@ -2994,6 +2994,65 @@ noiseTest('[NERVO-4] linha mista: retina fica, trecho de nervo alterado sai', ()
   expect(d.fundoscopia).toBe('FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto');
 });
 
+// Lote 1, item 7 — "pressão" + qualquer número contava como normal e a suspeita sumia.
+function _nervoPio(fala) {
+  const d = DecisionEngine.buildDecision({ tipo_consulta: 'retorno', dados: {
+    diagnostico: 'H521 - Miopia\nH400 - Suspeita de glaucoma',
+    fundoscopia: 'FUNDOSCOPIA INDIRETA: AO retina aplicada, escavação aumentada 0,7 AO' } }, { transcribedText: fala });
+  return { manteve: d.clonedAIResponse.dados.diagnostico.includes('H400'),
+    fundo: d.clonedAIResponse.dados.fundoscopia, avisos: d.avisos.filter(a => a.startsWith('Nervo óptico')) };
+}
+
+noiseTest('[NERVO-PIO-1] pressão ocular acima de 21 sustenta H400, sem aviso', () => {
+  for (const f of ['pressão 28, vamos investigar', 'a pressão deu 28', 'a pressão do olho ficou em 24 mmHg',
+    'pressão tá em vinte e oito', 'pressão 14 no direito e 26 no esquerdo', 'pressão 12 e 22',
+    'pressão 21,5 nos dois', 'a pressão tá boa no direito mas 30 no esquerdo', 'a pressão não tá boa',
+    'pressão 28 e toma losartana']) {
+    const r = _nervoPio(f);
+    if (!r.manteve || r.avisos.length) throw new Error(`removeu indevidamente: "${f}"`);
+  }
+});
+
+noiseTest('[NERVO-PIO-2] pressão normal ou arterial: H400 sai, com um aviso só', () => {
+  for (const f of ['pressão 12', 'pressão 21', 'pressão 12 e 14', 'pressão 14 no direito e 16 no esquerdo',
+    'pressão dos dois olhos tá boa', 'pressão normal', 'pressão doze e quatorze', 'pressão 12, volta em 30 dias',
+    'pressão 12 por 8', 'a pressão tá 14/9', 'tá doze por oito de pressão', 'pressão alta, toma losartana', 'toma remédio pra pressão',
+    'hérnia de disco, faz um disco de compressa']) {
+    const r = _nervoPio(f);
+    if (r.manteve || r.avisos.length !== 1 || !/H400.*fundoscopia/.test(r.avisos[0])) throw new Error(`falhou: "${f}"`);
+    expect(r.fundo).toBe('FUNDOSCOPIA INDIRETA: AO retina aplicada');
+  }
+});
+
+noiseTest('[NERVO-PIO-3] disco suspeito/escavado é evidência; "pressão alta" sozinha continua sustentando', () => {
+  for (const f of ['o disco tá suspeito', 'disco um pouco aumentado', 'os discos escavados', 'pressão alta',
+    'vamos medir a pressão', 'hipertensão ocular']) {
+    if (!_nervoPio(f).manteve) throw new Error(`removeu indevidamente: "${f}"`);
+  }
+});
+
+noiseTest('[NERVO-PIO-4] valor alto depois de ponto ou palavra desconhecida ainda sustenta', () => {
+  for (const f of ['Pressão OD 16. OE 27.', 'pressão normal no direito mas o esquerdo subiu para 27',
+    'pressão 14 num olho e no outro 28', 'a pressão deu 18 depois 25', 'pressão ocular 26 por 18',
+    'pressão vinte e um e meio no olho', 'a pressão do olho não tá boa não', 'deu 28 de pressão, o outro normal',
+    'pressão arterial 12 por 8 e no olho 28', 'o disco direito parece suspeito', 'pressão dos 2 olhos, deixa eu ver']) {
+    if (!_nervoPio(f).manteve) throw new Error(`removeu indevidamente: "${f}"`);
+  }
+});
+
+noiseTest('[NERVO-PIO-6] pressão arterial boa não esconde a do olho alta', () => {
+  for (const f of ['a pressão arterial tá boa mas a do olho tá alta', 'a pressão arterial tá normal e a do olho deu alta',
+    'a pressão arterial tá controlada mas a ocular não', 'pressão 12 por 8 mas a do olho tá alta', 'pressão boa não tá']) {
+    if (!_nervoPio(f).manteve) throw new Error(`removeu indevidamente: "${f}"`);
+  }
+  if (_nervoPio('pressão arterial alta, 16 por 10, e a do olho tá boa').manteve) throw new Error('arterial alta sustentou H400');
+});
+noiseTest('[NERVO-PIO-5] número de idade, prazo ou acuidade não vira pressão alta', () => {
+  for (const f of ['pressão 15, tenho 62 anos, volta em 30 dias', 'pressão 13 nos dois, acuidade 20 40 sem correção',
+    'a pressão do olho tá dentro da normalidade', 'hérnia de disco aumentada na coluna', 'tá 120 por 80 de pressão', 'pressão 130/85']) {
+    if (_nervoPio(f).manteve) throw new Error(`manteve indevidamente: "${f}"`);
+  }
+});
 
 // ── v5.1.16 — caso real 2026-12-23: receita e encerramento não dispararam ────
 // Fala reconstruída só com o esqueleto da consulta (sem dado de paciente).

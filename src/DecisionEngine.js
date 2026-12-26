@@ -2558,8 +2558,81 @@
   }
 
   // Vocabulário mínimo para o médico ter falado do nervo/pressão/glaucoma ou colírios hipotensores. ASR-tolerante.
-  // "pressão tá boa / normal / 12" (PIO normal) NÃO sustenta H400 vazado (D30).
-  const _NERVO_EVIDENCIA_RE = /nervo|papila|disc[oa]\s*optic|macrodisc|escava[cç]|excava[cç]|glaucom|pressa[oõ](?!\s+(?:ocular\s+|do\s+olho\s+|dos\s+olhos\s+)?(?:(?:ta|esta|e|bem|muito|tudo)\s+)*(?:boa|boas|normal|normais|otima|otimas|tranquila|tranquilas|certinha|ok\b|\d+))|tens[aã]o\s+ocular|\bpio\b/;
+  // "pressão" não entra aqui: quem decide é _pressaoSustentaNervo.
+  const _NERVO_EVIDENCIA_RE = /nervo|papila|macrodisc|escava[cç]|excava[cç]|glaucom|tens[aã]o\s+ocular|hipertensao\s+(?:ocular|intraocular)|\bpio\b/;
+
+  // "disco" com qualificador a poucas palavras; hérnia, coluna e compressa ficam fora.
+  function _discoSustentaNervo(fala) {
+    for (const m of fala.matchAll(/\bdisc[oa]s?\b/g)) {
+      if (/hernia|protrusao|coluna|lombar|cervical|compressa|vertebr/.test(fala.slice(Math.max(0, m.index - 40), m.index + 60))) continue;
+      if (/^(?:\W+\w+){0,6}?\W+(?:optic|suspeit|aumentad|escavad|alterad|palid|atrofi|assimetric|inchad|borrad|grande|pequen)/
+        .test(fala.slice(m.index + m[0].length))) return true;
+    }
+    return false;
+  }
+
+  // Valor por extenso → algarismo. "um/uma" sozinho é artigo e fica.
+  const _UNIDADES_PIO = { um: 1, dois: 2, duas: 2, tres: 3, quatro: 4, cinco: 5, seis: 6, sete: 7, oito: 8, nove: 9 };
+  const _NUMEROS_PIO = { dez: 10, onze: 11, doze: 12, treze: 13, quatorze: 14, catorze: 14, quinze: 15, dezesseis: 16,
+    dezessete: 17, dezoito: 18, dezenove: 19, vinte: 20, trinta: 30, quarenta: 40, cinquenta: 50, sessenta: 60, setenta: 70, oitenta: 80 };
+  function _algarismosPio(fala) {
+    const tem = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+    return fala.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .replace(/\b(vinte|trinta|quarenta|cinquenta|sessenta|setenta)\s+e\s+(um|dois|duas|tres|quatro|cinco|seis|sete|oito|nove)\b/g,
+        (m, d, u) => String(_NUMEROS_PIO[d] + _UNIDADES_PIO[u]))
+      .replace(/\b[a-z]+\b/g, p => (tem(_NUMEROS_PIO, p) ? String(_NUMEROS_PIO[p])
+        : (p !== 'um' && tem(_UNIDADES_PIO, p) ? String(_UNIDADES_PIO[p]) : p)))
+      .replace(/(\d+)\s+e\s+meio\b/g, '$1,5')
+      .replace(/(\d+)\s+virgula\s+(\d)/g, '$1,$2');
+  }
+
+  // Números que a palavra vizinha mostra serem de outra coisa (idade, tempo, hora,
+  // grau, dose, eixo, data, acuidade). Na dúvida o número fica e sustenta.
+  const _NUMERO_DE_OUTRA_COISA_RE = /\b(?:acuidade|visao)(?:\s+visual)?\s+\d+(?:\s*(?:\/|por)?\s*\d+)?|\b20\s*\/\s*\d+|\d+\s*:\s*\d+|\b\d+\/\d+\/\d+|\d+(?:[.,]\d+)?\s*(?:anos?|dias?|semanas?|mes(?:es)?|horas?|h|minutos?|vezes|graus?|dioptrias?|mg|miligramas?|ml|%)(?![a-z])|\b\d+\s+de\s+(?:janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro)\b|\b(?:tenho|idade(?:\s+de)?|aos|eixo|grau|dia|(?:volta|voltar|retorno|retornar)\s+(?:em|daqui(?:\s+a)?))\s+\d+(?:[.,]\d+)?/g;
+  const _PIO_ALTERADA_RE = /\b(?:alt[ao]s?|subi\w*|sobe\w*|elevad\w*|aumentad\w*|aumentou|limitrofe|limite|suspeit\w*|investig\w*|alterad\w*|acima|ruim|descompensad\w*)\b|\bfora\s+do\s+normal|\bnao\s+(?:\w+\s+){0,2}(?:boa|normal|otima)|\b(?:boa|normal|otima)\s+nao\s+(?:ta|esta|e)\b/;
+  const _PIO_BOA_RE = /\b(?:boas?|normal|normais|normalidade|otim[ao]s?|tranquil[ao]s?|certinh[ao]|ok)\b/;
+  const _PAR_ARTERIAL_RE = /(\d+)\s*(?:por|x|\/)\s*(\d+)/g;
+  // "12 por 8" ou, em mmHg, "120 por 80": olho nenhum chega a 90.
+  const _ehParArterial = (m, x, y) => (+x >= 9 && +x <= 25 && +y >= 4 && +y <= 14 && +x > +y) ||
+    (+x >= 90 && +x <= 260 && +y >= 40 && +y <= 150 && +x > +y);
+
+  const _numerosPio = trecho => (trecho.match(/\d+(?:[.,]\d+)?(?!\d|\s*olhos?\b)/g) || []).map(n => parseFloat(n.replace(',', '.')));
+
+  /**
+   * true quando alguma menção a "pressão" sustenta suspeita de glaucoma. A regra é
+   * sustentar, salvo prova de que é arterial ou de que está tudo normal: há leitura
+   * (até 21 ou "boa/normal") e, atravessando ponto e palavra desconhecida, não há
+   * número de 22 a 80 nem palavra de alteração.
+   */
+  function _pressaoSustentaNervo(fala) {
+    const texto = _algarismosPio(fala);
+    const mencoes = [...texto.matchAll(/\bpress(?:ao|oes)\b/g)].map(m => m.index);
+    return mencoes.some((ini, i) => {
+      const bruto = texto.slice(ini, mencoes[i + 1]).split(/\s+/).slice(0, 40).join(' ');
+      const antes = texto.slice(Math.max(0, ini - 60), ini);
+      let trecho = bruto.replace(_NUMERO_DE_OUTRA_COISA_RE, ' ');
+      const anterior = antes.replace(_NUMERO_DE_OUTRA_COISA_RE, ' ').split(/\s+/).slice(-8).join(' ');
+      const altos = t => _numerosPio(t).some(v => v > 21 && v <= 80);
+
+      const perto = antes.slice(-30) + bruto.slice(0, 60);
+      const parProximo = [...(bruto.split(' ').slice(0, 7).join(' ')).matchAll(_PAR_ARTERIAL_RE)].some(p => _ehParArterial(...p)) ||
+        [...(antes.match(/\d+\s*(?:por|x|\/)\s*\d+(?=\s+de\s+$)/g) || []).join(' ').matchAll(_PAR_ARTERIAL_RE)].some(p => _ehParArterial(...p));
+      const remedioArterial = !/olho|vista|ocular|colirio|pinga|\bgotas?\b/.test(perto) &&
+        (/losartan|enalapril|captopril|anlodipin|atenolol|hidroclorotiazida|cardiolog/.test(perto) ||
+         /(?:remedio|comprimido)s?\s+(?:pra|para|de|da)\s+(?:a\s+)?$/.test(antes));
+      if (parProximo || remedioArterial || /^press\w+\s+(?:\w+\s+)?arterial/.test(bruto)) {
+        // A arterial não conta; valor alto solto, ou "alta" dito do olho, ainda é do olho.
+        const doOlho = (trecho.match(/\b(?:olhos?|ocular|vistas?)\b.*/) || [''])[0];
+        if (_PIO_ALTERADA_RE.test(doOlho) || /^\w+\s+(?:ja\s+)?nao\b/.test(doOlho)) return true;
+        return altos(trecho.replace(_PAR_ARTERIAL_RE, (...p) => (_ehParArterial(...p) ? ' ' : p[0])));
+      }
+
+      const leitura = _PIO_BOA_RE.test(trecho) || _numerosPio(trecho).some(v => v >= 5 && v <= 21);
+      return !leitura || altos(trecho) || altos(anterior) ||
+        _PIO_ALTERADA_RE.test(trecho) || _PIO_ALTERADA_RE.test(anterior);
+    });
+  }
+
   const _NERVO_AFIRMADO_RE = /nervo|papila|disco\s*[óo]ptic|macrodisc|escava[cç]|excava[cç]|glaucom|\bH40\d?\b|\bH47\d?\b/i;
   // Na fundoscopia, só sai o trecho de nervo que afirma DOENÇA; descrição normal fica.
   const _NERVO_DOENCA_RE = /altera[cç]|alterad|suspeit|sugestiv|aumentad|glaucom|assimetr|fora\s+do\s+padr|\bH40|0[,.][5-9]|escavad|p[aá]lid|edema|atrofi|entalhe|notch|hemorrag|macrodisc|megalopapil|tamanho|ampl[oa]|grande|pequen|reduzid/i;
@@ -2578,13 +2651,17 @@
     if (!cloned.dados) return;
     const fala = _normalizeForGuard(ctx.transcribedText || '');
     // Colírio de glaucoma citado também é evidência; a lista deles é a do léxico.
-    if (!fala || _NERVO_EVIDENCIA_RE.test(fala) || _listasDoLexico().hipotensor.test(fala)) return;
+    if (!fala || _NERVO_EVIDENCIA_RE.test(fala) || _discoSustentaNervo(fala) || _pressaoSustentaNervo(fala) ||
+        _listasDoLexico().hipotensor.test(fala)) return;
 
     const d = cloned.dados;
     const alterados = [];
+    const saiu = [];   // o que o médico precisa conferir, no aviso
 
     // Diagnóstico: cada linha é um CID — a linha de nervo/glaucoma sai inteira.
     if (d.diagnostico && _NERVO_AFIRMADO_RE.test(d.diagnostico)) {
+      saiu.push(...String(d.diagnostico).split('\n')
+        .filter(l => _NERVO_AFIRMADO_RE.test(l)).map(l => `"${l.trim()}"`));
       d.diagnostico = String(d.diagnostico).split('\n')
         .filter(l => l.trim() && !_NERVO_AFIRMADO_RE.test(l)).join('\n').trim();
       alterados.push('diagnostico');
@@ -2610,9 +2687,11 @@
       if (depois !== antes.trim()) {
         d.fundoscopia = depois || null;
         alterados.push('fundoscopia');
+        saiu.push('o trecho do nervo óptico na fundoscopia');
       }
     }
     if (!alterados.length) return;
+    _pushAviso(cloned, `Nervo óptico: retirei ${saiu.join(' e ')} — não ouvi nervo, glaucoma nem pressão do olho acima de 21. Confira.`);
     log.push(`Nervo óptico/glaucoma removido de ${alterados.join(', ')} — a consulta não falou de nervo, papila, escavação, glaucoma nem pressão`);
   }
 

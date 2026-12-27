@@ -2715,7 +2715,7 @@
     if (!fala || !_NERVO_ESTRUTURA_FALA_RE.test(fala) || _LADO_OU_ASSIMETRIA_FALA_RE.test(fala)) return;
     // O modelo ouviu um olho só, ou ficou em dúvida com trecho: não assume os dois.
     if ((_lerLados(cloned.lados) || []).some(e => (_NERVO_ESTRUTURA_FALA_RE.test(e.achado) || /glaucom/.test(e.achado)) &&
-        (/^O[DE]$/.test(e.lado) || (!e.clara && e.trecho)))) return;
+        (/^O[DE]$/.test(e.lado) || (!e.clara && e.trecho)) && e.contexto === 'atual')) return;
 
     const d = cloned.dados;
     const alterados = [];
@@ -2860,17 +2860,22 @@
           }
           if (achados.some(a => a.id === 'erosao_cornea')) achados = achados.filter(a => a.id !== 'trauma');
           if (achados.some(a => a.id === 'pseudofacia')) achados = achados.filter(a => a.id !== 'catarata');
+          // "Mãe com glaucoma no olho direito": achado sem pergunta, de parente, não se confere.
+          if (narrativo && new RegExp(_TERCEIRO_RE.source).test(t) && achados.length &&
+              achados.every(a => a.aoLivre || a.id === 'nervo' || a.id === 'retinopatia')) continue;
+          if (/^antecedentes/.test(campo) && !achados.length && new RegExp(_TERCEIRO_RE.source).test(t)) continue;
           const datado = /^(?:antecedentes|medicacoes)/.test(campo) && _ANTECEDENTE_DATADO_RE.test(t);
           for (const a of achados) {
             // Sem lado e sem marcador só interessa onde o lado costuma ser escrito.
-            if (!lado && !marcada && !_CAMPOS_EXAME.test(campo) && campo !== 'diagnostico') continue;
-            const id = datado ? `antecedente_${a.id}` : a.id;
+            const antigoSemLado = !lado && !marcada && /^antecedentes/.test(campo);
+            if (!lado && !marcada && !antigoSemLado && !_CAMPOS_EXAME.test(campo) && campo !== 'diagnostico') continue;
+            const id = datado || antigoSemLado ? `antecedente_${a.id}` : a.id;
             if (vistos.has(id)) continue;
             vistos.add(id);
-            itens.push({ id, rotulo: datado ? `Antecedente: ${a.rotulo}` : a.rotulo, campo, linha, lado, marcada,
-              aoLivre: a.aoLivre,
+            itens.push({ id, rotulo: datado || antigoSemLado ? `Antecedente: ${a.rotulo}` : a.rotulo, campo, linha, lado, marcada,
+              aoLivre: a.aoLivre, soComEntrada: antigoSemLado,
               // AO que dispensa a fala: achados habitualmente bilaterais.
-              bilateral: a.aoLivre || a.id === 'nervo' || a.id === 'retinopatia' || /alergic|senil/.test(t), passado: datado || a.id === 'pseudofacia', generico: null,
+              bilateral: a.aoLivre || a.id === 'nervo' || a.id === 'retinopatia' || /alergic|senil/.test(t), passado: datado || antigoSemLado || a.id === 'pseudofacia', generico: null,
               lateral: !!_LATERALIZAVEL[a.id] && (_LATERALIZAVEL[a.id] === true || _LATERALIZAVEL[a.id].test(t)) &&
                 (_CAMPOS_EXAME.test(campo) || campo === 'diagnostico') });
           }
@@ -2977,23 +2982,103 @@
     if (!Array.isArray(lados)) return null;
     return lados.filter(e => e && typeof e === 'object').map((e) => {
       const lado = String(e.lado || '').trim().toUpperCase();
+      const campos = (Array.isArray(e.campos) ? e.campos : []).map(c => String(c).replace(/^dados\./, ''));
+      let contexto = String(e.contexto || 'atual');
+      // Só campos de antecedente: é história, mesmo sem o atributo.
+      if (contexto === 'atual' && campos.length && campos.every(c => /^antecedentes/.test(c))) contexto = 'antecedente';
       return {
-        achado: _normalizeForGuard(String(e.achado || '')),
-        campos: (Array.isArray(e.campos) ? e.campos : []).map(c => String(c).replace(/^dados\./, '')),
+        achado: _normalizeForGuard(String(e.achado || '')), campos, contexto,
+        // Para COMPLETAR, o contexto tem de vir escrito pelo modelo (ausente não serve).
+        declarado: e.contexto === contexto,
         lado: /^(?:OD|OE|AO)$/.test(lado) ? lado : null,
-        clara: e.certeza === 'clara',
+        // Contexto desconhecido não prova nada.
+        clara: e.certeza === 'clara' && (contexto === 'atual' || contexto === 'antecedente'),
         trecho: typeof e.trecho === 'string' ? e.trecho : ''
       };
-    });
+    }).filter(e => e.contexto !== 'outra_pessoa');
   }
 
   /** Confere uma entrada: o trecho existe e traz o lado informado? */
   function _conferirEntrada(e, fala) {
     const onde = _acharTrecho(fala, e.trecho);
     const citados = onde ? _ladosCitados(_normalizeForGuard(e.trecho)) : [];
-    // Trecho com os dois lados ("não é o direito, é o esquerdo") vale para um deles.
-    const coerente = _juntarLados(citados) === e.lado || (citados.includes('OD') && citados.includes('OE'));
-    return Object.assign({}, e, { onde, citou: citados.length > 0, ok: e.clara && !!e.lado && citados.length > 0 && coerente });
+    const provado = e.clara && !!e.lado && citados.length > 0;
+    // Trecho com os DOIS lados não diz qual é o do achado: não sustenta lado único.
+    const doisLados = citados.includes('OD') && citados.includes('OE');
+    const fraca = provado && doisLados && e.lado !== 'AO';
+    return Object.assign({}, e, { onde, fraca, citou: citados.length > 0, ok: provado && !fraca && _juntarLados(citados) === e.lado });
+  }
+
+  const _mesmoTrecho = e => _palavrasDe(_normalizeForGuard(e.trecho)).map(m => m[0]).join(' ');
+
+  /** Dois achados com o mesmo trecho, e ele nomeia o outro: não prova o lado deste. */
+  function _trechoDeOutro(e, g, grupos, entradas) {
+    const t = _mesmoTrecho(e);
+    if (!t || !entradas.some(o => o.achado !== e.achado && _mesmoTrecho(o) === t)) return false;
+    const nomeados = _ACHADOS_LADO.filter(a => a.fala.test(t) || a.texto.test(t)).map(a => a.id);
+    const id = x => x.id.replace(/^antecedente_/, '');
+    return !nomeados.includes(id(g)) && grupos.some(o => id(o) !== id(g) && nomeados.includes(id(o)));
+  }
+
+  /** Achados que um texto da fala nomeia (nome ou nome leigo). Causa (pancada, bati) e cirurgia não nomeiam. */
+  const _nomeados = t => _ACHADOS_LADO.filter(a => a.id !== 'pseudofacia' &&
+    (a.texto.test(t) || (a.id !== 'trauma' && a.fala.test(t)))).map(a => a.id);
+  // "não enxergo do olho direito" é queixa, não negação do lado.
+  const _NEGACAO_ANTES_RE = /\b(?:nao|nem|nunca)\b(?!\s+(?:(?:estou|to|esta)\s+)?(?:enxerg|vej|consig))/;
+  const _NEGACAO_DEPOIS_RE = /^[\s,]*(?:nao|nem)\b(?=\s*(?:$|[.,;!?]|e\b|foi\b|no\b|na\b))/;
+  const _CORRECAO_RE = /\b(?:desculp\w*|falei\s+errado|alias|quer\s+dizer|me\s+enganei|corrigindo|ou\s+melhor|mentira)\b/;
+  const _PASSADO_RE = /\b(?:operei|operou|operad[oa]|(?:fiz|fez)\s+(?:a\s+)?cirurgia|ja\s+(?:tive|teve)|sarou|antigamente|(?:anos?|meses)\s+atras|(?:ano|mes)\s+passado|quando\s+(?:eu\s+)?(?:era|tinha))\b/;
+  const _FIM_DE_FRASE_RE = /[.!?\n]|\b(?:hoje|agora|mas)\b/;
+
+  /** Todas as posições do trecho na fala (a aproximada, só a primeira). */
+  function _ocorrencias(fala, trecho) {
+    const t = _palavrasDe(_normalizeForGuard(trecho)).map(m => m[0]);
+    const f = _palavrasDe(fala);
+    const exatas = [];
+    for (let i = 0; t.length && i + t.length <= f.length; i++) {
+      if (!t.every((p, k) => f[i + k][0] === p)) continue;
+      const u = f[i + t.length - 1];
+      exatas.push({ ini: f[i].index, fim: u.index + u[0].length });
+    }
+    const aproximada = exatas.length ? null : _acharTrecho(fala, trecho);
+    return aproximada ? [aproximada] : exatas;
+  }
+
+  /**
+   * A vizinhança do trecho na fala permite COMPLETAR? Negação, correção, passado (no
+   * achado de hoje) ou repetições que falam de achados diferentes não permitem.
+   */
+  function _vizinhancaLimpa(e, fala, antigo) {
+    const vistos = new Set();
+    for (const o of _ocorrencias(fala, e.trecho)) {
+      const seg = fala.slice(o.ini, o.fim);
+      const lado = [...seg.matchAll(new RegExp(_LADO_DITO_RE.source, 'g'))][0];
+      const pos = o.ini + (lado ? lado.index + Math.max(0, lado[0].search(/direit|esquerd|od$|oe$/)) : 0);
+      const antes = fala.slice(0, pos).split(/[.!?\n]/).pop().split(/\W+/).filter(Boolean).slice(-4).join(' ');
+      const depois = fala.slice(o.fim);
+      const logoDepois = (depois.match(/^(?:\W*\w+){0,6}/) || [''])[0];
+      if (_NEGACAO_ANTES_RE.test(antes) || _NEGACAO_DEPOIS_RE.test(depois) || _CORRECAO_RE.test(`${seg}${logoDepois}`)) return false;
+      const frase = fala.slice(0, pos).split(_FIM_DE_FRASE_RE).pop() + fala.slice(pos).split(_FIM_DE_FRASE_RE)[0];
+      if (!antigo && _PASSADO_RE.test(frase)) return false;
+      vistos.add(_nomeados(frase).sort().join());
+    }
+    return vistos.size === 1;
+  }
+
+  /**
+   * COMPLETAR um lado ausente exige todas as provas. null = todas presentes; 'contexto'
+   * = só faltou o atributo (ainda dá para sugerir); 'fala' = não sugere.
+   */
+  function _faltaParaCompletar(g, entradas, fala) {
+    const antigo = g.itens.every(i => /^antecedentes/.test(i.campo)) || /^antecedente/.test(g.id);
+    const id = g.id.replace(/^antecedente_/, '');
+    for (const e of entradas) {
+      const proprios = [id].concat(id === 'pseudofacia' ? ['catarata'] : [],
+        g.itens.every(i => i.generico || i.soComEntrada) ? _idsDoNome(e.achado) : []);
+      if (_nomeados(_normalizeForGuard(e.trecho)).some(n => !proprios.includes(n))) return 'fala';
+      if (!_vizinhancaLimpa(e, fala, antigo)) return 'fala';
+    }
+    return entradas.every(e => e.declarado && e.contexto === (antigo ? 'antecedente' : 'atual')) ? null : 'contexto';
   }
 
   /** Achados do dicionário que o nome dado pelo modelo designa. */
@@ -3004,7 +3089,7 @@
   }
 
   const _NOME_GENERICO_RE = /^(?:olhos?|direit[oa]|esquerd[oa]|lado|cirurgia|exame|queixa|achado|alteracao|lesao|colirio)$/;
-  const _soAntecedente = e => e.campos.length > 0 && e.campos.every(c => /^antecedentes/.test(c));
+  const _soAntecedente = e => e.contexto === 'antecedente';
 
   function _falaDoItem(e, item) {
     const id = item.id.replace(/^antecedente_/, '');
@@ -3021,12 +3106,17 @@
     if (!dele.length && /^(?:queixa|antecedente)$/.test(g.id)) {
       dele = entradas.filter(e => g.itens.some(i => e.campos.includes(i.campo)));
     }
-    // Antecedente e problema de hoje têm cada um o seu lado.
-    const antigo = g.itens.every(i => /^antecedentes/.test(i.campo)) || /^antecedente/.test(g.id);
-    const preferidas = dele.filter(e => _soAntecedente(e) === antigo);
-    return preferidas.length ? preferidas : dele;
+    // Antecedente nunca completa nem confirma diagnóstico, exame ou conduta de hoje.
+    const antigas = dele.filter(_soAntecedente), atuais = dele.filter(e => !_soAntecedente(e));
+    if (g.itens.every(i => /^antecedentes/.test(i.campo)) || /^antecedente/.test(g.id)) {
+      // Linha sem lado só se completa com entrada de antecedente.
+      return antigas.length || g.itens.every(i => i.soComEntrada) ? antigas : atuais;
+    }
+    if (g.itens.every(i => _CAMPOS_NARRATIVOS.test(i.campo))) return atuais.length ? atuais : antigas;
+    return atuais;
   }
 
+  const _DE_PARENTE_RE = new RegExp(`${_TERCEIRO_RE.source}(?:(?!\\b(?:eu|mas)\\b)[^.,;!?\\n])*`, 'g');
   const _ladosDe = ms => [...new Set(ms.map(m => m.lado))];
   const _oposto = l => (l === 'OD' ? 'OE' : 'OD');
 
@@ -3053,31 +3143,34 @@
     const perguntas = [];
     const respondidos = new Set(resolvidos || []);
     const itens = _itensComLado(dados);
-    // Cirurgia antiga de um olho e o mesmo achado hoje no outro: duas perguntas, não uma.
+    // Cirurgia antiga de um olho e o mesmo achado hoje no outro: duas coisas, não uma.
     for (const i of itens) {
       if (!entradas || !/^antecedentes/.test(i.campo) || /^antecedente/.test(i.id)) continue;
-      const dele = entradas.filter(e => _falaDoItem(e, i));
-      const antigas = dele.filter(_soAntecedente), atuais = dele.filter(e => !_soAntecedente(e));
-      if (antigas.length && atuais.length && _juntarLados(_ladosDe(antigas)) !== _juntarLados(_ladosDe(atuais))) {
+      if (entradas.some(e => _soAntecedente(e) && _falaDoItem(e, i))) {
         Object.assign(i, { id: `antecedente_${i.id}`, rotulo: `Antecedente: ${i.rotulo}`, passado: true, generico: null });
       }
     }
 
-    for (const g of _agruparPorAchado(itens)) {
+    const grupos = _agruparPorAchado(itens);
+    for (const g of grupos) {
       if (respondidos.has(g.id)) continue;
-      let dele = entradas ? _entradasDoAchado(g, entradas).map(e => _conferirEntrada(e, fala)) : [];
+      let dele = entradas ? _entradasDoAchado(g, entradas).map((e) => {
+        const c = _conferirEntrada(e, fala);
+        return _trechoDeOutro(e, g, grupos, entradas) ? Object.assign(c, { ok: false, fraca: false }) : c;
+      }) : [];
       const soComEntrada = g.itens.every(i => i.soComEntrada);
       if (soComEntrada && !dele.length) continue;
 
       const marcada = g.itens.some(i => i.marcada);
       // Diagnóstico AO com "operar primeiro o direito" não é divergência.
-      const temAO = g.itens.some(i => i.lado === 'AO');
+      const daCirurgia = e => e.campos.length > 0 && e.campos.every(c => /^(?:conduta|tratamento)$/.test(c));
+      const temAO = g.itens.some(i => i.lado === 'AO') || dele.some(e => e.ok && e.lado === 'AO' && !daCirurgia(e));
       const plano = i => temAO && i.campo === 'conduta' && /^(?:OD|OE)$/.test(i.lado) &&
         /\b(?:operar|facectomia|cirurgia|exerese|primeiro)\b/.test(_normalizeForGuard(i.linha));
       if (temAO) {
         // ... mas se o modelo ouviu mandar operar o OUTRO olho, pergunta só a conduta.
-        const daConduta = dele.filter(e => e.campos.length && e.campos.every(c => /^(?:conduta|tratamento)$/.test(c)));
-        const doPlano = daConduta.filter(e => e.ok && e.lado !== 'AO');
+        const daConduta = dele.filter(e => daCirurgia(e) && e.lado !== 'AO');
+        const doPlano = daConduta.filter(e => e.ok);
         const trocado = g.itens.filter(i => plano(i) && doPlano.length && doPlano.every(e => e.lado !== i.lado));
         if (trocado.length && !respondidos.has(`${g.id}_cirurgia`)) {
           perguntas.push(_perguntaDeLado({ id: `${g.id}_cirurgia`, rotulo: `${g.rotulo}: cirurgia`, itens: trocado },
@@ -3097,34 +3190,47 @@
       // Achado de um olho só, sem lado em campo nenhum dele (queixa não conta).
       const semLado = !marcada && g.itens.some(i => i.lateral) && !g.itens.some(i => !i.generico && i.lado);
       const vazios = g.itens.some(i => (!i.generico || i.soComEntrada) && !i.lado && !i.marcada &&
-        (i.campo === 'diagnostico' || _CAMPOS_EXAME.test(i.campo)));
+        (i.campo === 'diagnostico' || _CAMPOS_EXAME.test(i.campo) || i.soComEntrada));
       if (!fala && !marcada) continue;
 
       const base = marcada || semLado ? 'sem_lado' : (divergem ? 'campos_divergem' : null);
       let motivo = base, sugestao = null, completar = null, onde = null;
       if (dele.length) {
         onde = (dele.find(e => e.onde) || {}).onde || null;
-        const L = _juntarLados(dele.map(e => e.lado));
-        if (!dele.every(e => e.ok)) {
+        const informados = [...new Set(dele.map(e => e.lado).filter(Boolean))];
+        // Entradas que se contradizem são dúvida, nunca "AO" por soma.
+        const conflito = informados.length > 1;
+        const L = informados[0];
+        if (conflito || !dele.every(e => e.ok || e.fraca)) {
           // Nada escrito nem a escrever (catarata senil sem lado): não pergunta.
           if (!marcada && !semLado && !escritos.length) continue;
           // AO habitual só se discute quando a fala citada aponta um lado.
           if (!base && escritos[0] === 'AO' && g.bilateral && !dele.some(e => e.citou)) continue;
           motivo = base || 'fala_nao_cita';
+        } else if (dele.some(e => e.fraca)) {
+          // Lado já escrito igual ao informado: não incomoda. Qualquer outra coisa pergunta.
+          if (!base && !vazios && escritos.length && escritos.every(w => w === L)) continue;
+          motivo = base || 'fala_dois';
         } else if (escritos.some(w => w !== L)) {
           motivo = divergem ? 'campos_divergem' : 'fala_oposta';
           sugestao = L;
         } else if (marcada || semLado || vazios) {
           // Algum campo (mesmo marcado) já traz outro lado: nunca trocar sozinho.
-          if (g.itens.every(i => [null, L].includes(_ladoEscrito(i.linha)))) completar = L;
-          else { motivo = 'sem_lado'; sugestao = L; }
+          const outroEscrito = !g.itens.every(i => plano(i) || [null, L].includes(_ladoEscrito(i.linha)));
+          const falta = outroEscrito ? null : _faltaParaCompletar(g, dele, fala);
+          if (!outroEscrito && !falta) completar = L;
+          else { motivo = 'sem_lado'; sugestao = falta === 'fala' ? null : L; }
         } else continue;
       } else if (!base) {
         // Sem entrada do modelo: só a citação literal do mesmo lado cala.
-        const F = _juntarLados(_ladosCitados(fala));
+        let F = _juntarLados(_ladosCitados(fala));
+        // Lado dito de parente não é um segundo lado da fala.
+        if (F === 'AO') F = _juntarLados(_ladosCitados(fala.replace(_DE_PARENTE_RE, ' '))) || F;
         const W = escritos[0];
         if (!W || F === W) continue;
-        if (!entradas) { if (W === 'AO' || !F || F === 'AO') continue; }
+        // Sem `lados`, dois lados ditos sobre achado de um olho só: não há leitura confiável.
+        const deUmOlho = g.itens.some(i => _LATERALIZAVEL[i.id.replace('antecedente_', '')]);
+        if (!entradas) { if (W === 'AO' || !F || (F === 'AO' && !deUmOlho)) continue; }
         else if (W === 'AO' && g.bilateral) continue;
         motivo = !F ? 'fala_nao_cita' : (F === 'AO' ? 'fala_dois' : 'fala_oposta');
       }

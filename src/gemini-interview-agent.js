@@ -1963,13 +1963,18 @@ LADO DO OLHO — campo "lados" (na RAIZ da resposta, fora de "dados")
 ═══════════════════════════════════════════════════════════════
 Uma entrada para cada achado ou procedimento de "dados" que tem lado (ou deveria ter):
   {"achado": "pterígio", "campos": ["biomicroscopia","diagnostico"], "lado": "OD"|"OE"|"AO"|null,
-   "certeza": "clara"|"duvida", "trecho": "citação LITERAL da fala que prova o lado"}
+   "certeza": "clara"|"duvida", "contexto": "atual"|"antecedente"|"outra_pessoa",
+   "trecho": "citação LITERAL da fala que prova o lado"}
 - Considere a consulta inteira. Vale o lado do problema de HOJE: ignore olho de parente, episódio
   passado, etapa de exame e pergunta do médico não confirmada. Se houve correção, vale a última.
   "O outro tá bom" libera o outro olho.
-- Antecedentes e cirurgias passadas têm entrada e lado próprios.
+- Antecedentes e cirurgias passadas têm entrada e lado próprios, com "contexto": "antecedente".
+  Olho de parente: "outra_pessoa". Problema de hoje: "atual".
+  "contexto" é OBRIGATÓRIO em toda entrada.
+- Uma só entrada por achado e contexto; achado nos dois olhos = uma entrada "AO".
 - Dúvida real → "certeza": "duvida" e "lado": null. Nunca deduza um lado sem trecho.
-- "trecho": copie as palavras da transcrição, curto, incluindo a palavra do lado, sem reescrever.
+- "trecho": copie da transcrição, sem reescrever, o pedaço MAIS CURTO que prova o lado, citando UM
+  lado só (o do achado). Para "AO", o trecho traz "os dois"/"ambos" ou os dois lados.
 - Nervo óptico sem lado dito (regra AO): não crie entrada.
 - O texto de "dados" usa o mesmo lado de "lados".
 
@@ -2013,7 +2018,7 @@ Se primeira_consulta:
     "biomicroscopia": "string ou null — preencher APENAS quando há achado de segmento anterior descrito ao paciente (exceto blefarite pura e exames normais)",
     "fundoscopia": "string ou null — preencher APENAS quando há achado de segmento posterior descrito ao paciente"
   },
-  "lados": [{"achado": "string", "campos": ["string"], "lado": "OD|OE|AO ou null", "certeza": "clara|duvida", "trecho": "string"}],
+  "lados": [{"achado": "string", "campos": ["string"], "lado": "OD|OE|AO ou null", "certeza": "clara|duvida", "contexto": "atual|antecedente|outra_pessoa", "trecho": "string"}],
   "injectExamesNormais": true/false,
   "injectBlefarite": true/false,
   "dilatacaoDetectada": true/false,
@@ -2032,7 +2037,7 @@ Se retorno:
     "biomicroscopia": "string ou null — preencher APENAS quando há achado de segmento anterior descrito ao paciente (exceto blefarite pura e exames normais)",
     "fundoscopia": "string ou null — preencher APENAS quando há achado de segmento posterior descrito ao paciente"
   },
-  "lados": [{"achado": "string", "campos": ["string"], "lado": "OD|OE|AO ou null", "certeza": "clara|duvida", "trecho": "string"}],
+  "lados": [{"achado": "string", "campos": ["string"], "lado": "OD|OE|AO ou null", "certeza": "clara|duvida", "contexto": "atual|antecedente|outra_pessoa", "trecho": "string"}],
   "injectExamesNormais": true/false,
   "injectBlefarite": true/false,
   "dilatacaoDetectada": true/false,

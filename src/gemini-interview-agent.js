@@ -1958,6 +1958,21 @@ Se houver blefarite, NÃO marque exames normais (a biomicroscopia não é normal
 
 Pre-detecção: examesNormais=${hasNormalExams}, blefarite=${hasBlefarite}
 
+═══════════════════════════════════════════════════════════════
+LADO DO OLHO — campo "lados" (na RAIZ da resposta, fora de "dados")
+═══════════════════════════════════════════════════════════════
+Uma entrada para cada achado ou procedimento de "dados" que tem lado (ou deveria ter):
+  {"achado": "pterígio", "campos": ["biomicroscopia","diagnostico"], "lado": "OD"|"OE"|"AO"|null,
+   "certeza": "clara"|"duvida", "trecho": "citação LITERAL da fala que prova o lado"}
+- Considere a consulta inteira. Vale o lado do problema de HOJE: ignore olho de parente, episódio
+  passado, etapa de exame e pergunta do médico não confirmada. Se houve correção, vale a última.
+  "O outro tá bom" libera o outro olho.
+- Antecedentes e cirurgias passadas têm entrada e lado próprios.
+- Dúvida real → "certeza": "duvida" e "lado": null. Nunca deduza um lado sem trecho.
+- "trecho": copie as palavras da transcrição, curto, incluindo a palavra do lado, sem reescrever.
+- Nervo óptico sem lado dito (regra AO): não crie entrada.
+- O texto de "dados" usa o mesmo lado de "lados".
+
 === TRANSCRIÇÃO ===
 ${transcribedText}
 === FIM ===
@@ -1998,6 +2013,7 @@ Se primeira_consulta:
     "biomicroscopia": "string ou null — preencher APENAS quando há achado de segmento anterior descrito ao paciente (exceto blefarite pura e exames normais)",
     "fundoscopia": "string ou null — preencher APENAS quando há achado de segmento posterior descrito ao paciente"
   },
+  "lados": [{"achado": "string", "campos": ["string"], "lado": "OD|OE|AO ou null", "certeza": "clara|duvida", "trecho": "string"}],
   "injectExamesNormais": true/false,
   "injectBlefarite": true/false,
   "dilatacaoDetectada": true/false,
@@ -2016,6 +2032,7 @@ Se retorno:
     "biomicroscopia": "string ou null — preencher APENAS quando há achado de segmento anterior descrito ao paciente (exceto blefarite pura e exames normais)",
     "fundoscopia": "string ou null — preencher APENAS quando há achado de segmento posterior descrito ao paciente"
   },
+  "lados": [{"achado": "string", "campos": ["string"], "lado": "OD|OE|AO ou null", "certeza": "clara|duvida", "trecho": "string"}],
   "injectExamesNormais": true/false,
   "injectBlefarite": true/false,
   "dilatacaoDetectada": true/false,

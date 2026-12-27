@@ -3547,27 +3547,26 @@ function _rawHemorragiaSemLado() {
   };
 }
 
-// Decisão de 2026-12-27: o lado não é mais escrito; vira pergunta com sugestão.
-test('[LADO-ANAMNESE-1] trauma na face direita contado na história: marcador mantido e sugestão OD', () => {
+// Decisão de 2026-12-27: fala clara completa o lado ausente, sem clique, com aviso.
+test('[LADO-ANAMNESE-1] trauma na face direita contado na história: preenche OD e avisa', () => {
   const decision = DecisionEngine.buildDecision(_rawHemorragiaSemLado(), {
     transcribedText: 'nao lembro direito como aconteceu, foi acidente de carro, bati o lado direito do rosto e o olho ficou vermelho. vamos examinar, tem uma hemorragia subconjuntival, a cornea ta transparente, a pupila reagindo, o resto ta tudo tranquilo. a visao com oculos melhora um pouco a noite, vou fazer a receita do oculos',
     hookFlags: {}
   });
   const d = decision.clonedAIResponse.dados;
-  expect(d.biomicroscopia).toBe(_rawHemorragiaSemLado().dados.biomicroscopia);
-  expect(d.diagnostico).toBe(_rawHemorragiaSemLado().dados.diagnostico);
-  expect(decision.perguntasLado.length).toBe(1);
-  expect(decision.perguntasLado[0].motivo).toBe('sem_lado');
-  expect(decision.perguntasLado[0].sugestao).toBe('OD');
+  expect(d.biomicroscopia.startsWith('OD: hemorragia')).toBe(true);
+  expect(d.diagnostico).toContain('H113 - Hemorragia subconjuntival OD');
+  expect(decision.perguntasLado.length).toBe(0);
+  expect(decision.avisos.join(' ')).toContain('Hemorragia subconjuntival → OD');
 });
 
-test('[LADO-ANAMNESE-2] "face esquerda" sugere OE', () => {
+test('[LADO-ANAMNESE-2] "face esquerda" preenche OE', () => {
   const decision = DecisionEngine.buildDecision(_rawHemorragiaSemLado(), {
     transcribedText: 'teve um traumatismo na face esquerda, ta tudo inchado',
     hookFlags: {}
   });
-  expect(decision.clonedAIResponse.dados.diagnostico).toContain('- confirmar olho');
-  expect(decision.perguntasLado[0].sugestao).toBe('OE');
+  expect(decision.clonedAIResponse.dados.diagnostico).toContain('H113 - Hemorragia subconjuntival OE');
+  expect(decision.perguntasLado.length).toBe(0);
 });
 
 test('[LADO-ANAMNESE-3] "direito" como advérbio não é lado: o aviso fica', () => {
@@ -3620,7 +3619,11 @@ test('[LADO-ANAMNESE-6] lado já escrito pelo modelo e oposto ao da fala: não t
 // referência sem lado ("o outro", "desse olho") ou olho do passado é dúvida.
 function _ladoPreenchido(fala) {
   const d = DecisionEngine.buildDecision(_rawHemorragiaSemLado(), { transcribedText: fala, hookFlags: {} });
-  // O texto nunca muda; o que a fala prova vira sugestão.
+  // Fala clara completa o lado ausente; o resto mantém o marcador e pergunta.
+  if (!d.perguntasLado.length) {
+    const m = d.clonedAIResponse.dados.diagnostico.match(/subconjuntival (OD|OE)/);
+    return m ? m[1] : 'duvida';
+  }
   expect(d.clonedAIResponse.dados.diagnostico).toContain('- confirmar olho');
   return d.perguntasLado[0].sugestao || 'duvida';
 }
@@ -3799,12 +3802,12 @@ test('[LADO-PERG-4] episódio antigo e direção de arremesso não sugerem lado'
 
 test('[LADO-PERG-5] achado de um olho só sem lado e sem marcador pergunta; bilateral ou sistêmico não', () => {
   expect(_perguntas({ diagnostico: 'H110 - Pterígio' }, 'o senhor tem um pterigio')).toBe('pterigio:sem_lado:null');
-  expect(_perguntas({ biomicroscopia: 'pterígio nasal grau I' }, 'uma carne crescida no olho esquerdo')).toBe('pterigio:sem_lado:OE');
+  expect(_perguntas({ biomicroscopia: 'pterígio nasal grau I' }, 'uma carne crescida no olho esquerdo')).toBe('nenhuma'); // fala clara: o motor completa
   expect(_perguntas({ diagnostico: 'H259 - Catarata senil NE\nH400 - Suspeita de glaucoma\nH010 - Blefarite\nH101 - Conjuntivite alérgica\nH360 - Retinopatia diabética' },
     'exame dos dois olhos')).toBe('nenhuma');
   expect(_perguntas({ biomicroscopia: 'AO: córnea sem úlcera, sem sinais de trauma' }, 'ta tudo bem')).toBe('nenhuma');
   expect(_perguntas({ diagnostico: 'H110 - Pterígio', hda: 'Irritação no olho direito' }, 'meu olho direito irritado, tem um pterigio'))
-    .toBe('pterigio:sem_lado:OD');
+    .toBe('nenhuma');
 });
 
 test('[LADO-PERG-6] dois lados ditos: só confirma o que está ligado ao achado', () => {
@@ -3832,7 +3835,7 @@ test('[LADO-PERG-8] "nesse olho" e "o outro" não calam a pergunta', () => {
   expect(_perguntas(ao, 'conjuntivite no olho esquerdo o outro ta bom')).toBe('conjuntivite:fala_oposta:OE');
   expect(_perguntas(ao, 'conjuntivite no olho direito e no outro tambem')).toBe('conjuntivite:fala_oposta:null');
   expect(_perguntas(ao, 'so o olho direito esta vermelho. o esquerdo esta normal. e uma conjuntivite. esse olho aqui vai melhorar'))
-    .toBe('conjuntivite:fala_oposta:null');
+    .toBe('conjuntivite:fala_oposta:OD'); // o outro olho liberado reforça
   expect(_perguntas(ao, 'os dois olhos estao vermelhos e conjuntivite o direito pior nesse olho pinga mais')).toBe('nenhuma');
   expect(_perguntas({ diagnostico: 'H110 - Pterígio' }, 'esse olho tem pterigio')).toBe('pterigio:sem_lado:null');
 });
@@ -3852,7 +3855,7 @@ test('[LADO-PERG-10] silêncio exige prova limpa: passado e correção perguntam
   expect(_perguntas({ diagnostico: 'H000 - Hordéolo OD' }, 'ha cinco anos tive um tercol no olho direito agora e no olho esquerdo'))
     .toBe('calazio:fala_nao_cita:null');
   expect(_perguntas({ diagnostico: 'H110 - Pterígio OD' }, 'o pterigio e no olho direito nao desculpa falei errado e no olho esquerdo'))
-    .toBe('pterigio:fala_dois:OE');
+    .toBe('pterigio:fala_oposta:OE'); // correção: vale o último lado
   expect(_perguntas({ diagnostico: 'H001 - Calázio OD' }, 'no ano retrasado machuquei o olho direito. hoje vim por um caroco na palpebra'))
     .toBe('calazio:fala_nao_cita:null');
   expect(_perguntas({ retorno: 'Pós-operatório de pterígio OE' }, 'operei o olho esquerdo de pterigio faz um mes')).toBe('nenhuma');
@@ -3861,7 +3864,7 @@ test('[LADO-PERG-10] silêncio exige prova limpa: passado e correção perguntam
 test('[LADO-PERG-11] cada achado fica com o seu lado; AO só com os dois ligados ao achado', () => {
   expect(_perguntas({ diagnostico: 'H110 - Pterígio AO' },
     'coloquei os dois olhos no aparelho a catarata que atrapalha e no olho esquerdo o direito esta transparente pterigio so no esquerdo tambem'))
-    .toBe('pterigio:fala_dois:null');
+    .toBe('pterigio:fala_oposta:OE'); // "o direito está transparente" libera o direito
   expect(_perguntas({ diagnostico: 'H110 - Pterígio OD\nH001 - Calázio OE' },
     'pterigio no olho direito e calazio no olho esquerdo')).toBe('nenhuma');
   expect(_perguntas({ diagnostico: 'H110 - Pterígio AO' }, 'tem pterigio nos dois olhos')).toBe('nenhuma');
@@ -3894,6 +3897,37 @@ test('[LADO-APLICA-3] outro achado na mesma linha: não mexe e devolve em naoApl
   const r = DecisionEngine.aplicarLado(dados, q, 'OE');
   expect(r.naoAplicados.join()).toBe('biomicroscopia');
   expect(r.dados.biomicroscopia).toBe(dados.biomicroscopia);
+});
+
+test('[LADO-AUTO-1] fala clara com o outro olho liberado: completa todos os campos e avisa', () => {
+  const d = DecisionEngine.buildDecision({ tipo_consulta: 'retorno', dados: {
+    diagnostico: 'H000 - Hordéolo', tratamento: 'Compressa morna 3x/dia', biomicroscopia: 'hordéolo em pálpebra superior, córnea transparente' } },
+    { transcribedText: 'o direito nao doi nada quem doi e o esquerdo tem um tercol no olho esquerdo compressa morna', hookFlags: {} });
+  expect(d.clonedAIResponse.dados.diagnostico).toBe('H000 - Hordéolo OE');
+  expect(d.clonedAIResponse.dados.biomicroscopia.startsWith('OE: ')).toBe(true);
+  expect(d.perguntasLado.length).toBe(0);
+  expect(d.avisos.join(' ')).toContain('Calázio/terçol → OE');
+});
+
+test('[LADO-AUTO-2] lado que só descreve o olho, incerteza ou campo já escrito: não escreve', () => {
+  for (const fala of ['o meu olho bom e o direito apareceu um tercol', 'e o olho direito? nao sei doutor apareceu um tercol']) {
+    const d = DecisionEngine.buildDecision({ dados: { diagnostico: 'H000 - Hordéolo' } },
+      { transcribedText: `${fala}. cornea, pupila e cristalino transparentes`, hookFlags: {} });
+    expect(d.clonedAIResponse.dados.diagnostico).toBe('H000 - Hordéolo');
+    expect(d.perguntasLado[0].sugestao).toBe(null);
+  }
+  const d = DecisionEngine.buildDecision({ dados: { diagnostico: 'H000 - Hordéolo OD' } },
+    { transcribedText: 'tem um tercol no olho esquerdo. cornea, pupila e cristalino transparentes', hookFlags: {} });
+  expect(d.clonedAIResponse.dados.diagnostico).toBe('H000 - Hordéolo OD');
+  expect(d.perguntasLado[0].sugestao).toBe('OE');
+});
+
+test('[LADO-AUTO-3] AO com cirurgia de um olho só cala; fala mandando operar o outro pergunta só a conduta', () => {
+  const dados = { diagnostico: 'H251 - Catarata senil nuclear AO', conduta: 'Programar facectomia OD' };
+  expect(_perguntas(dados, 'tem catarata nos dois vamos operar primeiro o direito')).toBe('nenhuma');
+  expect(_perguntas(dados, 'catarata nos dois olhos vamos operar o esquerdo primeiro')).toBe('catarata_cirurgia:fala_oposta:OE');
+  const [q] = DecisionEngine.perguntasLado(dados, 'catarata nos dois vamos operar o esquerdo primeiro');
+  expect(DecisionEngine.aplicarLado(dados, q, 'OE').dados.diagnostico).toBe(dados.diagnostico);
 });
 
 test('[FUNDO-NERVO-AO-1] fundoscopia com [CONFIRMAR OLHO AFETADO] e tamanho do nervo sem lado vira AO', () => {

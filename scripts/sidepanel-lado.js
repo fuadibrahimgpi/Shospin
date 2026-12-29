@@ -207,12 +207,17 @@ const LadoTela = (() => {
     if (a.sessao !== _sessaoConsulta || audioData !== a.dados) { descartar(); return; }
     if (antes && agora !== antes) { descartar(_FICHA_MUDOU); return; }
     const falhas = _aplicar(a);
-    delete a.dados.lado_pendente;
     fechar();
     _limparBanner(a.perguntas);
     if (falhas.length) {
-      mostrarAvisoConsulta('ladoAjuste', 'Ajuste o olho à mão (no painel ou na ficha): ' + falhas.join('; ') + '.');
+      // O texto ficou sem o olho respondido, ou com outro: `lado_pendente` continua e
+      // nada entra sozinho (nem pela câmera) até o médico ajustar e clicar em Injetar.
+      mostrarAvisoConsulta('ladoAjuste', 'Nada foi preenchido na ficha. Ajuste o olho no painel e clique em Injetar: ' + falhas.join('; ') + '.');
+      statusText.textContent = 'Ajuste o olho no painel e clique em Injetar';
+      statusText.style.color = '#b45309';
+      return;
     }
+    delete a.dados.lado_pendente;
     if (a.seguir && antes) { await a.seguir(); return; }
     statusText.textContent = 'Olho preenchido. Confira os campos e clique em Injetar.';
     statusText.style.color = '#b45309';

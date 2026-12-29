@@ -297,17 +297,24 @@ teste('[LADO-TELA-8] câmera com pergunta pendente leva só o exame; o áudio en
   ok(audios(p).length === 1 && /OD/.test(audios(p)[0].data.audio.diagnostico) && /OD: calázio/.test(audios(p)[0].data.examesNormais.biomicroscopia), JSON.stringify(audios(p)));
 });
 
-teste('[LADO-TELA-9] edição do médico antes do clique é mantida; linha reescrita pede ajuste à mão', async () => {
+teste('[LADO-TELA-9] linha reescrita: nada entra sozinho; o médico ajusta e clica em Injetar', async () => {
   const p = montarPainel();
   await perguntando(p);
   p.els.condutaRetornoField.value = 'Drenagem de calázio\nCompressa morna digitada';
   p.els.diagnosticoRetornoField.value = 'H001 - Calázio reescrito';
   await clicar(p, 0, 'OE');
   await espera(1500);
+  ok(p.injecoes().length === 0, 'injetou com ajuste pendente');
+  ok(/diagnóstico/.test(p.run("document.getElementById('ladoAjuste')").textContent), 'sem aviso de ajuste');
+  ok(/Injetar/.test(p.els.statusText.textContent), p.els.statusText.textContent);
+  ok(p.run('audioData.lado_pendente') === true, 'câmera levaria o áudio');
+  p.els.diagnosticoRetornoField.value = 'H001 - Calázio reescrito OE';
+  await p.els.injectAllBtn.clicar(); await espera(150);
+  ok(audios(p).length === 1, 'manual');
   const a = audios(p)[0].data.audio;
   ok(/OE/.test(a.conduta) && /Compressa morna digitada/.test(a.conduta), a.conduta);
-  ok(a.diagnostico === 'H001 - Calázio reescrito', a.diagnostico);
-  ok(/diagnóstico/.test(p.run("document.getElementById('ladoAjuste')").textContent), 'sem aviso de ajuste');
+  ok(a.diagnostico === 'H001 - Calázio reescrito OE', a.diagnostico);
+  ok(!p.run('audioData.lado_pendente'), 'marca ficou depois de injetar');
 });
 
 teste('[LADO-TELA-10] suspensa por outro motivo: pergunta junto, preenche e não injeta', async () => {

@@ -1061,7 +1061,10 @@ async function injectAll(force = false) {
 
   if (injectResp.success) {
     if (combinedData.audio) {
-      if (audioData?.lado_pendente) LadoTela.injetadoSemResposta();
+      if (audioData?.lado_pendente) {
+        LadoTela.injetadoSemResposta();
+        delete audioData.lado_pendente; // o áudio já entrou: não retém mais os CIDs da câmera
+      }
       await _concluirGuardada();
       _avisarExameContraditorio(_dxAnterior, _dxPosterior, combinedData.examesNormais);
     }

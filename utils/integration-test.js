@@ -4769,9 +4769,9 @@ test('[CILIOS-2] "LIO", "LIOs", "(LIO)" e "LIO:" continuam desfeitos sem evidên
   }
 });
 
-test('[CILIOS-3] "lente artificial", "coloquei" e "troquei a lente" são evidência', () => {
+test('[CILIOS-3] "lente artificial" e "coloquei a lente" são evidência', () => {
   for (const fala of ['eu tenho lente artificial nos dois', 'as lentes artificiais', 'eu coloquei a lente',
-    'troquei as lentes', 'a lente eu troquei faz dois anos', 'coloquei uma lente artificial nao uso mais oculos']) {
+    'a lente eu coloquei faz dois anos', 'coloquei uma lente artificial nao uso mais oculos']) {
     const decision = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'Z961 - Presença de lente intra-ocular AO' } }, fala);
     expect(decision.clonedAIResponse.dados.diagnostico).toContain('Z961');
   }
@@ -4779,7 +4779,8 @@ test('[CILIOS-3] "lente artificial", "coloquei" e "troquei a lente" são evidên
 
 test('[CILIOS-4] formas novas não aceitam lente de contato, de grau nem de óculos', () => {
   for (const fala of ['coloquei a lente de contato', 'troquei a lente do oculos', 'troquei as lentes dos meus oculos',
-    'coloquei uma lente de grau', 'no oculos eu troquei a lente', 'a lente de contato eu troquei']) {
+    'coloquei uma lente de grau', 'no oculos eu troquei a lente', 'a lente de contato eu troquei',
+    'no oculos eu coloquei a lente', 'a lente de contato eu coloquei', 'troquei a lente', 'troquei as lentes faz um mes']) {
     const decision = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'Z961 - Presença de lente intra-ocular AO' } }, fala);
     expect(decision.clonedAIResponse.dados.diagnostico).not.toContain('Z961');
   }
@@ -4791,6 +4792,45 @@ test('[CILIOS-5] texto com "cílios" não conta como lente já escrita na biomic
   expect(jaAfirma('OD: supercílio íntegro, cristalino transparente')).toBe(false);
   expect(jaAfirma('OD: supercílio íntegro, cristalino transparente'.normalize('NFD'))).toBe(false);
   expect(jaAfirma('OD: pseudofacia, LIO transparente')).toBe(true);
+});
+
+test('[MELHOR-1] "melhor" como adjetivo no fim não suspende o colírio', () => {
+  const casos = [['mantem o xalatan. o senhor esta enxergando bem melhor', 'Retorno'],
+    ['mantem o xalatan. a pressao esta igual ou melhor', 'Retorno'],
+    ['mantem o xalatan. esta tudo bem na verdade', 'Retorno'],
+    ['mantem o xalatan', 'Manter Xalatan, pressão melhor']];
+  for (const [fala, conduta] of casos) {
+    const d = _decidir({ tipo_consulta: 'retorno', dados: { uso: 'Xalatan à noite', diagnostico: 'H401 - Glaucoma AO', conduta, tratamento: '' } }, fala)
+      .clonedAIResponse.dados;
+    expect(d.tratamento).toContain('Xalatan');
+  }
+});
+
+test('[MELHOR-2] "melhor" que corrige continua desfazendo a decisão', () => {
+  for (const fala of ['suspende o xalatan, ou melhor, nao', 'suspende o xalatan, melhor nao', 'continua o xalatan, melhor suspender']) {
+    const d = _decidir({ tipo_consulta: 'retorno', dados: { uso: 'Xalatan à noite', diagnostico: 'H401 - Glaucoma AO', conduta: 'Retorno', tratamento: 'Xalatan à noite' } }, fala);
+    expect(d.clonedAIResponse.dados.tratamento === 'Xalatan à noite' && !d.guardsApplied.concat(d.avisos || []).some(x => /xalatan|suspen/i.test(x))).toBe(false);
+  }
+});
+
+test('[SEM-DILATAR-1] "sem dilatar não consigo ver" é dilatação; "dá para ver sem dilatar" não', () => {
+  const T = require('../config/clinical-triggers.js');
+  for (const fala of ['Sem dilatar não consigo ver a retina, vou pingar o colírio agora.', 'Não dá para ver sem dilatar a pupila.',
+    'Sem dilatar não tem como examinar o fundo, vamos pingar o colírio.']) expect(T.detectaDilatacaoNaFala(fala)).toBe(true);
+  for (const fala of ['Hoje vai sem dilatar.', 'Dá para ver sem dilatar.', 'Exame sem dilatação.']) expect(T.detectaDilatacaoNaFala(fala)).toBe(false);
+});
+
+test('[GRUPO-AB-1] AO da catarata não entra na linha que ainda tem pterígio sem olho', () => {
+  const r = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'H110 - Pterígio\nH259 - Catarata senil', conduta: 'Retorno',
+    biomicroscopia: 'Pterígio nasal, catarata nuclear' },
+    lados: [{ achado: 'catarata', lado: null, trecho: 'tem catarata', campos: ['diagnostico', 'biomicroscopia'], contexto: 'atual', certeza: 'duvida' }] },
+    'a senhora tem um terigio e tem catarata');
+  const d = r.clonedAIResponse.dados;
+  expect(d.biomicroscopia).toBe('Pterígio nasal, catarata nuclear');
+  expect(d.diagnostico).toContain('Catarata senil AO');
+  const ap = DecisionEngine.aplicarLados(d, r.perguntasLado, { pterigio: 'OE' });
+  expect(ap.dados.biomicroscopia).toBe('Pterígio nasal, catarata nuclear');
+  expect(ap.naoAplicados.some(x => x.campo === 'biomicroscopia')).toBe(true);
 });
 
 test('[LENTE-EV-2] cirurgia de catarata DITA na consulta: Z961 e a lente ficam intactos', () => {

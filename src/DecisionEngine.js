@@ -1312,8 +1312,13 @@
   const _OUTRO_REMEDIO_RE = /\b(?:losartana|metformina|insulina|enalapril|captopril|atenolol|propranolol|anlodipino|sinvastatina|aas|clinico|cardiologista|endocrinologista)\b/;
 
   // Autocorreção ("continua… aliás, não, melhor suspender"): o verbo sem objeto volta ao mesmo remédio.
-  const _AUTOCORRECAO_RE = /\b(?:alias|ou\s+melhor|nao\s*,?\s*(?:pera|espera)|pera|pensando\s+(?:bem|melhor)|na\s+verdade|melhor)\b/;
-  const _SO_LIGACAO_RE = /^(?:\s|[.,;!?]|#\d+|\b(?:e|mas|entao|nao|vamos|vou|a\s+gente|pode|o\s+senhor|a\s+senhora|que)\b)*$/;
+  // "melhor" é quase sempre adjetivo ("enxergando bem melhor"): só corrige em "ou melhor",
+  // "melhor dizendo" ou colado ao remédio/verbo. "na verdade" também é fecho comum de frase.
+  const _CORRECAO_CLARA = String.raw`alias|(?<!\b(?:igual|mesmo|bom|boa)\s)ou\s+melhor|melhor\s+dizendo|nao\s*,?\s*(?:pera|espera)|pera|pensando\s+(?:bem|melhor)`;
+  const _AUTOCORRECAO_RE = new RegExp(String.raw`\b(?:${_CORRECAO_CLARA}|na\s+verdade)\b`);
+  const _SO_LIGACAO_RE = /^(?:\s|[.,;!?]|#\d+|\b(?:e|mas|entao|nao|vamos|vou|a\s+gente|pode|o\s+senhor|a\s+senhora|que|(?:(?:acho|seria|vai\s+ser)\s+)?melhor)\b)*$/;
+  // Decisão desfeita no fim, sem outro verbo. As formas fracas só valem coladas ao remédio/verbo.
+  const _DESFEITO_NO_FIM_RE = new RegExp(String.raw`(?:\b(?:${_CORRECAO_CLARA})\b|^(?:[\s.,;!?]|#\d+|\b(?:o|a|e|mas|colirio)\b)*\b(?:na\s+verdade\b|melhor(?=\s*,|\s+nao\b)))[\s,.]*(?:nao)?[\s,.!]*$`);
 
   // Marca entre parênteses que o léxico não conhece ("Carmelose (Fresh Tears)") também nomeia a linha.
   function _apelidosDasLinhas(linhas, Lexico) {
@@ -1426,7 +1431,7 @@
 
     // "suspende o X, aliás, não": a decisão foi desfeita sem outro verbo.
     const ultimo = eventos.filter(e => e.alvo !== null && e.alvo !== undefined).pop();
-    if (ultimo && new RegExp(`(?:${_AUTOCORRECAO_RE.source})[\\s,.]*(?:nao)?[\\s,.!]*$`).test(t.slice(ultimo.fim))) {
+    if (ultimo && _DESFEITO_NO_FIM_RE.test(t.slice(ultimo.fim))) {
       marcar(ultimo.alvo, 'suspende');
       marcar(ultimo.alvo, 'incerto');
     }
@@ -2445,8 +2450,8 @@
   // óculos ("queria ver de lente", "a lente do óculos riscou") — aceitá-la faria o
   // guard não disparar justamente na consulta que o motivou. Entram as formas em que
   // a lente é a INTRAOCULAR: o médico falando dela no exame, ou o relato do implante.
-  // Óculos e lente de contato usam os mesmos verbos: nas formas "coloquei/troquei"
-  // e "lente artificial" essas palavras por perto anulam a evidência.
+  // Óculos e lente de contato usam os mesmos verbos: na forma "coloquei"
+  // e em "lente artificial" essas palavras por perto anulam a evidência.
   const _LENTE_DE_FORA = '(?:contato|grau|oculos?|gelatinosas?|armacao)';
   const _SEM_LENTE_DE_FORA_ANTES = `(?<!\\b${_LENTE_DE_FORA}\\b(?:\\s+\\w+){0,6}\\s*)`;
   const _SEM_LENTE_DE_FORA_DEPOIS = `(?!(?:\\s+\\w+){0,4}\\s+${_LENTE_DE_FORA}\\b)`;
@@ -2467,8 +2472,8 @@
     '\\b(?:a|as)\\s+lentes?\\s+(?:esta|estao|est\\wo|ta|tao|t\\wo|ficou|ficaram|e)\\b',
     'lentes?\\s+(?:transparente|bem\\s+posicionada|opacificada|do\\s+olho|dentro\\s+do\\s+olho)',
     `lentes?\\s+artificia(?:l|is)\\b(?!\\s+(?:d[eo]s?\\s+)?${_LENTE_DE_FORA}\\b)`,
-    `${_SEM_LENTE_DE_FORA_ANTES}\\b(?:coloqu|troqu)\\w*\\s+(?:(?:a|as|uma|duas|essa)\\s+)?lentes?\\b${_SEM_LENTE_DE_FORA_DEPOIS}`,
-    `${_SEM_LENTE_DE_FORA_ANTES}\\blentes?\\s+(?:(?!${_LENTE_DE_FORA}\\b)\\w+\\s+){0,4}(?:coloqu|troqu)\\w*${_SEM_LENTE_DE_FORA_DEPOIS}`,
+    `${_SEM_LENTE_DE_FORA_ANTES}\\bcoloqu\\w*\\s+(?:(?:a|as|uma|duas|essa)\\s+)?lentes?\\b${_SEM_LENTE_DE_FORA_DEPOIS}`,
+    `${_SEM_LENTE_DE_FORA_ANTES}\\blentes?\\s+(?:(?!${_LENTE_DE_FORA}\\b)\\w+\\s+){0,4}coloqu\\w*${_SEM_LENTE_DE_FORA_DEPOIS}`,
   ].join('|'));
 
   // Afirmações de lente na SAÍDA do modelo (o que o guard procura para desfazer).
@@ -3485,8 +3490,14 @@
       const solto = fala.match(new RegExp(_LADO_DITO_RE.source));
       const onde = citado ? citado.onde : (solto && { ini: solto.index, fim: solto.index + solto[0].length });
       const escritos = [...new Set(usados.map(i => _ladoEscrito(i.linha)).filter(Boolean))];
+      // Grupo B não escreve olho em linha que também traz achado de um olho: o
+      // pterígio de "Pterígio nasal, catarata nuclear" seria lido com o olho da catarata.
+      const dividida = i => !_doExame(g) && (i.campo === 'diagnostico' || _CAMPOS_EXAME.test(i.campo)) &&
+        _achadosDaLinha(i.linha).some(x => x.id !== id.replace(/^antecedente_/, '') && _LATERALIZAVEL[x.id] &&
+        x.texto.test(_normalizeForGuard(i.linha)) &&
+        (_LATERALIZAVEL[x.id] === true || _LATERALIZAVEL[x.id].test(_normalizeForGuard(i.linha))));
       const escrever = (lado) => {
-        const novos = _escreverLado(cloned.dados, usados, lado);
+        const novos = _escreverLado(cloned.dados, usados.filter(i => !dividida(i)), lado);
         if (novos) { cloned.dados = novos; log.push(`Lado escrito: ${id} → ${lado}`); }
         return !!novos;
       };

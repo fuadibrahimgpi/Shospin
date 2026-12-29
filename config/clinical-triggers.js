@@ -1510,6 +1510,13 @@ const _NEG_ANTES_RE = new RegExp('\\b(nao|nunca|sem)((?:\\s+' + _NEG_AUXILIAR + 
 // "vou dilatar não precisa se preocupar" continua sendo dilatação.
 const _NEG_DEPOIS_RE = /^[a-z]*(?:\s+(?:o olho|os olhos|a pupila|as pupilas))?(?:\s+hoje)?\s+nao(?:\s+(?:precisa|e preciso|e necessario|vai precisar))?\s*(?:$|[.!?;])/;
 
+// "Sem dilatar não consigo ver", "não dá para ver sem dilatar", "sem dilatar... vou
+// pingar": o "sem" justifica a dilatação em vez de negá-la.
+const _IMPOSSIVEL = '\\bnao\\s+(?:consigo|consegue|conseguimos|da|tem\\s+como|e\\s+possivel|vou\\s+conseguir|vai\\s+dar)\\b';
+const _SEM_DILATAR_IMPOSSIVEL_ANTES_RE = new RegExp(_IMPOSSIVEL + '(?:\\s+(?:para|pra|de|ver|examinar|avaliar|olhar|enxergar|direito|bem|a|o|retina|fundo|do\\s+olho)){0,6}\\s+sem\\s+$');
+const _SEM_DILATAR_DEPOIS_RE = new RegExp('^dilat[a-z]*(?:\\s+(?:a\\s+pupila|as\\s+pupilas|o\\s+olho|os\\s+olhos))?[\\s,.;]*(?:(?:eu|a\\s+gente|entao)\\s+)*(?:' +
+  _IMPOSSIVEL + '|(?:vou|vamos)\\s+(?:ter\\s+que\\s+)?(?:pingar|dilatar)\\b)');
+
 /**
  * true se a ocorrência que começa em `idx` está negada. Usada pelos fallbacks
  * (detecta*NaFala) e pelo hook de dilatação ao vivo.
@@ -1522,6 +1529,7 @@ function negadoNaFala(src, idx) {
   const antes = src.slice(Math.max(0, idx - 60), idx);
   const depois = src.slice(idx);
   const m = _NEG_ANTES_RE.exec(antes);
+  if (m && m[1] === 'sem' && (_SEM_DILATAR_IMPOSSIVEL_ANTES_RE.test(antes) || _SEM_DILATAR_DEPOIS_RE.test(depois))) return false;
   if (m) {
     const ponte = m[2];
     // "não precisa, vamos dilatar" / "não precisa, pode esperar lá fora" sem vírgula: dois verbos conjugados

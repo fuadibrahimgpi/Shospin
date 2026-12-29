@@ -28,6 +28,7 @@ function montarPainel(store = {}) {
       innerHTML: '',
       addEventListener: (t, f) => { (ouvintes[t] = ouvintes[t] || []).push(f); },
       clicar: () => Promise.all((ouvintes.click || []).map(f => f({}))),
+      disparar: (t) => (ouvintes[t] || []).forEach(f => f({})),
       appendChild(f) { e.filhos.push(f); f.parentNode = e; vivos.add(f); return f; },
       append(...f) { f.forEach(e.appendChild); },
       insertBefore(f) { return e.appendChild(f); },
@@ -305,8 +306,7 @@ teste('[LADO-TELA-9] linha reescrita: nada entra sozinho; o médico ajusta e cli
   await clicar(p, 0, 'OE');
   await espera(1500);
   ok(p.injecoes().length === 0, 'injetou com ajuste pendente');
-  ok(/diagnóstico/.test(p.run("document.getElementById('ladoAjuste')").textContent), 'sem aviso de ajuste');
-  ok(/Injetar/.test(p.els.statusText.textContent), p.els.statusText.textContent);
+  ok(aberta(p) && /Ajuste o olho/.test(tela(p).textContent) && /diagnóstico/.test(tela(p).textContent), tela(p).textContent);
   ok(p.run('audioData.lado_pendente') === true, 'câmera levaria o áudio');
   p.els.diagnosticoRetornoField.value = 'H001 - Calázio reescrito OE';
   await p.els.injectAllBtn.clicar(); await espera(150);
@@ -331,6 +331,35 @@ teste('[LADO-TELA-10] suspensa por outro motivo: pergunta junto, preenche e não
   ok(/Injetar/.test(p.els.statusText.textContent), p.els.statusText.textContent);
   await p.els.injectAllBtn.clicar(); await espera(150);
   ok(audios(p).length === 1 && /OD/.test(audios(p)[0].data.audio.diagnostico), 'manual');
+});
+
+async function suspensaComCamera(p, resposta, fala) {
+  await p.gravar();
+  p.run('paradaPorSilencioSemDespedida = true');
+  await p.parar(fala);
+  p.analises[0].ok(resposta); await espera(150);
+  p.run("cameraData = { tonometria: { od: '14', oe: '15' }, cid_refracao: ['H520 - Hipermetropia'] }; injectAll()");
+  await espera(1200);
+}
+const FALA_SUSP = 'o senhor tem um terigio no olho direito a cornea a pupila e o cristalino estao normais a pressao tambem colirio lubrificante e retorno em seis meses';
+
+teste('[SUSPENSA-CAMERA-1] retorno suspenso: a câmera leva só a medida; o resto entra com Injetar', async () => {
+  const p = montarPainel();
+  await suspensaComCamera(p, { tipo_consulta: 'retorno', dados: { retorno: 'x', diagnostico: 'H110 - Pterígio OD', conduta: 'Retorno em seis meses', biomicroscopia: 'OD: pterígio nasal' } }, FALA_SUSP);
+  const c = p.injecoes();
+  ok(c.length === 1 && c[0].data.exames.tonometria.od === 14 && !c[0].data.audio && !c[0].data.examesNormais, JSON.stringify(c));
+  ok(!p.enviadas.some(m => m.action === 'searchCid'), 'lançou CID sem conferência');
+  await p.els.injectAllBtn.clicar(); await espera(1200);
+  const a = audios(p);
+  ok(a.length === 1 && /OD: pterígio nasal/.test(a[0].data.examesNormais.biomicroscopia), JSON.stringify(a));
+});
+
+teste('[SUSPENSA-CAMERA-2] primeira consulta suspensa: o CID do ticket não puxa o diagnóstico do áudio', async () => {
+  const p = montarPainel();
+  await suspensaComCamera(p, { tipo_consulta: 'primeira_consulta', dados: { hda: 'x', diagnostico: 'H110 - Pterígio OD', conduta: 'Retorno em seis meses', biomicroscopia: 'OD: pterígio nasal' } }, FALA_SUSP);
+  ok(p.injecoes().length === 1 && !p.injecoes()[0].data.examesNormais, JSON.stringify(p.injecoes()));
+  ok(!p.enviadas.some(m => m.action === 'searchCid'), 'lançou CID sem conferência');
+  ok(/Pterígio/.test(p.els.diagnosticoField.value), 'perdeu o diagnóstico do painel');
 });
 
 teste('[LADO-TELA-11] pausa de dilatação: a fase 1 só entra depois do olho e a pausa fica na fila', async () => {
@@ -368,6 +397,63 @@ teste('[LADO-TELA-13] consulta guardada reaberta também pergunta e injeta depoi
   await clicar(p, 0, 'OE');
   await espera(1200);
   ok(audios(p).length === 2 && /Calázio OE/.test(audios(p)[1].data.audio.diagnostico) && p.guardadas().length === 0, JSON.stringify(audios(p)));
+});
+
+const bioJunta = () => calazio({ diagnostico: 'H001 - Calázio\nH110 - Pterígio', conduta: 'Retorno em um ano',
+  biomicroscopia: 'calázio em pálpebra e pterígio nasal' });
+const FALA_DUAS = 'o senhor tem um calazio e um pterigio. retorno em um ano. muito obrigado tchau';
+const achar = (e, cond) => (cond(e) ? e : e.filhos.map(f => achar(f, cond)).find(Boolean));
+const caixaExame = (p) => achar(tela(p), e => e.tag === 'textarea');
+const pronto = (p) => achar(tela(p), e => e.tag === 'button' && e.textContent === 'Pronto, preencher');
+const ajustando = async (p) => {
+  await perguntando(p, bioJunta(), FALA_DUAS);
+  await clicar(p, 0, 'OE'); await clicar(p, 1, 'OD'); await espera(150);
+};
+const digitar = (p, texto) => { const c = caixaExame(p); c.value = texto; c.disparar('input'); };
+
+teste('[LADO-TELA-14] linhas de exame sem olho, AO e OD: recompõe OD e OE e injeta sozinho', async () => {
+  const p = montarPainel();
+  await perguntando(p, calazio({ diagnostico: 'H001 - Calázio\nH110 - Pterígio', conduta: 'Retorno em um ano',
+    biomicroscopia: 'calázio em pálpebra superior\npterígio nasal' }), FALA_DUAS);
+  await clicar(p, 0, 'AO'); await clicar(p, 1, 'OD'); await espera(1500);
+  const bio = audios(p)[0].data.examesNormais.biomicroscopia;
+  ok(bio === 'OD: calázio em pálpebra superior; pterígio nasal\nOE: calázio em pálpebra superior', bio);
+});
+
+teste('[LADO-TELA-15] exame inseparável: modo ajuste com caixa; "Pronto" preenche uma vez só', async () => {
+  const p = montarPainel();
+  await ajustando(p);
+  ok(aberta(p) && p.injecoes().length === 0 && /Ajuste o olho/.test(tela(p).textContent) && /biomicroscopia/.test(tela(p).textContent), tela(p).textContent);
+  ok(caixaExame(p).value === 'calázio em pálpebra e pterígio nasal', 'texto pela metade: ' + caixaExame(p).value);
+  digitar(p, 'OD: pterígio nasal\nOE: calázio em pálpebra');
+  ok(p.run('audioData.lado_pendente') === true, 'liberou antes da hora');
+  const b = pronto(p);
+  await Promise.all([b.clicar(), b.clicar()]); await espera(1500);
+  ok(!aberta(p) && audios(p).length === 1 && audios(p)[0].data.examesNormais.biomicroscopia === 'OD: pterígio nasal\nOE: calázio em pálpebra', JSON.stringify(audios(p)));
+});
+
+teste('[LADO-TELA-16] modo ajuste: Injetar comum leva o exame editado; troca de ficha descarta', async () => {
+  const p = montarPainel();
+  await ajustando(p);
+  digitar(p, 'OE: calázio em pálpebra');
+  await p.els.injectAllBtn.clicar(); await espera(200);
+  ok(!aberta(p) && audios(p)[0].data.examesNormais.biomicroscopia === 'OE: calázio em pálpebra', JSON.stringify(audios(p)));
+  const q = montarPainel();
+  await ajustando(q);
+  const b = pronto(q);
+  q.run("chrome.tabs.query = async () => [{ id: 2, url: 'https://sistema.shosp.com.br/', title: 'outra ficha', active: true }]");
+  await b.clicar(); await espera(900);
+  ok(!aberta(q) && q.injecoes().length === 0 && q.run('audioData') === null, 'injetou na outra ficha');
+});
+
+teste('[LADO-TELA-17] modo ajuste no reprocessamento: a pausa só sai da fila depois do "Pronto"', async () => {
+  const p = montarPainel({ _shospDilatacaoPausas: [{ id: 's', ts: Date.now(), motivo: 'dilatacao', transcript: FALA_DUAS, retomar: false }] });
+  p.run('cancelarDilatacao()'); await espera(50);
+  p.analises[0].ok(bioJunta()); await espera(150);
+  await clicar(p, 0, 'OE'); await clicar(p, 1, 'OD'); await espera(300);
+  ok(p.injecoes().length === 0 && p.store._shospDilatacaoPausas.length === 1, 'não esperou o ajuste');
+  await pronto(p).clicar(); await espera(1200);
+  ok(audios(p).length === 1 && p.store._shospDilatacaoPausas.length === 0, 'não concluiu');
 });
 
 // ── TROCA DE PACIENTE ───────────────────────────────────────────────────────

@@ -9,6 +9,9 @@
  * outra origem (câmera) não o leva. A marca fica no dado mesmo depois de a tela
  * fechar sem resposta.
  *
+ * Se algum campo não puder receber o olho com segurança, a tela vira "Ajuste o
+ * olho" e nada entra sozinho até o médico concluir.
+ *
  * Todo texto entra por textContent: vem do modelo.
  */
 'use strict';
@@ -155,37 +158,50 @@ const LadoTela = (() => {
   function _aplicar(a) {
     const d = a.dados.dados;
     const tela = _camposDaTela(a.dados);
-    const envolvidos = [...new Set(a.perguntas.flatMap(p => p.campos.map(c => c.campo)))];
-    let atual = { ...d };
-    for (const campo of envolvidos) if (tela[campo]) atual[campo] = tela[campo].value;
-    const antes = { ...atual };
-    // Linha comum a achados respondidos com olhos diferentes não recebe nenhum: um
-    // olho só na linha valeria também para o outro achado.
-    const chave = c => c.campo + '\n' + c.linha;
-    const respondidas = new Map();
-    for (const p of a.perguntas) {
-      for (const c of p.campos) {
-        respondidas.set(chave(c), (respondidas.get(chave(c)) || new Set()).add(a.respostas.get(p.id)));
-      }
+    const atual = { ...d };
+    for (const p of a.perguntas) for (const c of p.campos) if (tela[c.campo]) atual[c.campo] = tela[c.campo].value;
+    const r = DecisionEngine.aplicarLados(atual, a.perguntas, Object.fromEntries(a.respostas));
+    for (const campo of Object.keys(r.dados)) {
+      if (r.dados[campo] === atual[campo]) continue;
+      d[campo] = r.dados[campo];
+      if (tela[campo]) tela[campo].value = r.dados[campo];
     }
-    const escritas = new Set();
-    const falhas = [];
-    for (const p of a.perguntas) {
-      const lado = a.respostas.get(p.id);
-      const ruins = new Set(p.campos.filter(c => respondidas.get(chave(c)).size > 1).map(c => c.campo));
-      const campos = p.campos.filter(c => respondidas.get(chave(c)).size === 1 && !escritas.has(chave(c)));
-      const r = DecisionEngine.aplicarLado(atual, { campos }, lado);
-      atual = r.dados;
-      r.naoAplicados.forEach(c => ruins.add(c));
-      campos.filter(c => !r.naoAplicados.includes(c.campo)).forEach(c => escritas.add(chave(c)));
-      ruins.forEach(c => falhas.push(`${p.achado} (${lado}) em ${CAMPOS[c] || c}`));
+    return r.naoAplicados;
+  }
+
+  /**
+   * Algum campo não pôde receber o olho: a tela fica, e `lado_pendente` também. O
+   * exame não tem campo no painel, então é editado aqui.
+   */
+  function _desenharAjuste(a, falhas) {
+    container.textContent = '';
+    container.appendChild(_el('h2', 'lado-titulo', 'Ajuste o olho'));
+    container.appendChild(_el('div', 'lado-trecho', 'Nada foi preenchido na ficha. Falta:'));
+    for (const f of falhas) {
+      const quais = f.achados.map(x => `${x.achado} (${x.lado})`).join(', ');
+      const noPainel = !/^(?:biomicroscopia|fundoscopia)$/.test(f.campo);
+      container.appendChild(_el('div', 'lado-falta',
+        `${CAMPOS[f.campo] || f.campo}: ${quais}${noPainel ? ', ajuste no campo do painel' : ''}`));
+      if (noPainel) continue;
+      const rotulo = _el('label', 'lado-ajuste', CAMPOS[f.campo]);
+      const caixa = _el('textarea');
+      caixa.rows = 4;
+      caixa.value = a.dados.dados[f.campo];
+      // Vai direto para o dado: o botão Injetar comum leva o que foi digitado.
+      caixa.addEventListener('input', () => { if (_atual === a) a.dados.dados[f.campo] = caixa.value; });
+      rotulo.appendChild(caixa);
+      container.appendChild(rotulo);
     }
-    for (const campo of envolvidos) {
-      if (atual[campo] === antes[campo]) continue;
-      d[campo] = atual[campo];
-      if (tela[campo]) tela[campo].value = atual[campo];
-    }
-    return falhas;
+    const pronto = _el('button', 'btn btn-primary', 'Pronto, preencher');
+    pronto.type = 'button';
+    pronto.addEventListener('click', () => {
+      if (_atual !== a || a.aplicando) return;
+      pronto.disabled = true;
+      return _concluir(a, true);
+    });
+    container.appendChild(pronto);
+    container.focus();
+    if (typeof window.scrollTo === 'function') window.scrollTo(0, 0);
   }
 
   /** Tira do banner os avisos dos achados respondidos. */
@@ -198,7 +214,8 @@ const LadoTela = (() => {
     if (!banner.querySelectorAll('li').length && !banner.querySelector('#bioOrfaActions')) banner.remove();
   }
 
-  async function _concluir(a) {
+  /** @param {boolean} [ajustado] o médico já passou pelo modo ajuste */
+  async function _concluir(a, ajustado) {
     a.aplicando = true;
     const antes = await a.ficha;
     const agora = await _ficha();
@@ -206,18 +223,20 @@ const LadoTela = (() => {
     if (_atual !== a) return;
     if (a.sessao !== _sessaoConsulta || audioData !== a.dados) { descartar(); return; }
     if (antes && agora !== antes) { descartar(_FICHA_MUDOU); return; }
-    const falhas = _aplicar(a);
-    fechar();
-    _limparBanner(a.perguntas);
-    if (falhas.length) {
-      // O texto ficou sem o olho respondido, ou com outro: `lado_pendente` continua e
-      // nada entra sozinho (nem pela câmera) até o médico ajustar e clicar em Injetar.
-      mostrarAvisoConsulta('ladoAjuste', 'Nada foi preenchido na ficha. Ajuste o olho no painel e clique em Injetar: ' + falhas.join('; ') + '.');
-      statusText.textContent = 'Ajuste o olho no painel e clique em Injetar';
-      statusText.style.color = '#b45309';
-      return;
+    if (!ajustado) {
+      const falhas = _aplicar(a);
+      _limparBanner(a.perguntas);
+      if (falhas.length) {
+        a.ajuste = true;
+        a.aplicando = false;
+        _desenharAjuste(a, falhas);
+        statusText.textContent = 'Ajuste o olho no alto do painel';
+        statusText.style.color = '#b45309';
+        return;
+      }
     }
     delete a.dados.lado_pendente;
+    fechar();
     if (a.seguir && antes) { await a.seguir(); return; }
     statusText.textContent = 'Olho preenchido. Confira os campos e clique em Injetar.';
     statusText.style.color = '#b45309';
@@ -228,8 +247,10 @@ const LadoTela = (() => {
     const a = _atual;
     if (!a) return;
     fechar();
-    mostrarAvisoConsulta('ladoNaoConfirmado',
-      `Injetado sem confirmar o olho de: ${a.perguntas.map(p => p.achado).join(', ')}. Confira na ficha.`);
+    const quais = a.perguntas.map(p => p.achado).join(', ');
+    mostrarAvisoConsulta('ladoNaoConfirmado', a.ajuste
+      ? `Injetado com o que estava no painel. Confira na ficha o olho de: ${quais}.`
+      : `Injetado sem confirmar o olho de: ${quais}. Confira na ficha.`);
   }
 
   chrome.tabs.onActivated?.addListener(() => _conferirFicha());

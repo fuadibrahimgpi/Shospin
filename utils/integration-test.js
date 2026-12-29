@@ -3974,6 +3974,41 @@ test('[LADO-APLICA-2] tira os marcadores e não toca em outro CID', () => {
   expect(r.dados.diagnostico).toBe('H113 - Hemorragia subconjuntival OE\nH527 - Transtorno da refração NE');
 });
 
+function _juntas(biomicroscopia, ...lados) {
+  const q = [['calazio', /[^\n]*cal[aá]zio[^\n]*/i], ['pterigio', /[^\n]*pter[ií]gio[^\n]*/i]].map(([id, re], k) =>
+    ({ id, achado: id, lado: lados[k], campos: [{ campo: 'biomicroscopia', linha: biomicroscopia.match(re)[0], ladoEscrito: null }] }));
+  return DecisionEngine.aplicarLados({ biomicroscopia }, q, { calazio: lados[0], pterigio: lados[1] });
+}
+
+test('[LADO-SEM-ENTRADA] sem `lados` e sem olho na fala, olho escrito em achado de um olho só pergunta', () => {
+  const r = DecisionEngine.buildDecision({ tipo_consulta: 'retorno', dados: { retorno: 'x', diagnostico: 'H110 - Pterígio', conduta: 'Retorno', biomicroscopia: 'OD: pterígio nasal' } },
+    { transcribedText: 'o senhor tem um terigio examinei a cornea a pupila o cristalino e a pressao colirio lubrificante', hookFlags: {} });
+  expect(r.perguntasLado.map(p => p.motivo)).toEqual(['fala_nao_cita']);
+});
+
+test('[LADO-JUNTAS-1] linhas sem olho: cada achado no olho respondido, AO nos dois', () => {
+  const t = 'calázio em pálpebra superior\npterígio nasal';
+  expect(_juntas(t, 'AO', 'OD').dados.biomicroscopia).toBe('OD: calázio em pálpebra superior; pterígio nasal\nOE: calázio em pálpebra superior');
+  expect(_juntas(t, 'OD', 'AO').dados.biomicroscopia).toBe('OD: calázio em pálpebra superior; pterígio nasal\nOE: pterígio nasal');
+  expect(_juntas(t, 'OD', 'OE').dados.biomicroscopia).toBe('OD: calázio em pálpebra superior\nOE: pterígio nasal');
+  expect(_juntas(t, 'AO', 'AO').dados.biomicroscopia).toBe('AO: calázio em pálpebra superior; pterígio nasal');
+});
+
+test('[LADO-JUNTAS-2] sem como separar: texto intacto e campo em naoAplicados', () => {
+  for (const [t, a, b] of [['calázio e pterígio nasal', 'OE', 'OD'], ['calázio\npterígio nasal\ncórnea transparente', 'OD', 'OE'],
+    ['OD: calázio\npterígio nasal', 'OE', 'OD'], ['calázio\npterígio nasal\núlcera central', 'OD', 'OD']]) {
+    const r = _juntas(t, a, b);
+    expect(r.dados.biomicroscopia).toBe(t);
+    expect(r.naoAplicados.map(f => f.campo)).toEqual(['biomicroscopia']);
+  }
+});
+
+test('[LADO-JUNTAS-3] mesma linha e mesmo olho para os dois: aplica; parte comum é mantida', () => {
+  expect(_juntas('OD: calázio e pterígio nasal', 'OE', 'OE').dados.biomicroscopia).toBe('OE: calázio e pterígio nasal');
+  expect(_juntas('calázio\npterígio nasal\ncórnea transparente', 'OD', 'OD').dados.biomicroscopia)
+    .toBe('OD: calázio; pterígio nasal\ncórnea transparente');
+});
+
 test('[LADO-APLICA-3] outro achado na mesma linha: não mexe e devolve em naoAplicados', () => {
   const dados = { biomicroscopia: 'OD: pterígio; blefarite\nOE: blefarite', diagnostico: 'H110 - Pterígio OD' };
   const [q] = DecisionEngine.perguntasLado(dados, 'pterigio no olho esquerdo');

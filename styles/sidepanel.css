@@ -825,3 +825,7 @@ body {
 .lado-btn[aria-pressed="true"] { border: 2px solid #1d4ed8; background: #1d4ed8; color: white; }
 .lado-btn:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
 .lado-tela:focus { outline: none; }
+.lado-falta { font-size: 13px; font-weight: 600; }
+.lado-ajuste { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 700; text-transform: uppercase; color: #475569; }
+.lado-ajuste textarea { width: 100%; padding: 8px; border: 1px solid #cbd5e1; border-radius: 6px; font: 13px inherit; font-family: inherit; text-transform: none; resize: vertical; }
+.lado-ajuste textarea:focus-visible { outline: 3px solid #1d4ed8; outline-offset: 1px; }

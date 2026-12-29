@@ -211,7 +211,7 @@ function mostrarAvisoConsulta(id, texto, acoes) {
 
 function limparAvisosConsulta() {
   for (const id of ['exameContraditorio', 'cidsNaoLancados', 'consultaPerdida', 'pausaNaoGuardada',
-    'ladoFechado', 'ladoAjuste', 'ladoNaoConfirmado']) {
+    'ladoFechado', 'ladoNaoConfirmado']) {
     const el = document.getElementById(id);
     if (el) el.remove();
   }

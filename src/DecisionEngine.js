@@ -3265,9 +3265,10 @@
         if (F === 'AO') F = _juntarLados(_ladosCitados(fala.replace(_DE_PARENTE_RE, ' '))) || F;
         const W = escritos[0];
         if (!W || F === W) continue;
-        // Sem `lados`, dois lados ditos sobre achado de um olho só: não há leitura confiável.
+        // Sem `lados`, achado de um olho só com nenhum olho ou com os dois ditos na fala:
+        // não há leitura confiável.
         const deUmOlho = g.itens.some(i => _LATERALIZAVEL[i.id.replace('antecedente_', '')]);
-        if (!entradas) { if (W === 'AO' || !F || (F === 'AO' && !deUmOlho)) continue; }
+        if (!entradas) { if (W === 'AO' || ((!F || F === 'AO') && !deUmOlho)) continue; }
         else if (W === 'AO' && g.bilateral) continue;
         motivo = !F ? 'fala_nao_cita' : (F === 'AO' ? 'fala_dois' : 'fala_oposta');
       }
@@ -3631,6 +3632,107 @@
       }
       if (novo === null) naoAplicados.push(campo);
       else saida[campo] = novo;
+    }
+    return { dados: saida, naoAplicados };
+  }
+
+  /** Achados de um olho que a linha nomeia (lente e negados de fora). */
+  function _achadosDaLinha(linha) {
+    const t = _normalizeForGuard(linha).replace(_ACHADO_NEGADO_RE, ' ');
+    return _ACHADOS_LADO.filter(a => a.id !== 'pseudofacia' &&
+      (a.texto.test(t) || (a.id !== 'trauma' && a.fala.test(t))));
+  }
+
+  /**
+   * Campo de exame com TODAS as respostas juntas: escrever uma de cada vez faz o
+   * achado de baixo ser lido com o olho do de cima. `itens`: { linha, lado, id }.
+   * Devolve o texto novo, ou null quando não dá para separar com segurança.
+   */
+  function _exameComLados(campo, texto, itens) {
+    const linhas = texto.split('\n');
+    const alvos = new Map(); // índice da linha → olho
+    for (const item of itens) {
+      const i = linhas.indexOf(item.linha);
+      if (i < 0 || (alvos.has(i) && alvos.get(i) !== item.lado)) return null;
+      alvos.set(i, item.lado);
+    }
+    const idx = [...alvos.keys()].sort((a, b) => a - b);
+    for (const i of idx) {
+      const achados = _achadosDaLinha(linhas[i]).length;
+      if (achados > 1 && achados > new Set(itens.filter(x => x.linha === linhas[i]).map(x => x.id)).size) return null;
+    }
+    const ladoDe = l => { const m = l.match(_PREFIXO_OLHO_RE); return m ? m[1].toUpperCase() : null; };
+    // Achado sem olho e sem pergunta abaixo de uma linha que vai ganhar olho seria lido com ele.
+    if (linhas.some((l, i) => i > idx[0] && !alvos.has(i) && !ladoDe(l) && _achadosDaLinha(l).length)) return null;
+    const limpa = l => l.replace(/\[CONFIRMAR OLHO AFETADO\]\s*/gi, '').replace(/\s*-?\s*\bconfirmar olho\b/gi, '').replace(/\s+$/, '');
+
+    // Já está como respondido (inclusive AO descrito em uma linha para cada olho).
+    const cobreOsDois = id => _ladosDe(itens.filter(x => x.id === id).map(x => ({ lado: ladoDe(x.linha) })))
+      .filter(l => l === 'OD' || l === 'OE').length === 2;
+    if (itens.every(x => ladoDe(x.linha) === x.lado || (x.lado === 'AO' && cobreOsDois(x.id)))) {
+      return linhas.map((l, i) => (alvos.has(i) ? limpa(l) : l)).join('\n');
+    }
+    if (idx.length === 1) return _exameComLado(campo, texto, [linhas[idx[0]]], alvos.get(idx[0]));
+
+    // Vários achados: só recompõe texto que ainda não está dividido por olho.
+    if (linhas.some(l => ladoDe(l)) || idx.some(i => /FUNDOSCOPIA/i.test(linhas[i]))) return null;
+    const lados = [...new Set(alvos.values())];
+    const misto = lados.length > 1;
+    const sobra = linhas.filter((l, i) => !alvos.has(i));
+    // Texto comum aos dois olhos não tem onde ficar quando eles se separam.
+    if (misto && sobra.some((l, k) => l.trim() && !(k === 0 && /:\s*$/.test(l)))) return null;
+    const montar = (olho, doOlho) => `${olho}: ` + doOlho
+      .map((i, k) => { const t = limpa(linhas[i]).trim(); return k < doOlho.length - 1 ? t.replace(/[.;,]+$/, '') : t; })
+      .join('; ');
+    const novas = misto
+      ? ['OD', 'OE'].map(o => montar(o, idx.filter(i => [o, 'AO'].includes(alvos.get(i)))))
+      : [montar(lados[0], idx)];
+    const saida = linhas.filter((l, i) => !alvos.has(i));
+    saida.splice(idx[0] - linhas.slice(0, idx[0]).filter((l, i) => alvos.has(i)).length, 0, ...novas);
+    return saida.join('\n');
+  }
+
+  /**
+   * Função pura: aplica de uma vez as respostas de todos os achados (`respostas`:
+   * id da pergunta → olho). Campo com qualquer falha fica exatamente como estava.
+   * @returns {{dados: object, naoAplicados: Array<{campo:string, achados:Array<{achado,lado}>}>}}
+   */
+  function aplicarLados(dados, perguntas, respostas) {
+    const saida = Object.assign({}, dados);
+    const porCampo = new Map();
+    for (const p of perguntas || []) {
+      for (const c of p.campos || []) {
+        if (!porCampo.has(c.campo)) porCampo.set(c.campo, []);
+        porCampo.get(c.campo).push(Object.assign({}, c, { id: p.id, achado: p.achado, lado: respostas[p.id] }));
+      }
+    }
+    const naoAplicados = [];
+    for (const [campo, itens] of porCampo) {
+      const texto = saida[campo];
+      let novo = null;
+      if (typeof texto === 'string' && itens.every(x => ['OD', 'OE', 'AO'].includes(x.lado))) {
+        if (_CAMPOS_EXAME.test(campo)) novo = _exameComLados(campo, texto, itens);
+        else {
+          const linhas = texto.split('\n');
+          const trocas = [...new Set(itens.map(x => x.linha))].map((linha) => {
+            const daLinha = itens.filter(x => x.linha === linha);
+            const lado = daLinha[0].lado;
+            const achados = _achadosDaLinha(linha).length;
+            // Um olho na linha vale para tudo o que ela nomeia.
+            const serve = daLinha.every(x => x.lado === lado) &&
+              (achados < 2 || achados <= new Set(daLinha.map(x => x.id)).size);
+            return [linhas.indexOf(linha), serve ? _linhaComLado(campo, linha, lado) : null];
+          });
+          if (trocas.every(([i, n]) => i >= 0 && n !== null)) {
+            trocas.forEach(([i, n]) => { linhas[i] = n; });
+            novo = linhas.join('\n');
+          }
+        }
+      }
+      if (novo === null) {
+        const achados = new Map(itens.map(x => [x.id, { achado: x.achado, lado: x.lado }]));
+        naoAplicados.push({ campo, achados: [...achados.values()] });
+      } else saida[campo] = novo;
     }
     return { dados: saida, naoAplicados };
   }
@@ -4460,7 +4562,7 @@
     };
   }
 
-  const api = { buildDecision, perguntasLado, aplicarLado };
+  const api = { buildDecision, perguntasLado, aplicarLado, aplicarLados };
 
   // Export universal — funciona em service worker, sidepanel e Node tests.
   if (typeof module !== 'undefined' && module.exports) {

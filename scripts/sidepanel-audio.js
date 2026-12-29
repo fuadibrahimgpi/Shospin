@@ -543,7 +543,9 @@ function _showClinicalWarnings(avisos) {
 
   const banner = document.createElement('div');
   banner.id = 'clinicalWarningBanner';
-  const itens = avisos.map(a => `<li style="margin-bottom:4px">${a}</li>`).join('');
+  // Aviso é TEXTO (pode citar a fala e o modelo): escapado antes de entrar no innerHTML.
+  const itens = avisos.map(a => `<li style="margin-bottom:4px">${String(a)
+    .replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]))}</li>`).join('');
   const acoesHtml = temBioOrfa ? `
       <div id="bioOrfaActions" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px">
         <button id="btnInjectBioBlefarite" type="button" style="background:#d97706;color:#fff;border:none;border-radius:6px;padding:6px 10px;font-size:12px;font-weight:600;cursor:pointer">Injetar blefarite</button>
@@ -680,13 +682,8 @@ function _segurarInjecaoAutomatica(workingData, transcribedText, motivo, avisos)
 
   displayAudioResults(workingData);
 
-  // O banner é montado com innerHTML, e o motivo pode carregar nome de campo vindo
-  // do modelo ou mensagem de exceção: escapar antes de exibir.
-  const motivoSeguro = String(motivo || 'verificação automática incompleta')
-    .replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
   _showClinicalWarnings([
-    'Injeção automática suspensa: ' + motivoSeguro + '. Confira todos os campos abaixo e clique em Injetar.',
+    'Injeção automática suspensa: ' + String(motivo || 'verificação automática incompleta') + '. Confira todos os campos abaixo e clique em Injetar.',
     ...(Array.isArray(avisos) ? avisos : []),
   ]);
 

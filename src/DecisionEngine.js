@@ -2760,15 +2760,14 @@
     }
 
     if (!alterados.length) return;
+    _pushAviso(cloned, 'Nervo óptico/glaucoma: nenhum olho citado — escrevi AO. Confira.');
     log.push(`Alteração de aspecto/tamanho do nervo óptico sem lateralidade normalizada para AO em ${alterados.join(', ')}`);
   }
 
   /*
    * LADO DO OLHO (desenho aprovado pelo médico): quem ENTENDE o lado é o Gemini,
-   * na mesma chamada que lê a consulta (campo `lados`). O código só CONFERE: o
-   * trecho citado tem de existir na fala e trazer o lado informado. Fala clara e
-   * lado ausente: completa e avisa. Dúvida ou divergência: pergunta. Lado escrito
-   * nunca é trocado sozinho.
+   * na mesma chamada que lê a consulta (campo `lados`). O código confere o trecho
+   * contra a fala, preenche só o que falta e avisa. Lado escrito nunca é trocado.
    */
   const _CAMPOS_COM_LADO = ['queixa', 'queixa_principal', 'hda', 'retorno', 'antecedentes', 'antecedentes_oftalmologicos',
     'medicacoes_em_uso', 'biomicroscopia', 'fundoscopia', 'diagnostico', 'conduta', 'tratamento'];
@@ -2796,7 +2795,7 @@
     ['macula', 'Alteração de mácula', /degeneracao\s+macular|dmri|buraco\s+macular|membrana\s+epirretin|edema\s+macular|\bh35\.?3/, /macula\w*|membrana/],
     ['nevo', 'Nevo de coroide', /\bnevo\b/, /\bnevo\b|pinta/],
     ['vascular', 'Oclusão vascular', /oclusao|\bh34/, /oclusao|entupi\w+/],
-    ['vitreo', 'Alteração do vítreo', /vitre|\bh43/, /vitre\w+|mosca\w*|mosquinha\w*|floater/],
+    ['vitreo', 'Alteração do vítreo', /vitre(?!ctom)|\bh43/, /vitre\w+|mosca\w*|mosquinha\w*|floater/],
     ['uveite', 'Uveíte', /uveite|irite|iridociclite|\bh20/, /uveite|irite/],
     ['cornea', 'Alteração de córnea', /leucoma|ceratocone|opacidade\s+(?:de|da)\s+cornea|\bh1[78]/, /ceratocone|mancha\s+na\s+cornea/],
     ['palpebra', 'Alteração de pálpebra', /\bptose\b|ectropio|entropio|triquiase|dacriocist|\bh02|\bh04\.?[345]/, /ptose|palpebra\s+caida|cilio/],
@@ -3020,16 +3019,10 @@
     return !nomeados.includes(id(g)) && grupos.some(o => id(o) !== id(g) && nomeados.includes(id(o)));
   }
 
-  /** Achados que um texto da fala nomeia (nome ou nome leigo). Causa (pancada, bati) e cirurgia não nomeiam. */
-  const _nomeados = t => _ACHADOS_LADO.filter(a => a.id !== 'pseudofacia' &&
-    (a.texto.test(t) || (a.id !== 'trauma' && a.fala.test(t)))).map(a => a.id);
   // "não enxergo do olho direito" é queixa, não negação do lado.
   const _NEGACAO_ANTES_RE = /\b(?:nao|nem|nunca)\b(?!\s+(?:(?:estou|to|esta)\s+)?(?:enxerg|vej|consig))/;
   const _NEGACAO_DEPOIS_RE = /^[\s,]*(?:nao|nem)\b(?=\s*(?:$|[.,;!?]|e\b|foi\b|no\b|na\b))/;
-  const _CORRECAO_RE = /\b(?:desculp\w*|falei\s+errado|alias|quer\s+dizer|me\s+enganei|corrigindo|ou\s+melhor|mentira)\b/;
-  const _PASSADO_RE = /\b(?:operei|operou|operad[oa]|(?:fiz|fez)\s+(?:a\s+)?cirurgia|ja\s+(?:tive|teve)|sarou|antigamente|(?:anos?|meses)\s+atras|(?:ano|mes)\s+passado|quando\s+(?:eu\s+)?(?:era|tinha))\b/;
-  const _FIM_DE_FRASE_RE = /[.!?\n]|\b(?:hoje|agora|mas)\b/;
-
+  const _CORRECAO_RE = /\b(?:minto|desculp\w*|falei\s+errado|alias|quer\s+dizer|me\s+enganei|corrigindo|ou\s+melhor|mentira)\b/;
   /** Todas as posições do trecho na fala (a aproximada, só a primeira). */
   function _ocorrencias(fala, trecho) {
     const t = _palavrasDe(_normalizeForGuard(trecho)).map(m => m[0]);
@@ -3044,41 +3037,73 @@
     return aproximada ? [aproximada] : exatas;
   }
 
-  /**
-   * A vizinhança do trecho na fala permite COMPLETAR? Negação, correção, passado (no
-   * achado de hoje) ou repetições que falam de achados diferentes não permitem.
-   */
-  function _vizinhancaLimpa(e, fala, antigo) {
-    const vistos = new Set();
-    for (const o of _ocorrencias(fala, e.trecho)) {
+  /** O trecho está na fala sem negação nem correção coladas. */
+  function _semNegacao(e, fala) {
+    const onde = _ocorrencias(fala, e.trecho);
+    return onde.length > 0 && onde.every((o) => {
       const seg = fala.slice(o.ini, o.fim);
       const lado = [...seg.matchAll(new RegExp(_LADO_DITO_RE.source, 'g'))][0];
       const pos = o.ini + (lado ? lado.index + Math.max(0, lado[0].search(/direit|esquerd|od$|oe$/)) : 0);
       const antes = fala.slice(0, pos).split(/[.!?\n]/).pop().split(/\W+/).filter(Boolean).slice(-4).join(' ');
+      const colado = fala.slice(0, o.ini).split(/[.!?\n]/).pop().split(/\W+/).filter(Boolean).slice(-3).join(' ');
       const depois = fala.slice(o.fim);
       const logoDepois = (depois.match(/^(?:\W*\w+){0,6}/) || [''])[0];
-      if (_NEGACAO_ANTES_RE.test(antes) || _NEGACAO_DEPOIS_RE.test(depois) || _CORRECAO_RE.test(`${seg}${logoDepois}`)) return false;
-      const frase = fala.slice(0, pos).split(_FIM_DE_FRASE_RE).pop() + fala.slice(pos).split(_FIM_DE_FRASE_RE)[0];
-      if (!antigo && _PASSADO_RE.test(frase)) return false;
-      vistos.add(_nomeados(frase).sort().join());
+      return !(_NEGACAO_ANTES_RE.test(antes) || _NEGACAO_ANTES_RE.test(colado) || _NEGACAO_DEPOIS_RE.test(depois) || _CORRECAO_RE.test(`${seg}${logoDepois}`));
+    });
+  }
+
+  /** O trecho fala de outro achado (causa como pancada e a cirurgia não contam)? */
+  const _nomeiaOutro = (e, id) => _ACHADOS_LADO.some(a => a.id !== id && a.id !== 'pseudofacia' && a.id !== 'trauma' &&
+    (a.texto.test(_mesmoTrecho(e)) || a.fala.test(_mesmoTrecho(e))));
+
+  // O outro olho citado em QUALQUER forma, de quem for. "não sei direito" é advérbio.
+  const _OUTRO_OLHO_RE = {
+    OD: /\besquerd[oa]\b|\boe\b/,
+    OE: /(?<!\b(?:sei|lembro|vejo|ver|enxergo|enxergar|consigo|ouvi|entendi|dormi|durmo|explicar)\s)\bdireit[oa]\b|\bod\b/
+  };
+  const _DOIS_OLHOS_RE = /\bambos\b|\bbilateral\w*|\b(?:os|nos|dos|as|nas|das)\s+(?:dois|duas)\b|\b(?:dois|duas)\s+(?:olhos|vistas)\b/;
+  const _OUTRO_RE = /\boutr[oa]\s+(?:olho|olhinho|vista|lado|palpebra)\b|\b(?:o|a|no|na|do|da)\s+outr[oa]\b|\b[oa]\s+de\s+la\b/;
+
+  const _PALAVRA_LADO = { OD: 'direit[oa]', OE: 'esquerd[oa]' };
+  /** "não é no olho direito" / "direito não": nega o LADO ("não dói o direito" não nega). */
+  const _negaLado = (texto, lado) => new RegExp(
+    `\\b(?:nao|nem)\\s+(?:(?:e|eh|foi|era)\\s+)?(?:(?:no|na|do|da|o|a)\\s+)?(?:(?:olho|olhinho|vista|lado|palpebra)\\s+)?${_PALAVRA_LADO[lado]}\\b|` +
+    `\\b${_PALAVRA_LADO[lado]}\\s*,?\\s*nao\\b(?=\\s*(?:$|[.,;!?]|e\\b(?!\\s+(?:n[oa]|d[oa]|o|a)\\b)|foi\\b|no\\b|na\\b))`).test(texto);
+
+  /**
+   * O lado da entrada foi negado ou corrigido junto do trecho E o outro olho é
+   * citado? Devolve { sugestao } (o outro lado, só se inequívoco) ou null.
+   */
+  function _ladoDesmentido(e, fala) {
+    if (!_PALAVRA_LADO[e.lado] || !(_OUTRO_OLHO_RE[e.lado].test(fala) || _OUTRO_RE.test(fala))) return null;
+    for (const o of _ocorrencias(fala, e.trecho)) {
+      const antes = fala.slice(0, o.ini).match(/(?:\w+\W+){0,6}$/)[0];
+      const depois = fala.slice(o.fim).match(/^(?:\W*\w+){0,8}/)[0];
+      const janela = `${antes}${fala.slice(o.ini, o.fim)}${depois}`;
+      if (!_negaLado(janela, e.lado) && !_CORRECAO_RE.test(janela)) continue;
+      const oposto = _oposto(e.lado);
+      return { sugestao: _ladosCitados(janela).includes(oposto) && !_negaLado(janela, oposto) ? oposto : null };
     }
-    return vistos.size === 1;
+    return null;
   }
 
   /**
-   * COMPLETAR um lado ausente exige todas as provas. null = todas presentes; 'contexto'
-   * = só faltou o atributo (ainda dá para sugerir); 'fala' = não sugere.
+   * Achado de exame: o lado ausente só é completado se TUDO valer (regra única,
+   * médico 2026-12-29). Devolve o lado ou null; qualquer outra coisa é pergunta.
    */
-  function _faltaParaCompletar(g, entradas, fala) {
-    const antigo = g.itens.every(i => /^antecedentes/.test(i.campo)) || /^antecedente/.test(g.id);
-    const id = g.id.replace(/^antecedente_/, '');
-    for (const e of entradas) {
-      const proprios = [id].concat(id === 'pseudofacia' ? ['catarata'] : [],
-        g.itens.every(i => i.generico || i.soComEntrada) ? _idsDoNome(e.achado) : []);
-      if (_nomeados(_normalizeForGuard(e.trecho)).some(n => !proprios.includes(n))) return 'fala';
-      if (!_vizinhancaLimpa(e, fala, antigo)) return 'fala';
-    }
-    return entradas.every(e => e.declarado && e.contexto === (antigo ? 'antecedente' : 'atual')) ? null : 'contexto';
+  function _ladoComProva(g, entradas, fala) {
+    if (entradas.length !== 1) return null;
+    const e = entradas[0];
+    const trecho = _mesmoTrecho(e);
+    const achado = _ACHADOS_LADO.find(a => a.id === g.id);
+    if (!e.clara || !e.declarado || e.contexto !== 'atual' || !e.lado || !achado || !trecho) return null;
+    const literal = ` ${_palavrasDe(fala).map(m => m[0]).join(' ')} `.includes(` ${trecho} `);
+    if (!literal || !(achado.texto.test(trecho) || achado.fala.test(trecho)) || !_semNegacao(e, fala)) return null;
+    if (_nomeiaOutro(e, g.id)) return null;
+    if (e.lado === 'AO') return _DOIS_OLHOS_RE.test(trecho) ? 'AO' : null;
+    const citado = _juntarLados(_ladosCitados(_normalizeForGuard(e.trecho)));
+    return citado === e.lado && !_OUTRO_OLHO_RE[e.lado].test(fala) && !_DOIS_OLHOS_RE.test(fala) &&
+      !_OUTRO_RE.test(fala) ? e.lado : null;
   }
 
   /** Achados do dicionário que o nome dado pelo modelo designa. */
@@ -3128,14 +3153,8 @@
    *   motivo:'sem_lado'|'fala_oposta'|'fala_dois'|'fala_nao_cita'|'campos_divergem',
    *   sugestao:'OD'|'OE'|'AO'|null, trecho:string|null}>}
    */
-  function perguntasLado(dados, transcricao, resolvidos, lados) {
-    // O que a fala resolve sozinha não vira pergunta: o motor completa.
-    return _analisarLados(dados, transcricao, resolvidos, lados).filter(p => !p.completar)
-      .map(({ completar, ...p }) => p);
-  }
-
   /** Perguntas e preenchimentos de lado. Item com `completar` = preencher sem clique. */
-  function _analisarLados(dados, transcricao, resolvidos, lados) {
+  function _analisarLados(dados, transcricao, resolvidos, lados, ver) {
     if (!dados || typeof dados !== 'object') return [];
     const original = String(transcricao || '');
     const fala = _normalizeForGuard(original);
@@ -3191,10 +3210,12 @@
       const semLado = !marcada && g.itens.some(i => i.lateral) && !g.itens.some(i => !i.generico && i.lado);
       const vazios = g.itens.some(i => (!i.generico || i.soComEntrada) && !i.lado && !i.marcada &&
         (i.campo === 'diagnostico' || _CAMPOS_EXAME.test(i.campo) || i.soComEntrada));
+      if (ver) ver({ g, dele, escritos, marcada, semLado, vazios, usados: g.itens.filter(i => !plano(i)) });
       if (!fala && !marcada) continue;
 
       const base = marcada || semLado ? 'sem_lado' : (divergem ? 'campos_divergem' : null);
       let motivo = base, sugestao = null, completar = null, onde = null;
+      const prova = _doExame(g) ? _ladoComProva(g, dele, fala) : null;
       if (dele.length) {
         onde = (dele.find(e => e.onde) || {}).onde || null;
         const informados = [...new Set(dele.map(e => e.lado).filter(Boolean))];
@@ -3217,9 +3238,11 @@
         } else if (marcada || semLado || vazios) {
           // Algum campo (mesmo marcado) já traz outro lado: nunca trocar sozinho.
           const outroEscrito = !g.itens.every(i => plano(i) || [null, L].includes(_ladoEscrito(i.linha)));
-          const falta = outroEscrito ? null : _faltaParaCompletar(g, dele, fala);
-          if (!outroEscrito && !falta) completar = L;
-          else { motivo = 'sem_lado'; sugestao = falta === 'fala' ? null : L; }
+          if (!outroEscrito && prova === L) completar = L;
+          else {
+            motivo = 'sem_lado';
+            sugestao = outroEscrito || dele.every(e => _semNegacao(e, fala) && !_nomeiaOutro(e, g.id.replace(/^antecedente_/, ''))) ? L : null;
+          }
         } else continue;
       } else if (!base) {
         // Sem entrada do modelo: só a citação literal do mesmo lado cala.
@@ -3256,33 +3279,207 @@
       motivo, sugestao, trecho };
   }
 
+  /*
+   * Dois grupos (decisão do médico, 2026-12-29):
+   *  A) alteração específica de exame (achado de um olho só, no exame ou no diagnóstico):
+   *     o lado se confirma. Sem prova completa o texto fica como está e vira pergunta.
+   *  B) todo o resto, incluindo lente/pseudofacia: segue o modelo; sem olho nenhum
+   *     na fala, AO (nunca na lente); só aviso.
+   */
+  const _doExame = g => !/pseudofacia/.test(g.id) && g.itens.some(i => i.lateral);
+
+  // "fundo de olho", "olho seco" e afins não apontam um olho.
+  const _OLHO_DE_EXPRESSAO_RE = /\b(?:fundo\s+d[eo]\s+olhos?|olhos?\s+secos?|pressao\s+d[oe]s?\s+olhos?|(?:exame|medico|doutor)\s+d[eo]\s+olhos?)\b/g;
+
+  /** A fala sem o que se disse do olho de parente ("meu filho bateu no MEU olho" fica). */
+  const _semParente = fala => fala.replace(_DE_PARENTE_RE, t => (/\b(?:meu|minha)\s+(?:olho|olhinho|vista)\b/.test(t) ? t : ' '));
+
+  /** Algum olho do paciente foi mencionado, com ou sem lado ("nesse olho", "no outro")? */
+  function _mencionaOlho(fala) {
+    const f = _semParente(fala).replace(_OLHO_DE_EXPRESSAO_RE, ' ');
+    return _ladosCitados(f).length > 0 || _LADO_OU_ASSIMETRIA_FALA_RE.test(f) || /\b(?:olho|olhinho)\b|\b(?:no|do)\s+outro\b|\bnesse\s+aqui\b/.test(f);
+  }
+
+  /** Linhas sem lado de queixa/conduta/tratamento que falam do mesmo achado: vão na mesma pergunta. */
+  function _outrasLinhas(dados, g) {
+    const a = _ACHADOS_LADO.find(x => x.id === g.id);
+    const campos = [];
+    if (!a) return campos;
+    for (const campo of ['queixa', 'queixa_principal', 'conduta', 'tratamento']) {
+      if (typeof dados[campo] !== 'string') continue;
+      for (const linha of dados[campo].split('\n')) {
+        const t = _normalizeForGuard(linha).replace(_ACHADO_NEGADO_RE, ' ');
+        if (_ladoEscrito(linha) || g.itens.some(i => i.campo === campo && i.linha === linha) ||
+            new RegExp(_TERCEIRO_RE.source).test(t) || !(a.texto.test(t) || a.fala.test(t))) continue;
+        campos.push({ campo, linha, ladoEscrito: null });
+      }
+    }
+    return campos;
+  }
+
+  /** Perguntas do grupo A. Item com `completar` = o motor preenche sozinho. */
+  function _perguntasDoExame(dados, transcricao, resolvidos, lados) {
+    const original = String(transcricao || '');
+    const fala = _normalizeForGuard(original);
+    const falado = _juntarLados(_ladosCitados(_semParente(fala)));
+    const achados = [];
+    const feitas = _analisarLados(dados, transcricao, resolvidos, lados, a => achados.push(a));
+    const saida = [];
+    for (const { g, dele, escritos, usados, marcada, semLado, vazios } of achados) {
+      if (!_doExame(g)) continue;
+      let p = feitas.find(x => x.id === g.id);
+      // Lado já escrito e nada faltando: a entrada clara do mesmo lado cala, salvo
+      // trecho que não existe na fala ou que cita só o lado oposto.
+      if (fala && escritos.length && !marcada && !semLado && !vazios) {
+        const claras = dele.length > 0 && dele.every(e => e.clara && escritos.every(w => w === e.lado));
+        const provado = claras
+          ? dele.every((e) => {
+            const citado = _juntarLados(_ladosCitados(_normalizeForGuard(e.trecho)));
+            return e.onde && (!citado || citado === 'AO' || citado === e.lado);
+          })
+          : !dele.length && escritos.every(w => w === falado);
+        const desmentido = dele.filter(e => escritos.includes(e.lado)).map(e => _ladoDesmentido(e, fala)).find(Boolean);
+        if (desmentido) p = _perguntaDeLado({ id: g.id, rotulo: g.rotulo, itens: usados }, 'fala_oposta', desmentido.sugestao,
+          (dele.find(e => e.onde) || {}).onde || null, original, fala);
+        else if (provado) p = undefined;
+        else if (!p) {
+          const citado = dele.find(e => e.onde);
+          const solto = fala.match(new RegExp(_LADO_DITO_RE.source));
+          const onde = citado ? citado.onde : (solto && { ini: solto.index, fim: solto.index + solto[0].length });
+          p = _perguntaDeLado({ id: g.id, rotulo: g.rotulo, itens: usados },
+            !falado ? 'fala_nao_cita' : 'sem_prova', null, onde || null, original, fala);
+        }
+      }
+      const ligados = dele.flatMap(e => e.campos).filter(c => c === 'conduta' || c === 'tratamento');
+      const outroOlho = !ligados.length || escritos.length !== 1 ? [] : achados
+        .filter(x => /^remedio_/.test(x.g.id)).flatMap(x => x.usados)
+        .filter(i => ligados.includes(i.campo) && /^O[DE]$/.test(i.lado) && i.lado !== escritos[0] &&
+          /ectomia|cirurgia|operar|exerese|drenagem|retirada|laser|injecao/.test(_normalizeForGuard(i.linha)));
+      if (!p && outroOlho.length) {
+        p = _perguntaDeLado({ id: g.id, rotulo: g.rotulo, itens: usados.concat(outroOlho) }, 'campos_divergem', null, null, original, fala);
+      }
+      if (p) saida.push(Object.assign(p, { campos: p.campos.concat(_outrasLinhas(dados, g)) }));
+      const cirurgia = feitas.find(x => x.id === `${g.id}_cirurgia`);
+      if (cirurgia) saida.push(cirurgia);
+    }
+    return saida;
+  }
+
+  /** Perguntas para a tela de um clique: uma por achado, ids estáveis; `resolvidos` não voltam. */
+  function perguntasLado(dados, transcricao, resolvidos, lados) {
+    return _perguntasDoExame(dados, transcricao, resolvidos, lados).filter(p => !p.completar)
+      .map(({ completar, ...p }) => p);
+  }
+
+  /** Escreve o lado só onde falta. Devolve os dados novos, ou null se algum lado escrito mudaria. */
+  function _escreverLado(dados, itens, lado) {
+    const alvos = itens.filter(i => (!_ladoEscrito(i.linha) || i.marcada) &&
+      (i.marcada || i.soComEntrada || i.campo === 'diagnostico' || _CAMPOS_EXAME.test(i.campo)));
+    if (!alvos.length || alvos.some(i => ![null, lado].includes(_ladoEscrito(i.linha)))) return null;
+    const r = aplicarLado(dados, { campos: alvos.map(i => ({ campo: i.campo, linha: i.linha, ladoEscrito: _ladoEscrito(i.linha) })) }, lado);
+    if (r.naoAplicados.length) return null;
+    const trocou = alvos.some(({ campo }) => dados[campo].split('\n').some(l =>
+      !alvos.some(i => i.linha === l) && _ladoEscrito(l) && !r.dados[campo].split('\n').includes(l)));
+    return trocou ? null : r.dados;
+  }
+
   /**
-   * Guard: completa o lado AUSENTE quando o trecho confere (com aviso, sem clique);
-   * o resto vira pergunta. Lado já escrito nunca é trocado aqui. Os guards que
-   * rodam depois não reescrevem linha com lado (só reordenam OD/OE).
+   * Guard do lado. Sem tela por enquanto e sem segurar a injeção. Só preenche lado
+   * AUSENTE ou marcado; lado escrito NUNCA é trocado. Um aviso por achado.
+   * Devolve as perguntas do grupo A (`perguntasLado`), para a tela que virá.
    */
   function _guardLadoDaAnamnese(cloned, ctx, log) {
-    const perguntas = [];
-    const analisar = () => _analisarLados(cloned.dados, ctx.transcribedText, null, cloned.lados);
-    for (const item of analisar()) {
-      const { completar, ...p } = item;
-      if (!completar) { perguntas.push(p); continue; }
-      // Linha completada antes (outro achado) muda o texto: relê as linhas do achado.
-      const atual = analisar().find(x => x.id === p.id && x.completar === completar);
-      if (!atual) continue;
-      // Só os campos sem lado (e os marcados): o que já está escrito fica como está.
-      const vazios = atual.campos.filter(c => !c.ladoEscrito || _MARCADOR_LADO_RE.test(c.linha));
-      const r = aplicarLado(cloned.dados, { campos: vazios }, completar);
-      // Tudo ou nada: campo em formato inesperado vira pergunta.
-      if (r.naoAplicados.length) { perguntas.push(Object.assign(p, { sugestao: completar })); continue; }
-      cloned.dados = r.dados;
-      if (!Array.isArray(cloned.avisos)) cloned.avisos = [];
-      // O painel monta o aviso com innerHTML: o trecho da fala entra sem marcação.
-      const trecho = String(p.trecho || '').replace(/[<>&]/g, ' ');
-      cloned.avisos.push(`Lado preenchido pela fala: ${p.achado} → ${completar}${trecho ? ` ("${trecho}")` : ''}`);
-      log.push(`Lado completado pela fala: ${p.id} → ${completar}`);
+    const original = String(ctx.transcribedText || '');
+    const fala = _normalizeForGuard(original);
+    const mencionado = _mencionaOlho(fala);
+    const falado = _juntarLados(_ladosCitados(_semParente(fala)));
+    const analisar = ver => _analisarLados(cloned.dados, original, null, cloned.lados, ver);
+    const avisados = new Set();
+    const avisar = (id, texto, onde) => {
+      if (avisados.has(id)) return;
+      avisados.add(id);
+      const base = original.length === fala.length ? original : fala;
+      const trecho = onde ? base.slice(Math.max(0, onde.ini - 40), onde.fim + 40).replace(/[<>&]/g, ' ').trim() : '';
+      _pushAviso(cloned, trecho ? `${texto} Trecho: "${trecho}"` : texto);
+    };
+
+    const ids = [];
+    analisar(a => ids.push(a.g.id));
+    for (const id of ids) {
+      // Um achado completado antes pode ter mudado a mesma linha: relê.
+      let a = null;
+      const feitas = analisar(x => { if (x.g.id === id) a = x; });
+      if (!a) continue;
+      const { g, dele, marcada, semLado, vazios, usados } = a;
+      const p = feitas.find(x => x.id === id);
+      const informados = [...new Set(dele.map(e => e.lado).filter(Boolean))];
+      const L = informados.length === 1 ? informados[0] : null;
+      const citado = dele.find(e => e.onde);
+      const solto = fala.match(new RegExp(_LADO_DITO_RE.source));
+      const onde = citado ? citado.onde : (solto && { ini: solto.index, fim: solto.index + solto[0].length });
+      const escritos = [...new Set(usados.map(i => _ladoEscrito(i.linha)).filter(Boolean))];
+      const escrever = (lado) => {
+        const novos = _escreverLado(cloned.dados, usados, lado);
+        if (novos) { cloned.dados = novos; log.push(`Lado escrito: ${id} → ${lado}`); }
+        return !!novos;
+      };
+      // Bilateral habitual sem lado, sem marcador e sem entrada do modelo não é "lado faltando".
+      // Nervo sem olho na fala: AO também no diagnóstico (regra de 2026-12-11).
+      const nervo = id === 'nervo' && !mencionado && _NERVO_ESTRUTURA_FALA_RE.test(fala) &&
+        usados.some(i => i.campo === 'diagnostico' && !i.lado);
+      const falta = marcada || semLado || nervo || (vazios && (dele.length > 0 || !g.bilateral));
+
+      if (_doExame(g)) {
+        if (falta && p && p.completar && escrever(p.completar)) avisar(id, `Lado preenchido pela fala: ${g.rotulo} → ${p.completar}.`, onde);
+        continue;
+      }
+
+      if (falta) {
+        // Nenhum olho na fala inteira: AO. Lente (cirurgia antiga) fica de fora: AO criaria duas.
+        if (fala && !mencionado && !escritos.length && !/pseudofacia/.test(id) && escrever('AO')) {
+          avisar(id, `${g.rotulo}: nenhum olho citado — escrevi AO. Confira.`, null);
+          continue;
+        }
+        // Olho citado e prova falha: vale o que o modelo informou, se o trecho se sustenta.
+        const serve = mencionado && L && escritos.every(w => w === L) && dele.some(e => e.onde &&
+          _semNegacao(e, fala) && (L === 'AO' || !_OUTRO_OLHO_RE[L].test(fala) ||
+            _ACHADOS_LADO.some(a => a.id === id.replace(/^antecedente_/, '') && (a.texto.test(_mesmoTrecho(e)) || a.fala.test(_mesmoTrecho(e)))) ||
+            e.achado.split(/\W+/).some(w => w.length > 3 && _mesmoTrecho(e).includes(w))) &&
+          (L === 'AO' || [null, L].includes(_juntarLados(_ladosCitados(_normalizeForGuard(e.trecho))))));
+        if (serve && escrever(L)) {
+          avisar(id, dele.every(e => e.ok) ? `Lado preenchido pela fala: ${g.rotulo} → ${L}.`
+            : `${g.rotulo}: escrevi ${L}, lado sem prova completa — confira.`, onde);
+          continue;
+        }
+        if (marcada || !escritos.length) {
+          avisar(id, `${g.rotulo}: o lado não ficou claro — deixei como veio. Confira.`, onde);
+          continue;
+        }
+      }
+
+      if (!escritos.length) continue;
+      const soAO = escritos.every(w => w === 'AO');
+      const concorda = dele.length
+        ? !!L && escritos.every(w => w === L) && dele.every(e => !e.onde || [null, 'AO', L].includes(_juntarLados(_ladosCitados(_normalizeForGuard(e.trecho)))) || L === 'AO')
+        : (soAO && g.bilateral) || escritos.every(w => w === falado);
+      if (concorda || (soAO && !mencionado)) continue;
+      if (/^remedio_/.test(id) && !dele.length && !/^O[DE]$/.test(falado)) continue;
+      const sugerido = L && !escritos.every(w => w === L) ? L : falado;
+      avisar(id, escritos.length > 1 ? `${g.rotulo}: campos com lados diferentes (${escritos.join('/')}) — confira.`
+        : `${g.rotulo}: ficha ${escritos[0]}, ${sugerido && sugerido !== escritos[0] ? `fala sugere ${sugerido}` : 'a fala não confirma'} — confira.`, onde);
     }
-    if (perguntas.length) log.push(`Lado do olho a confirmar: ${perguntas.map(p => `${p.id} (${p.motivo})`).join(', ')}`);
+    // Cirurgia planejada no outro olho de achado do grupo B: achado à parte, só aviso.
+    const perguntas = _perguntasDoExame(cloned.dados, original, null, cloned.lados)
+      .map(({ completar, ...p }) => (completar ? Object.assign(p, { sugestao: completar }) : p));
+    for (const p of analisar().filter(x => /_cirurgia$/.test(x.id) && !perguntas.some(q => q.id === x.id))) {
+      const ficha = [...new Set(p.campos.map(c => c.ladoEscrito))].join('/');
+      avisar(p.id, `${p.achado}: ficha ${ficha}, fala sugere ${p.sugestao} — confira.`, null);
+    }
+    // Enquanto não há tela, o grupo A também aparece no banner.
+    for (const p of perguntas) {
+      _pushAviso(cloned, `${p.achado}: confirme o olho (nada foi trocado).${p.trecho ? ` Trecho: "${p.trecho.replace(/[<>&]/g, ' ')}"` : ''}`);
+    }
+    if (perguntas.length) log.push(`Lado a confirmar: ${perguntas.map(p => `${p.id} (${p.motivo})`).join(', ')}`);
     return perguntas;
   }
 

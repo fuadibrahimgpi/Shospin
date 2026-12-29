@@ -1020,7 +1020,9 @@ CAMPOS:
       "está pior". Só atribua um lado que o médico ATRIBUIU explicitamente àquele olho.
         - Médico descreveu o achado nos DOIS olhos ("os dois estão com catarata") → "AO".
         - Médico atribuiu claramente a UM olho ("a catarata do direito") → "OD"/"OE".
-        - Ambíguo (não dá para saber se um ou ambos) → sufixar " - confirmar olho".
+        - Nenhum olho mencionado para o diagnóstico nem na consulta → "AO" (regra do médico), EXCETO
+          alteração específica de exame, de um olho só (ver LADO DO OLHO): aí " - confirmar olho".
+        - Ambíguo (a fala cita olhos e não dá para saber se um ou ambos) → sufixar " - confirmar olho".
       Ex: "H259 - Catarata senil NE - confirmar olho" em vez de arriscar "OD".
       • EXCEÇÃO — alteração no aspecto ou no tamanho do nervo óptico (regra do médico, 2026-12-11):
         quando o diagnóstico deriva de alteração no aspecto ou no tamanho do nervo/disco óptico
@@ -1975,6 +1977,12 @@ Uma entrada para cada achado ou procedimento de "dados" que tem lado (ou deveria
 - Dúvida real → "certeza": "duvida" e "lado": null. Nunca deduza um lado sem trecho.
 - "trecho": copie da transcrição, sem reescrever, o pedaço MAIS CURTO que prova o lado, citando UM
   lado só (o do achado). Para "AO", o trecho traz "os dois"/"ambos" ou os dois lados.
+- Decida o lado pelo conjunto da consulta. Em queixa, história, antecedentes, conduta e diagnósticos
+  que costumam ser dos dois olhos (catarata, glaucoma, refração, retinopatia, olho seco, blefarite):
+  nenhum olho mencionado para o achado nem na consulta → "AO".
+- Alteração específica de exame, de um olho só (pterígio, corpo estranho, úlcera, ceratite, calázio,
+  hordéolo, hemorragia, uveíte, trauma, descolamento, buraco/membrana macular, oclusão), sem lado
+  claro: NÃO use "AO" nem chute — mantenha "- confirmar olho" / "[CONFIRMAR OLHO AFETADO]".
 - Nervo óptico sem lado dito (regra AO): não crie entrada.
 - O texto de "dados" usa o mesmo lado de "lados".
 

@@ -3561,10 +3561,137 @@ function _decidir(raw, fala, lados) {
   return DecisionEngine.buildDecision(raw, { transcribedText: fala, hookFlags: {} });
 }
 
+test('[LADO-GRUPO-A] achado de exame sem prova: não grava AO nem palpite, pergunta com todos os campos', () => {
+  const dados = () => ({ queixa_principal: 'Calázio', diagnostico: 'H001 - Calázio - confirmar olho', conduta: 'Drenagem de calázio' });
+  for (const [fala, lados] of [['o senhor tem um calazio', []], ['tem um calazio nesse olho', [_lado('calázio', 'OD', 'calazio nesse olho')]]]) {
+    const d = _decidir({ tipo_consulta: 'retorno', dados: dados() }, fala, lados);
+    expect(d.clonedAIResponse.dados.diagnostico).toContain('- confirmar olho');
+    expect(d.clonedAIResponse.dados.conduta).toBe('Drenagem de calázio');
+    expect(d.perguntasLado.map(p => p.id)).toEqual(['calazio']);
+    expect(d.perguntasLado[0].campos.map(c => c.campo).sort()).toEqual(['conduta', 'diagnostico', 'queixa_principal']);
+    expect(d.avisos.filter(a => a.includes('confirme o olho')).length).toBe(1);
+    const r = DecisionEngine.aplicarLado(d.clonedAIResponse.dados, d.perguntasLado[0], 'OE');
+    expect(r.naoAplicados).toEqual([]);
+    expect(r.dados.conduta).toBe('Drenagem de calázio OE');
+    expect(DecisionEngine.perguntasLado(r.dados, fala, ['calazio'], lados)).toEqual([]);
+  }
+});
+
+test('[LADO-GRUPO-A-AO] AO escrito pelo modelo em achado de exame sem olho dito: fica e pergunta', () => {
+  const d = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'H110 - Pterígio AO' } }, 'o senhor tem um pterigio', []);
+  expect(d.clonedAIResponse.dados.diagnostico).toBe('H110 - Pterígio AO');
+  expect(d.perguntasLado.map(p => p.id)).toEqual(['pterigio']);
+});
+
+test('[LADO-GRUPO-B] sem olho na fala: AO com um aviso, sem pergunta; olho citado sem lado: fica', () => {
+  const raw = () => ({ tipo_consulta: 'retorno', dados: { diagnostico: 'H259 - Catarata senil NE - confirmar olho' } });
+  const d = _decidir(raw(), 'a senhora esta com catarata', []);
+  expect(d.clonedAIResponse.dados.diagnostico).toBe('H259 - Catarata senil NE AO');
+  expect(d.perguntasLado).toEqual([]);
+  expect(d.avisos.filter(a => a.includes('escrevi AO')).length).toBe(1);
+  const citado = _decidir(raw(), 'catarata nesse olho', []);
+  expect(citado.clonedAIResponse.dados.diagnostico).toContain('- confirmar olho');
+  expect(citado.perguntasLado).toEqual([]);
+});
+
+test('[LADO-GRUPO-B-LENTE] cirurgia antiga sem olho dito não vira lente nos dois', () => {
+  const d = _decidir({ tipo_consulta: 'primeira_consulta', dados: { antecedentes: 'Cirurgia de catarata' } },
+    'ja fiz cirurgia de catarata', [_lado('cirurgia de catarata', null, 'cirurgia de catarata', 'duvida', ['antecedentes'])]);
+  expect(d.clonedAIResponse.dados.antecedentes).toBe('Cirurgia de catarata');
+});
+
+test('[LADO-ESCAPE] aviso com texto da fala entra escapado no banner', () => {
+  const audioSrc = readSrcNormalized('scripts', 'sidepanel-audio.js');
+  let html = '';
+  const banner = { style: {}, set innerHTML(v) { html = v; }, querySelector: () => ({ addEventListener() {} }) };
+  const doc = { getElementById: () => null, createElement: () => banner, body: { appendChild: () => {} } };
+  new Function('document', 'audioFieldsContainer', '_bioOrfaSnapshot', 'BIOMICROSCOPIA_BLEFARITE', 'BIOMICROSCOPIA_NORMAL',
+    'getBiomicroscopiaComLente', 'injectBiomicroscopiaManual', _extractFn(audioSrc, '_showClinicalWarnings') + '\nreturn _showClinicalWarnings;')(
+    doc, { parentNode: { insertBefore() {} } }, null, '', '', s => s, async () => ({}))(['Trecho: "<img src=x onerror=a>" & fim']);
+  expect(html).toContain('&lt;img src=x onerror=a&gt;&quot; &amp; fim');
+  expect(html).not.toContain('<img');
+});
+
+test('[LADO-PROMPT-2] prompt: AO por falta de menção só fora do achado de exame de um olho', () => {
+  const p = readSrcNormalized('src', 'gemini-interview-agent.js');
+  expect(p).toContain('nenhum olho mencionado para o achado nem na consulta → "AO"');
+  expect(p).toContain('claro: NÃO use "AO" nem chute');
+  expect(p).toContain('PROIBIDO "AO" em achados UNILATERAIS POR NATUREZA');
+});
+
+test('[LADO-REGRA-UNICA] achado de exame só completa com nome, um lado e nenhum outro olho na fala', () => {
+  const caso = (fala, lados) => _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'H001 - Calázio' } }, fala, lados);
+  const e = (trecho, lado) => _lado('calázio', lado || 'OD', trecho);
+  const t = 'calazio no olho direito';
+  expect(caso(`o senhor tem um ${t}`, [e(t)]).clonedAIResponse.dados.diagnostico).toBe('H001 - Calázio OD');
+  for (const [fala, lados] of [
+    [`${t} o esquerdo esta bom`, [e(t)]], [`${t} e o outro olho coca`, [e(t)]], [`${t} os dois ardem`, [e(t)]],
+    [`${t} meu pai tinha no olho esquerdo`, [e(t)]], [`nao e ${t}`, [e(t)]],
+    [`o olho direito doi com o calazio`, [e('o olho direito doi')]], [`o ${t}`, [e(t), e(t)]], [`o ${t}`, [e(t, 'AO')]]
+  ]) {
+    const d = caso(fala, lados);
+    expect(`${fala} => ${d.clonedAIResponse.dados.diagnostico}`).toBe(`${fala} => H001 - Calázio`);
+    expect(d.perguntasLado.length).toBe(1);
+  }
+  expect(caso('calazio nos dois olhos', [e('calazio nos dois olhos', 'AO')]).clonedAIResponse.dados.diagnostico).toBe('H001 - Calázio AO');
+});
+
+test('[LADO-ESCRITO] lado escrito igual à entrada clara cala; trecho inexistente ou oposto pergunta', () => {
+  const dados = { diagnostico: 'H001 - Calázio OE' };
+  const fala = 'o direito ja foi operado de catarata o esquerdo agora esta com um calazio';
+  expect(_perguntas(dados, fala, [_lado('calázio', 'OE', 'o esquerdo agora esta com um calazio')])).toBe('nenhuma');
+  expect(_perguntas(dados, fala, [_lado('calázio', 'OE', 'calazio enorme na palpebra esquerda')])).toContain('calazio:');
+  expect(_perguntas(dados, fala, [_lado('calázio', 'OE', 'o direito ja foi operado')])).toContain('calazio:');
+});
+
+test('[LADO-LENTE] pseudofacia e cirurgia de catarata nunca perguntam', () => {
+  const d = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'Z961 - Pseudofacia', antecedentes_oftalmologicos: 'Cirurgia de catarata' } },
+    'o senhor ja operou a lente esta boa', []);
+  expect(d.perguntasLado).toEqual([]);
+  expect(d.clonedAIResponse.dados.diagnostico).toBe('Z961 - Pseudofacia');
+});
+
+test('[LADO-ANAMNESE-1b] trecho que não nomeia o achado: não completa, sugere e pergunta', () => {
+  const d = _decidir(_rawHemorragiaSemLado(), 'bati o lado direito do rosto e o olho ficou vermelho. a cornea ta transparente, a pupila reagindo',
+    [_lado('hemorragia subconjuntival', 'OD', 'bati o lado direito do rosto e o olho ficou vermelho')]);
+  expect(d.clonedAIResponse.dados.diagnostico).toContain('- confirmar olho');
+  expect(d.perguntasLado[0].sugestao).toBe('OD');
+});
+
+test('[LADO-R2-COMPLETA] dois achados no trecho ou o outro olho sem nome: pergunta', () => {
+  const dx = () => ({ tipo_consulta: 'retorno', dados: { diagnostico: 'H000 - Hordéolo' } });
+  for (const [fala, trecho] of [['pterigio no olho direito e tercol aqui tambem', 'pterigio no olho direito e tercol'],
+    ...['e no outro', 'e do outro', 'do outro lado', 'na outra palpebra', 'na outra vista', 'e o de la'].map(x => [`tercol no olho direito ${x}`, 'tercol no olho direito'])]) {
+    const d = _decidir(dx(), fala, [_lado('terçol', 'OD', trecho)]);
+    expect(`${fala} => ${d.clonedAIResponse.dados.diagnostico} ${d.perguntasLado.length}`).toBe(`${fala} => H000 - Hordéolo 1`);
+  }
+});
+
+test('[LADO-R2-DESMENTIDO] lado escrito negado ou corrigido junto do trecho, com o outro citado: pergunta', () => {
+  const dados = { diagnostico: 'H001 - Calázio OD' };
+  const q = (fala, trecho) => _perguntas(dados, fala, [_lado('calázio', 'OD', trecho)]);
+  expect(q('o calazio nao e no olho direito e no esquerdo', 'o calazio nao e no olho direito')).toBe('calazio:fala_oposta:OE');
+  expect(q('o calazio e no olho direito. falei errado, e no esquerdo', 'o calazio e no olho direito')).toBe('calazio:fala_oposta:OE');
+  expect(q('o calazio e no olho direito, minto, no outro', 'o calazio e no olho direito')).toBe('calazio:fala_oposta:null');
+  expect(q('calazio no olho direito, nao e no esquerdo', 'calazio no olho direito')).toBe('nenhuma');
+  expect(q('calazio no olho direito nao doi. o esquerdo esta bom', 'calazio no olho direito')).toBe('nenhuma');
+});
+
+test('[LADO-R2-CONDUTA] conduta sem lado próprio não gera aviso; vitrectomia não vira achado do vítreo', () => {
+  const d = _decidir({ tipo_consulta: 'retorno', dados: { conduta: 'Compressa morna OD' } }, 'compressa morna no olho direito e no olho esquerdo', []);
+  expect(d.avisos.join(' ')).not.toContain('Compressa morna: ficha');
+  const v = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'H353 - Buraco macular OD', conduta: 'Vitrectomia OE' } },
+    'buraco macular no olho direito', [_lado('buraco macular', 'OD', 'buraco macular no olho direito', 'clara', ['diagnostico', 'conduta'])]);
+  expect(v.avisos.join(' ')).not.toContain('vítreo');
+  expect(v.avisos.join(' ')).toContain('Vitrectomia');
+  expect(v.perguntasLado.map(p => p.id)).toEqual(['macula']);
+  expect(v.clonedAIResponse.dados.conduta).toContain('Vitrectomia OE');
+});
+
 test('[LADO-ANAMNESE-1] trauma na face direita com lado claro: preenche OD e avisa', () => {
   const d = _decidir(_rawHemorragiaSemLado(),
-    'nao lembro direito como aconteceu, bati o lado direito do rosto e o olho ficou vermelho. a cornea ta transparente, a pupila reagindo',
-    [_lado('hemorragia subconjuntival', 'OD', 'Bati o lado direito do rosto, e o olho ficou vermelho')]);
+    'nao lembro direito como aconteceu, ficou sangue no meu olho direito. a cornea ta transparente, a pupila reagindo',
+    [_lado('hemorragia subconjuntival', 'OD', 'Ficou sangue no meu olho direito')]);
   expect(d.clonedAIResponse.dados.biomicroscopia.startsWith('OD: hemorragia')).toBe(true);
   expect(d.clonedAIResponse.dados.diagnostico).toContain('H113 - Hemorragia subconjuntival OD');
   expect(d.perguntasLado.length).toBe(0);
@@ -3599,12 +3726,12 @@ test('[LADO-ANAMNESE-3] dúvida, trecho inventado, trecho sem lado ou do lado co
 });
 
 test('[LADO-ANAMNESE-4] o trecho tolera pontuação, acento e palavra corrigida, nunca o lado trocado', () => {
-  const fala = 'entao eu bati com a porta do armario no meu olho esquerdo ontem de noite. cornea, pupila e cristalino transparentes';
+  const fala = 'entao ficou sangue no meu olho esquerdo ontem de noite. cornea, pupila e cristalino transparentes';
   const com = trecho => _decidir(_rawHemorragiaSemLado(), fala, [_lado('hemorragia subconjuntival', 'OE', trecho)])
     .clonedAIResponse.dados.diagnostico.includes('subconjuntival OE');
-  expect(com('Eu bati com a porta do armário, no meu olho esquerdo, ontem à noite.')).toBe(true);
-  expect(com('bati com a porta do armario no olho direito ontem de noite')).toBe(false);
-  expect(com('nao bati com a porta do armario no meu olho esquerdo')).toBe(false);
+  expect(com('Ficou sangue no meu olho esquerdo, ontem de noite.')).toBe(true);
+  expect(com('ficou sangue no meu olho direito ontem de noite')).toBe(false);
+  expect(com('nao ficou sangue no meu olho esquerdo')).toBe(false);
 });
 
 test('[LADO-ANAMNESE-5] lado claro completa também a catarata sem lado; "- confirmar olho" sem entrada fica', () => {
@@ -3627,9 +3754,15 @@ test('[LADO-PERG-1] trecho de um olho e diagnóstico no outro: pergunta, sugere 
   const d = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'H259 - Catarata senil NE OE' } },
     'a catarata do olho direito esta madura', [_lado('catarata', 'OD', 'a catarata do olho direito')]);
   expect(d.clonedAIResponse.dados.diagnostico).toBe('H259 - Catarata senil NE OE');
-  expect(d.perguntasLado[0].motivo).toBe('fala_oposta');
-  expect(d.perguntasLado[0].sugestao).toBe('OD');
-  expect(d.perguntasLado[0].trecho).toContain('olho direito');
+  // Catarata senil é do grupo B (2026-12-29): não pergunta, só avisa.
+  expect(d.perguntasLado.length).toBe(0);
+  expect(d.avisos.join(' ')).toContain('ficha OE, fala sugere OD');
+  // O mesmo desencontro num achado de exame (grupo A) vira pergunta.
+  const a = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'H110 - Pterígio OE' } },
+    'o pterigio do olho direito esta grande', [_lado('pterígio', 'OD', 'o pterigio do olho direito')]);
+  expect(a.clonedAIResponse.dados.diagnostico).toBe('H110 - Pterígio OE');
+  expect(`${a.perguntasLado[0].motivo} ${a.perguntasLado[0].sugestao}`).toBe('fala_oposta OD');
+  expect(a.perguntasLado[0].trecho).toContain('olho direito');
 });
 
 test('[LADO-PERG-2] ficha igual ao trecho, bilaterais sem entrada, texto normal e sem transcrição: zero perguntas', () => {
@@ -3662,9 +3795,9 @@ test('[LADO-PERG-4] achado sem entrada: cala só se a fala cita apenas o lado es
 test('[LADO-PERG-5] sem `lados`: só marcador, achado de um olho sem lado ou fala apenas oposta', () => {
   const dados = { diagnostico: 'H110 - Pterígio OD' };
   expect(_perguntas(dados, 'olho direito e olho esquerdo')).toBe('pterigio:fala_dois:null');
-  for (const fala of ['o senhor tem um pterigio', 'pterigio no olho direito']) {
-    expect(_perguntas(dados, fala)).toBe('nenhuma');
-  }
+  expect(_perguntas(dados, 'pterigio no olho direito')).toBe('nenhuma');
+  // Achado de exame com lado escrito que a fala nunca disse: confirma (2026-12-29).
+  expect(_perguntas(dados, 'o senhor tem um pterigio')).toBe('pterigio:fala_nao_cita:null');
   expect(_perguntas(dados, 'pterigio no olho esquerdo')).toBe('pterigio:fala_oposta:null');
   expect(_perguntas({ diagnostico: 'H110 - Pterígio' }, 'o senhor tem um pterigio')).toBe('pterigio:sem_lado:null');
   expect(_perguntas({ diagnostico: 'H259 - Catarata senil NE\nH400 - Suspeita de glaucoma' }, 'olho direito')).toBe('nenhuma');
@@ -3694,9 +3827,12 @@ test('[LADO-PERG-7] resolvidos não voltam e o id vem do achado, não do lado', 
 test('[LADO-PERG-8] nervo sem lado fica AO; com um olho só ou dúvida, não assume os dois', () => {
   const raw = () => ({ tipo_consulta: 'primeira_consulta', dados: { diagnostico: 'H470 - Transtorno do nervo óptico - confirmar olho' } });
   expect(_decidir(raw(), 'o nervo esta aumentado', []).clonedAIResponse.dados.diagnostico).toContain('nervo óptico AO');
-  for (const e of [_lado('nervo óptico', null, 'o nervo desse olho'), _lado('escavação do nervo', 'OD', 'nervo desse olho aqui', 'clara')]) {
-    expect(_decidir(raw(), 'o nervo desse olho aqui esta aumentado', [e]).clonedAIResponse.dados.diagnostico).toContain('- confirmar olho');
-  }
+  const duvida = _lado('nervo óptico', null, 'o nervo desse olho');
+  expect(_decidir(raw(), 'o nervo desse olho aqui esta aumentado', [duvida]).clonedAIResponse.dados.diagnostico).toContain('- confirmar olho');
+  // Grupo B com olho citado e prova incompleta: segue o lado informado pelo modelo e avisa.
+  const d = _decidir(raw(), 'o nervo desse olho aqui esta aumentado', [_lado('escavação do nervo', 'OD', 'nervo desse olho aqui', 'clara')]);
+  expect(d.clonedAIResponse.dados.diagnostico).toContain('nervo óptico OD');
+  expect(d.avisos.join(' ')).toContain('sem prova completa');
   expect(_perguntas({ diagnostico: 'H400 - Suspeita de glaucoma AO' }, 'nervo aumentado', [])).toBe('nenhuma');
 });
 
@@ -3705,7 +3841,7 @@ test('[LADO-PERG-9] `lados` malformado não quebra; dentro de `dados` não segur
   const d = _decidir({ dados: { diagnostico: 'H110 - Pterígio OD' } }, 'pterigio no olho direito', lixo);
   expect(d.guardsFalhos.length).toBe(0);
   expect(d.perguntasLado[0].sugestao).toBe(null);
-  const dentro = _decidir({ dados: { diagnostico: 'H110 - Pterígio', lados: [_lado('pterígio', 'OD', 'olho direito')] } },
+  const dentro = _decidir({ dados: { diagnostico: 'H110 - Pterígio', lados: [_lado('pterígio', 'OD', 'pterigio no olho direito')] } },
     'pterigio no olho direito');
   expect(dentro.segurarInjecao).toBe(false);
   expect(dentro.clonedAIResponse.dados.diagnostico).toBe('H110 - Pterígio OD');
@@ -3750,8 +3886,8 @@ test('[LADO-APLICA-3] outro achado na mesma linha: não mexe e devolve em naoApl
 test('[LADO-AUTO-1] lado claro completa todos os campos do achado e avisa', () => {
   const d = _decidir({ tipo_consulta: 'retorno', dados: {
     diagnostico: 'H000 - Hordéolo', tratamento: 'Compressa morna 3x/dia', biomicroscopia: 'hordéolo em pálpebra superior, córnea transparente' } },
-    'o direito nao doi nada quem doi e o esquerdo tem um tercol compressa morna. cornea transparente',
-    [_lado('hordéolo', 'OE', 'quem doi e o esquerdo tem um tercol')]);
+    'doi muito no esquerdo, tem um tercol compressa morna. cornea transparente',
+    [_lado('hordéolo', 'OE', 'no esquerdo, tem um tercol')]);
   expect(d.clonedAIResponse.dados.diagnostico).toBe('H000 - Hordéolo OE');
   expect(d.clonedAIResponse.dados.biomicroscopia.startsWith('OE: ')).toBe(true);
   expect(d.perguntasLado.length).toBe(0);
@@ -3763,19 +3899,21 @@ test('[LADO-AUTO-2] achado fora da lista é completado; linha sem entrada não h
     biomicroscopia: 'OD: pterígio nasal\nsobra de pele' } },
     'pterigio no olho direito. a dermatocalase e no olho esquerdo. cornea transparente',
     [_lado('pterígio', 'OD', 'pterigio no olho direito'), _lado('dermatocálase', 'OE', 'a dermatocalase e no olho esquerdo')]);
-  expect(d.clonedAIResponse.dados.diagnostico).toBe('H110 - Pterígio OD\nH023 - Dermatocálase OE');
+  // Pálpebra é achado de exame: com o outro olho na fala, pergunta em vez de completar.
+  expect(d.clonedAIResponse.dados.diagnostico).toBe('H110 - Pterígio OD\nH023 - Dermatocálase');
+  expect(d.perguntasLado.map(q => `${q.id}:${q.sugestao}`)).toEqual(['palpebra:OE']);
   expect(d.clonedAIResponse.dados.biomicroscopia).toBe('OD: pterígio nasal\nsobra de pele');
 });
 
 test('[LADO-AUTO-3] AO com cirurgia de um olho só cala; modelo ouvindo o outro pergunta só a conduta', () => {
-  const dados = { diagnostico: 'H251 - Catarata senil nuclear AO', conduta: 'Programar facectomia OD' };
-  const dx = _lado('catarata', 'AO', 'catarata nos dois', 'clara', ['diagnostico']);
-  const plano = (lado, t) => _lado('facectomia', lado, t, 'clara', ['conduta']);
-  expect(_perguntas(dados, 'tem catarata nos dois vamos operar primeiro o direito',
+  const dados = { diagnostico: 'H110 - Pterígio AO', conduta: 'Programar exérese de pterígio OD' };
+  const dx = _lado('pterígio', 'AO', 'pterigio nos dois', 'clara', ['diagnostico']);
+  const plano = (lado, t) => _lado('exérese de pterígio', lado, t, 'clara', ['conduta']);
+  expect(_perguntas(dados, 'tem pterigio nos dois vamos operar primeiro o direito',
     [dx, plano('OD', 'operar primeiro o direito')])).toBe('nenhuma');
   const lados = [dx, plano('OE', 'operar o esquerdo primeiro')];
-  const fala = 'catarata nos dois olhos vamos operar o esquerdo primeiro';
-  expect(_perguntas(dados, fala, lados)).toBe('catarata_cirurgia:fala_oposta:OE');
+  const fala = 'pterigio nos dois olhos vamos operar o esquerdo primeiro';
+  expect(_perguntas(dados, fala, lados)).toBe('pterigio_cirurgia:fala_oposta:OE');
   const [q] = DecisionEngine.perguntasLado(dados, fala, null, lados);
   expect(DecisionEngine.aplicarLado(dados, q, 'OE').dados.diagnostico).toBe(dados.diagnostico);
 });
@@ -3784,6 +3922,8 @@ test('[LADO-ESTR-1] trecho com os dois lados não completa; com lado já escrito
   const fala = 'o olho direito esta limpo o pterigio e no esquerdo';
   const e = [_lado('pterígio', 'OD', fala)];
   expect(_perguntas({ diagnostico: 'H110 - Pterígio' }, fala, e)).toBe('pterigio:sem_lado:null');
+  // Prova incompleta em achado de exame: confirma, mesmo com o lado igual (2026-12-29).
+  // Lado escrito igual à entrada clara cala, mesmo com os dois olhos ditos (2026-12-29).
   expect(_perguntas({ diagnostico: 'H110 - Pterígio OD' }, fala, e)).toBe('nenhuma');
   expect(_perguntas({ diagnostico: 'H110 - Pterígio OE' }, fala, e)).toBe('pterigio:fala_dois:null');
 });
@@ -3801,7 +3941,11 @@ test('[LADO-ESTR-3] contexto: parente ignorado, antecedente não vale para hoje,
   const meu = _lado('pterígio', 'OD', 'pterigio no olho direito');
   const dela = _lado('pterígio', 'OE', 'operou pterigio no olho esquerdo');
   const raw = () => ({ dados: { diagnostico: 'H110 - Pterígio' } });
-  expect(_decidir(raw(), fala, [meu, com('outra_pessoa', dela)]).clonedAIResponse.dados.diagnostico).toBe('H110 - Pterígio OD');
+  expect(_decidir(raw(), 'pterigio no olho direito. cornea transparente', [meu]).clonedAIResponse.dados.diagnostico).toBe('H110 - Pterígio OD');
+  // O outro olho citado, mesmo de parente, pergunta (regra única, 2026-12-29).
+  const parente = _decidir(raw(), fala, [meu, com('outra_pessoa', dela)]);
+  expect(parente.clonedAIResponse.dados.diagnostico).toBe('H110 - Pterígio');
+  expect(parente.perguntasLado[0].sugestao).toBe('OD');
   for (const lados of [[com('antecedente', { ...meu })], [meu, com('atual', { ...dela })], [com('vizinho', { ...meu })]]) {
     const d = _decidir(raw(), fala, lados);
     expect(d.clonedAIResponse.dados.diagnostico).toBe('H110 - Pterígio');
@@ -3846,18 +3990,18 @@ test('[LADO-COMP-2] trecho que nomeia outro achado, dentro ou fora da ficha, nã
     [_lado('hemorragia subconjuntival', 'OE', 'carne crescida no olho esquerdo')])).toBe('hemorragia_subconjuntival:sem_lado:null');
 });
 
-test('[LADO-COMP-3] negação, correção, passado ou repetição com outro achado em volta não completam', () => {
+test('[LADO-COMP-3] negação, correção, outro olho ou trecho sem o nome do achado não completam', () => {
   const casos = [
     ['nao e no olho direito que esta o pterigio', 'no olho direito que esta o pterigio'],
     ['pterigio no olho direito nao, no esquerdo', 'pterigio no olho direito'],
-    ['pterigio no olho direito, desculpa, falei errado', 'pterigio no olho direito'],
-    ['operei o pterigio do olho direito faz anos', 'o pterigio do olho direito'],
-    ['no olho direito tem pterigio. no olho direito tambem tem um calazio', 'no olho direito']
+    ['pterigio no olho direito, desculpa, falei errado', 'pterigio no olho direito']
   ];
   for (const [fala, trecho] of casos) {
     expect(`${fala} => ${_perguntas({ diagnostico: 'H110 - Pterígio' }, fala, [_lado('pterígio', 'OD', trecho)])}`)
       .toBe(`${fala} => pterigio:sem_lado:null`);
   }
+  expect(_perguntas({ diagnostico: 'H110 - Pterígio' }, 'no olho direito tem pterigio. no olho direito tambem tem um calazio',
+    [_lado('pterígio', 'OD', 'no olho direito')])).toBe('pterigio:sem_lado:OD');
   expect(_perguntas({ diagnostico: 'H110 - Pterígio' }, 'nao enxergo do olho direito, e um pterigio no olho direito',
     [_lado('pterígio', 'OD', 'um pterigio no olho direito')])).toBe('nenhuma');
 });
@@ -3909,7 +4053,7 @@ test('[FUNDO-NERVO-AO-2] cabeçalho em 2 linhas e diagnóstico de nervo com - co
     'FUNDOSCOPIA INDIRETA: AO retina aplicada, mácula em bom aspecto, padrão vascular preservado, alteração do aspecto do disco óptico'
   );
   expect(decision.clonedAIResponse.dados.diagnostico).toBe(
-    'H400 - Suspeita de glaucoma AO\nH259 - Catarata senil NE - confirmar olho'
+    'H400 - Suspeita de glaucoma AO\nH259 - Catarata senil NE AO'
   );
 });
 

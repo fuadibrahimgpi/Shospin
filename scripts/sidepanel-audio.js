@@ -1129,6 +1129,7 @@ async function processAudioInBackground(audioBlob, capturedText, retomada, armad
         // Depois de persistir a fase 1: a transcrição fica salva mesmo sem injeção.
         if (_de.segurar) {
           _segurarInjecaoAutomatica(workingData, textToProcess, _de.motivo, _de.decision && _de.decision.avisos);
+          LadoTela.perguntar(workingData, _de.decision && _de.decision.perguntasLado, null);
           return;
         }
 
@@ -1139,16 +1140,24 @@ async function processAudioInBackground(audioBlob, capturedText, retomada, armad
         statusText.style.fontWeight = 'normal';
 
         // displayAudioResults é síncrono: campos já preenchidos, sem espera fixa.
-        if (audioDataInjected) {
-          processingStatus.textContent = 'Dados injetados (junto com exames)!';
-        } else {
-          await _executarAutoInjecaoAudio('Dados injetados — paciente em dilatação.', true);
+        const _injetarFase1 = async () => {
+          if (audioDataInjected) {
+            processingStatus.textContent = 'Dados injetados (junto com exames)!';
+          } else {
+            await _executarAutoInjecaoAudio('Dados injetados — paciente em dilatação.', true);
+          }
+        };
+        if (LadoTela.perguntar(workingData, _de.decision && _de.decision.perguntasLado, _injetarFase1)) {
+          _motivoPendente = 'aguarda sua conferência';
+          return;
         }
+        await _injetarFase1();
         return;
       }
 
       if (_de.segurar) {
         _segurarInjecaoAutomatica(workingData, textToProcess, _de.motivo, _de.decision && _de.decision.avisos);
+        LadoTela.perguntar(workingData, _de.decision && _de.decision.perguntasLado, null);
         return;
       }
 
@@ -1161,11 +1170,19 @@ async function processAudioInBackground(audioBlob, capturedText, retomada, armad
       // Se audioDataInjected já está setado, os dados de áudio foram injetados
       // em conjunto com os exames OCR por uma chamada anterior de injectAll().
       // Tratar como sucesso silencioso — não tentar reinjetar.
-      if (audioDataInjected) {
-        processingStatus.textContent = 'Dados injetados (junto com exames)!';
-      } else {
-        await _executarAutoInjecaoAudio('Dados injetados automaticamente!', false);
+      const _injetar = async () => {
+        if (audioDataInjected) {
+          processingStatus.textContent = 'Dados injetados (junto com exames)!';
+        } else {
+          await _executarAutoInjecaoAudio('Dados injetados automaticamente!', false);
+        }
+      };
+      // Olho em dúvida: a injeção espera o clique do médico (scripts/sidepanel-lado.js).
+      if (LadoTela.perguntar(workingData, _de.decision && _de.decision.perguntasLado, _injetar)) {
+        _motivoPendente = 'aguarda sua conferência';
+        return;
       }
+      await _injetar();
     } else {
       throw new Error('Resposta inválida da API');
     }
@@ -1361,6 +1378,7 @@ async function cancelarDilatacao() {
     return;
   }
   const _sessao = _sessaoConsulta;
+  LadoTela.descartar(); // o reprocessamento substitui a pergunta anterior
   _consultaAtual = null;
 
   processingIndicator.classList.remove('hidden');
@@ -1417,20 +1435,31 @@ async function cancelarDilatacao() {
     // na sala de espera — a transcrição só sai da fila depois de uma injeção feita.
     if (_de.segurar) {
       _segurarInjecaoAutomatica(workingData, analysisText, _de.motivo, _de.decision && _de.decision.avisos);
+      LadoTela.perguntar(workingData, _de.decision && _de.decision.perguntasLado, null);
       return;
     }
 
     displayAudioResults(workingData);
-    await injectAll(true); // force: sobrescreve a injeção da fase 1
+    const _reinjetar = async () => {
+      await injectAll(true); // force: sobrescreve a injeção da fase 1
 
-    await DilatacaoPausas.remover(store.id); // só o slot cancelado — a fila segue
+      await DilatacaoPausas.remover(store.id); // só o slot cancelado — a fila segue
 
-    const semConduta = !workingData.dados?.conduta && !workingData.dados?.tratamento;
-    processingStatus.textContent = semConduta
-      ? 'Reprocessado — conduta/tratamento não estavam no áudio; complete manualmente.'
-      : 'Consulta reprocessada e injetada (dilatação cancelada).';
-    statusText.textContent = 'Clique para nova gravação';
-    statusText.style.color = '';
+      const semConduta = !workingData.dados?.conduta && !workingData.dados?.tratamento;
+      processingStatus.textContent = semConduta
+        ? 'Reprocessado — conduta/tratamento não estavam no áudio; complete manualmente.'
+        : 'Consulta reprocessada e injetada (dilatação cancelada).';
+      statusText.textContent = 'Clique para nova gravação';
+      statusText.style.color = '';
+    };
+    // Depois do clique o try/catch de fora já acabou: o erro é tratado aqui.
+    const _aposOlho = () => _reinjetar().catch((err) => {
+      console.error('[Dilatacao] Falha ao reinjetar:', err);
+      statusText.textContent = 'Erro ao reprocessar.';
+      statusText.style.color = '#dc2626';
+    });
+    if (LadoTela.perguntar(workingData, _de.decision && _de.decision.perguntasLado, _aposOlho)) return;
+    await _reinjetar();
   } catch (err) {
     console.error('[Dilatacao] Falha ao cancelar/reprocessar:', err);
     if (_sessao !== _sessaoConsulta) return;

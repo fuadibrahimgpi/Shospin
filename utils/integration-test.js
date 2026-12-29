@@ -3569,7 +3569,8 @@ test('[LADO-GRUPO-A] achado de exame sem prova: não grava AO nem palpite, pergu
     expect(d.clonedAIResponse.dados.conduta).toBe('Drenagem de calázio');
     expect(d.perguntasLado.map(p => p.id)).toEqual(['calazio']);
     expect(d.perguntasLado[0].campos.map(c => c.campo).sort()).toEqual(['conduta', 'diagnostico', 'queixa_principal']);
-    expect(d.avisos.filter(a => a.includes('confirme o olho')).length).toBe(1);
+    // A tela pergunta: não há aviso repetido no banner.
+    expect(d.avisos.filter(a => a.includes('confirme o olho')).length).toBe(0);
     const r = DecisionEngine.aplicarLado(d.clonedAIResponse.dados, d.perguntasLado[0], 'OE');
     expect(r.naoAplicados).toEqual([]);
     expect(r.dados.conduta).toBe('Drenagem de calázio OE');
@@ -3636,12 +3637,13 @@ test('[LADO-REGRA-UNICA] achado de exame só completa com nome, um lado e nenhum
   expect(caso('calazio nos dois olhos', [e('calazio nos dois olhos', 'AO')]).clonedAIResponse.dados.diagnostico).toBe('H001 - Calázio AO');
 });
 
-test('[LADO-ESCRITO] lado escrito igual à entrada clara cala; trecho inexistente ou oposto pergunta', () => {
+test('[LADO-ESCRITO] lado escrito igual à entrada clara cala; só trecho inexistente pergunta', () => {
   const dados = { diagnostico: 'H001 - Calázio OE' };
   const fala = 'o direito ja foi operado de catarata o esquerdo agora esta com um calazio';
   expect(_perguntas(dados, fala, [_lado('calázio', 'OE', 'o esquerdo agora esta com um calazio')])).toBe('nenhuma');
   expect(_perguntas(dados, fala, [_lado('calázio', 'OE', 'calazio enorme na palpebra esquerda')])).toContain('calazio:');
-  expect(_perguntas(dados, fala, [_lado('calázio', 'OE', 'o direito ja foi operado')])).toContain('calazio:');
+  // Com o trecho na fala, o conteúdo dele não se reconfere (2026-12-29).
+  expect(_perguntas(dados, fala, [_lado('calázio', 'OE', 'o direito ja foi operado')])).toBe('nenhuma');
 });
 
 test('[LADO-LENTE] pseudofacia e cirurgia de catarata nunca perguntam', () => {
@@ -3667,14 +3669,11 @@ test('[LADO-R2-COMPLETA] dois achados no trecho ou o outro olho sem nome: pergun
   }
 });
 
-test('[LADO-R2-DESMENTIDO] lado escrito negado ou corrigido junto do trecho, com o outro citado: pergunta', () => {
+test('[LADO-R2-DESMENTIDO] lado igual à entrada clara não se reconfere; entrada diferente pergunta', () => {
   const dados = { diagnostico: 'H001 - Calázio OD' };
-  const q = (fala, trecho) => _perguntas(dados, fala, [_lado('calázio', 'OD', trecho)]);
-  expect(q('o calazio nao e no olho direito e no esquerdo', 'o calazio nao e no olho direito')).toBe('calazio:fala_oposta:OE');
-  expect(q('o calazio e no olho direito. falei errado, e no esquerdo', 'o calazio e no olho direito')).toBe('calazio:fala_oposta:OE');
-  expect(q('o calazio e no olho direito, minto, no outro', 'o calazio e no olho direito')).toBe('calazio:fala_oposta:null');
-  expect(q('calazio no olho direito, nao e no esquerdo', 'calazio no olho direito')).toBe('nenhuma');
-  expect(q('calazio no olho direito nao doi. o esquerdo esta bom', 'calazio no olho direito')).toBe('nenhuma');
+  const q = (lado, fala) => _perguntas(dados, fala, [_lado('calázio', lado, fala)]);
+  expect(q('OD', 'o calazio e no olho direito. falei errado, e no esquerdo')).toBe('nenhuma');
+  expect(q('OE', 'o calazio nao e no olho direito e no esquerdo')).toBe('calazio:fala_oposta:OE');
 });
 
 test('[LADO-R2-CONDUTA] conduta sem lado próprio não gera aviso; vitrectomia não vira achado do vítreo', () => {
@@ -3683,9 +3682,109 @@ test('[LADO-R2-CONDUTA] conduta sem lado próprio não gera aviso; vitrectomia n
   const v = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'H353 - Buraco macular OD', conduta: 'Vitrectomia OE' } },
     'buraco macular no olho direito', [_lado('buraco macular', 'OD', 'buraco macular no olho direito', 'clara', ['diagnostico', 'conduta'])]);
   expect(v.avisos.join(' ')).not.toContain('vítreo');
-  expect(v.avisos.join(' ')).toContain('Vitrectomia');
+  // Procedimento no olho oposto, ligado ao achado pelo modelo: pergunta.
   expect(v.perguntasLado.map(p => p.id)).toEqual(['macula']);
   expect(v.clonedAIResponse.dados.conduta).toContain('Vitrectomia OE');
+});
+
+// Respostas copiadas do teste com o Gemini real (falas fictícias), 2026-12-29.
+const _LADO_REAIS = {
+  c03: ["Minha vista está nublada faz tempo. A senhora tem catarata nos dois olhos. No direito está um pouco mais adiantada. No esquerdo está no começo. Vamos pedir os exames para operar. Primeiro a gente faz o direito.",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Visão nublada de longa data", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H259 - Catarata senil NE OD\nH250 - Catarata senil incipiente OE", "conduta": "Explicado catarata bilateral (mais avançada em OD e inicial em OE) com indicação cirúrgica iniciando por OD\nSolicitar exame complementar (não especificado na consulta)", "biomicroscopia": "OD: olho calmo, córnea transparente, câmara anterior formada, pupila regular e reagente, catarata\nOE: olho calmo, córnea transparente, câmara anterior formada, pupila regular e reagente, catarata incipiente"}, "lados": [{"achado": "catarata", "campos": ["diagnostico", "biomicroscopia"], "lado": "AO", "certeza": "clara", "contexto": "atual", "trecho": "catarata nos dois olhos"}, {"achado": "cirurgia de catarata", "campos": ["conduta"], "lado": "OD", "certeza": "clara", "contexto": "atual", "trecho": "Primeiro a gente faz o direito."}]}],
+  c05: ["Eu estava esmerilhando um ferro e caiu uma fagulha. Qual olho? O direito. O esquerdo eu tampei na hora. Tem um corpo estranho na córnea, vou tirar agora. Depois vai usar o colírio antibiótico por sete dias.",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Traumatismo ocular OD por fagulha de ferro ao esmerilhar", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "T150 - Corpo estranho na córnea OD", "conduta": "Remoção de corpo estranho corneano OD", "tratamento": "Colírio antibiótico OD por 7 dias", "biomicroscopia": "OD: corpo estranho na córnea; demais regiões da córnea transparentes, câmara anterior formada, pupila regular e reagente, cristalino transparente\nOE: olho calmo, córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "corpo estranho na córnea", "campos": ["retorno", "diagnostico", "conduta", "tratamento", "biomicroscopia"], "lado": "OD", "certeza": "clara", "contexto": "atual", "trecho": "Qual olho? O direito."}]}],
+  c06: ["a palpebra de cima do olho direito inchou no esquerdo só coça um pouco isso é um tersol e a senhora tem blefa rite também compressa morna e limpeza com xampu neutro volta se não melhorar",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Edema na pálpebra superior do olho direito e prurido leve no olho esquerdo", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H000 - Hordéolo OD\nH010 - Blefarite AO", "conduta": "Explicado diagnóstico de hordéolo e blefarite\nRetorno se não houver melhora", "tratamento": "Compressa morna\nHigiene palpebral com shampoo neutro", "biomicroscopia": "OD: hiperemia e espessamento da margem palpebral, telangiectasias e disfunção de glândulas de meibômio; edema palpebral superior compatível com hordéolo; córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente\nOE: hiperemia e espessamento da margem palpebral, telangiectasias e disfunção de glândulas de meibômio; córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "hordéolo", "campos": ["retorno", "diagnostico", "biomicroscopia"], "lado": "OD", "certeza": "clara", "contexto": "atual", "trecho": "a palpebra de cima do olho direito inchou"}, {"achado": "prurido ocular", "campos": ["retorno"], "lado": "OE", "certeza": "clara", "contexto": "atual", "trecho": "no esquerdo só coça um pouco"}, {"achado": "blefarite", "campos": ["diagnostico", "biomicroscopia"], "lado": "AO", "certeza": "clara", "contexto": "atual", "trecho": "a senhora tem blefa rite também"}]}],
+  c14: ["dormi de lente de contato e acordei assim o olho esquerdo dói muito e não aguento claridade o direito não sente nada há uma úlcera na córnia suspenda a lente nos dois olhos colirio de hora em hora e volta amanhã",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Dor intensa e fotofobia em OE após dormir com lente de contato.", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H160 - Úlcera de córnea OE", "conduta": "Orientado suspender uso de lentes de contato AO\nRetorno 1 dia", "tratamento": "Medicação ocular prescrita de hora em hora", "biomicroscopia": "OD: olho calmo, córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente\nOE: úlcera de córnea; córnea transparente nas demais regiões, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "úlcera de córnea", "campos": ["diagnostico", "biomicroscopia"], "lado": "OE", "certeza": "clara", "contexto": "atual", "trecho": "o olho esquerdo dói muito e não aguento claridade o direito não sente nada"}, {"achado": "suspensão de lente de contato", "campos": ["conduta"], "lado": "AO", "certeza": "clara", "contexto": "atual", "trecho": "suspenda a lente nos dois olhos"}]}],
+  d02: ["É no olho esquerdo, doutor. Não, desculpa, eu troquei. É o direito que tem a carne crescida. Deixa eu olhar. Confirmado, pterígio. Vamos programar a retirada.",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Queixa de tecido elevado ('carne crescida') em olho direito", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H110 - Pterígio OD", "conduta": "Programação cirúrgica: exérese de pterígio OD", "biomicroscopia": "OD: pterígio; córnea transparente nas demais regiões, câmara anterior formada, pupila regular e reagente, cristalino transparente\nOE: olho calmo, córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "pterígio", "campos": ["diagnostico", "biomicroscopia", "conduta"], "lado": "OD", "certeza": "clara", "contexto": "atual", "trecho": "É o direito que tem a carne crescida."}]}],
+  d04: ["Operei catarata do olho direito há cinco anos. Ficou ótimo. Agora o outro está do mesmo jeito que aquele estava. Sim, o esquerdo já tem catarata. A lente do direito está bem posicionada. Vamos pedir os exames para operar.",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Refere alteração visual em OE semelhante ao quadro prévio de catarata em OD", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "Z961 - Presença de lente intra-ocular OD\nH269 - Catarata NE OE", "conduta": "Solicitar exame complementar (não especificado na consulta)\nIndicada cirurgia de catarata OE", "biomicroscopia": "OD: olho calmo, córnea transparente, câmara anterior formada, pupila regular e reagente, pseudofacia, LIO transparente e bem posicionada\nOE: olho calmo, córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "pseudofacia", "campos": ["diagnostico", "biomicroscopia"], "lado": "OD", "certeza": "clara", "contexto": "atual", "trecho": "A lente do direito está bem posicionada."}, {"achado": "catarata", "campos": ["retorno", "diagnostico", "conduta", "biomicroscopia"], "lado": "OE", "certeza": "clara", "contexto": "atual", "trecho": "Sim, o esquerdo já tem catarata."}]}],
+  d05: ["eu vi uns clarões fiz um ultrassom em outra clínica e falaram do olho direito mas quem vê o clarão é o esquerdo dilatei os dois o direito tá sem nada no esquerdo há uma rasgadura na retina e precisa de laser hoje",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Fotopsias (clarões) em OE; refere ultrassom ocular prévio realizado em outra clínica com menção ao OD", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H333 - Ruptura da retina sem descolamento OE", "conduta": "Fotocoagulação a laser em retina OE hoje", "fundoscopia": "FUNDOSCOPIA INDIRETA:\nOD: fundo sem alterações, retina aplicada, mácula em bom aspecto, padrão vascular preservado, escavação fisiológica\nOE: rasgadura retiniana; retina aplicada, mácula em bom aspecto, padrão vascular preservado, escavação fisiológica"}, "lados": [{"achado": "clarões (fotopsias)", "campos": ["retorno"], "lado": "OE", "certeza": "clara", "contexto": "atual", "trecho": "quem vê o clarão é o esquerdo"}, {"achado": "ultrassom ocular prévio", "campos": ["retorno"], "lado": "OD", "certeza": "clara", "contexto": "antecedente", "trecho": "falaram do olho direito"}, {"achado": "rasgadura na retina", "campos": ["diagnostico", "fundoscopia", "conduta"], "lado": "OE", "certeza": "clara", "contexto": "atual", "trecho": "no esquerdo há uma rasgadura na retina e precisa de laser hoje"}]}],
+  d07: ["a senhora veio por causa de qual olho o direito eu não tenho queixa é o outro que arde e tem uma carne osidade vamos ver é um terígio grau dois lubrificanti e óculos de sol",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Ardência e carnosidade em OE", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H110 - Pterígio OE", "conduta": "Orientado uso de óculos de sol", "tratamento": "Carmelose sódica ou hialuronato de sódio", "biomicroscopia": "OD: olho calmo, córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente\nOE: pterígio grau II; córnea transparente nas demais regiões, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "pterígio", "campos": ["retorno", "biomicroscopia", "diagnostico"], "lado": "OE", "certeza": "clara", "contexto": "atual", "trecho": "o direito eu não tenho queixa é o outro"}]}],
+  d08: ["Ontem eu cocei o olho direito e achei que era dali. Hoje vi que o incômodo é do lado esquerdo. Parece que tem areia. Virando a pálpebra do olho esquerdo achei um cisco. Já removi. O direito não tem nada.",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Incômodo e sensação de areia em OE; refere ter coçado OD ontem.", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "T151 - Corpo estranho no saco conjuntival OE", "biomicroscopia": "OD: olho calmo, córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente\nOE: corpo estranho em conjuntiva tarsal removido após eversão palpebral; córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "corpo estranho no saco conjuntival", "campos": ["retorno", "diagnostico", "biomicroscopia"], "lado": "OE", "certeza": "clara", "contexto": "atual", "trecho": "Virando a pálpebra do olho esquerdo achei um cisco"}]}],
+  d10: ["São duas coisas hoje. Essa pele crescendo é no olho direito. E o caroço dolorido é no esquerdo. O primeiro é um pterígio. O segundo é um terçol. Vamos tratar o terçol antes de pensar em cirurgia.",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Pele crescendo em olho direito e caroço dolorido em olho esquerdo", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H110 - Pterígio OD\nH000 - Hordéolo OE", "conduta": "Explicado diagnóstico de pterígio OD e hordéolo OE, com indicação de tratar o hordéolo antes de avaliar cirurgia para o pterígio", "biomicroscopia": "OD: pterígio; córnea transparente nas demais regiões, câmara anterior formada, pupila regular e reagente, cristalino transparente\nOE: hordéolo palpebral; córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "pterígio", "campos": ["diagnostico", "biomicroscopia"], "lado": "OD", "certeza": "clara", "contexto": "atual", "trecho": "Essa pele crescendo é no olho direito."}, {"achado": "hordéolo", "campos": ["diagnostico", "biomicroscopia"], "lado": "OE", "certeza": "clara", "contexto": "atual", "trecho": "E o caroço dolorido é no esquerdo."}]}],
+  d11: ["o oculista antigo disse que era só no olho direito olhando a topografia de agora o ceratocone tá nos dois no esquerdo é mais leve no direito é mais avançado não coce os olhos vamos avaliar o cross link",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Avaliação de ceratocone; refere diagnóstico prévio apenas em OD", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H186 - Ceratocone AO", "conduta": "Explicado ceratocone bilateral, mais avançado em OD e mais leve em OE, com avaliação para crosslinking\nOrientado evitar coçar os olhos"}, "lados": [{"achado": "ceratocone", "campos": ["diagnostico"], "lado": "AO", "certeza": "clara", "contexto": "atual", "trecho": "o ceratocone tá nos dois"}, {"achado": "ceratocone prévio", "campos": ["retorno"], "lado": "OD", "certeza": "clara", "contexto": "antecedente", "trecho": "o oculista antigo disse que era só no olho direito"}]}],
+  d15: ["vou anotar calasio no olho direito não doutor é nesse aqui ah sim desculpe é no olho esquerdo o direito não tem caroço nenhum tá endurecido e sem dor vamos fazer a drenagem",
+    {"tipo_consulta": "retorno", "dados": {"medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H001 - Calázio OE", "conduta": "Drenagem de calázio OE", "biomicroscopia": "OD: olho calmo, córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente\nOE: nódulo palpebral endurecido e indolor (calázio); córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "calázio", "campos": ["diagnostico", "biomicroscopia", "conduta"], "lado": "OE", "certeza": "clara", "contexto": "atual", "trecho": "é no olho esquerdo"}]}],
+  a01: ["Tem uma pele crescendo no olho. Qual olho, o direito ou o esquerdo? Ah, agora o senhor me pegou. Vamos examinar. É um pterígio pequeno. Lubrificante quando arder.",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Pele crescendo no olho", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H110 - Pterígio - confirmar olho", "tratamento": "Carmelose sódica ou hialuronato de sódio quando arder", "biomicroscopia": "[CONFIRMAR OLHO AFETADO] pterígio pequeno; córnea transparente nas demais regiões, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "pterígio", "campos": ["biomicroscopia", "diagnostico"], "lado": null, "certeza": "duvida", "contexto": "atual", "trecho": "Qual olho, o direito ou o esquerdo? Ah, agora o senhor me pegou."}]}],
+  a02: ["às vezes é no olho direito às vezes no esquerdo hoje tá inchado deixa eu ver é um tersol compressa morna volta se piorar",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Edema palpebral hoje; refere episódios prévios alternando entre olho direito e olho esquerdo", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H000 - Hordéolo - confirmar olho", "conduta": "Retorno se piora", "tratamento": "Compressa morna", "biomicroscopia": "[CONFIRMAR OLHO AFETADO] edema palpebral localizado compatível com hordéolo; córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "hordéolo", "campos": ["diagnostico", "biomicroscopia"], "lado": null, "certeza": "duvida", "contexto": "atual", "trecho": "às vezes é no olho direito às vezes no esquerdo hoje tá inchado"}]}],
+  a04: ["entrou um cisco no serviço tá aqui ó nesse olho olha pra cima achei o corpo estranho e já tirei pingue o colirio por cinco dias use óculos de proteção",
+    {"tipo_consulta": "retorno", "dados": {"retorno": "Entrada de corpo estranho ocular durante o trabalho", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "T159 - Corpo estranho em parte externa do olho - confirmar olho", "conduta": "Orientado uso de óculos de proteção", "tratamento": "Medicação ocular prescrita por 5 dias", "biomicroscopia": "[CONFIRMAR OLHO AFETADO] Corpo estranho em superfície ocular removido durante o exame; córnea transparente, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "corpo estranho ocular", "campos": ["biomicroscopia", "diagnostico"], "lado": null, "certeza": "duvida", "contexto": "atual", "trecho": "tá aqui ó nesse olho"}]}]
+};
+const _real = id => _decidir(JSON.parse(JSON.stringify(_LADO_REAIS[id][1])), _LADO_REAIS[id][0]);
+
+test('[LADO-REAL-1] lado escrito com entrada clara: nenhuma pergunta nem aviso de divergência', () => {
+  for (const id of ['c03', 'c05', 'c06', 'c14', 'd02', 'd04', 'd05', 'd07', 'd08', 'd10', 'd11', 'd15']) {
+    const d = _real(id);
+    const ruins = d.avisos.filter(a => /confirme o olho|fala sugere|lados diferentes/.test(a));
+    expect(`${id} ${d.perguntasLado.map(p => p.id).join()} ${ruins.join()}`).toBe(`${id}  `);
+  }
+});
+
+test('[LADO-REAL-2] marcador com dúvida continua perguntando', () => {
+  for (const id of ['a01', 'a02', 'a04']) expect(`${id} ${_real(id).perguntasLado.length}`).toBe(`${id} 1`);
+});
+
+test('[LADO-REAL-3] aplicarLado não troca o lado de outro achado na mesma linha', () => {
+  const dados = { diagnostico: 'H000 - Hordéolo OE', conduta: 'Tratar o terçol OE antes da carne no OD' };
+  const r = DecisionEngine.aplicarLado(dados, { campos: [{ campo: 'conduta', linha: dados.conduta, ladoEscrito: 'AO' }] }, 'OD');
+  expect(r.naoAplicados).toEqual(['conduta']);
+  expect(r.dados.conduta).toBe(dados.conduta);
+});
+
+test('[LADO-OPOSTO] conduta ligada ao achado só no olho oposto pergunta; dois lados, sem lado ou outro achado cala', () => {
+  const e = _lado('buraco macular', 'OD', 'buraco macular no olho direito', 'clara', ['diagnostico', 'conduta']);
+  const q = (conduta, extra) => _perguntas({ diagnostico: 'H353 - Buraco macular OD', conduta }, 'buraco macular no olho direito e terçol no esquerdo', [e].concat(extra || []));
+  expect(q('Vitrectomia OE')).toBe('macula:campos_divergem:null');
+  for (const c of ['Vitrectomia OD', 'Vitrectomia AO', 'Vitrectomia', 'Vitrectomia OD\nAcompanhar OE']) expect(`${c} ${q(c)}`).toBe(`${c} nenhuma`);
+  expect(q('Drenar terçol OE', [_lado('terçol', 'OE', 'terçol no esquerdo', 'clara', ['conduta'])])).toBe('nenhuma');
+});
+
+test('[LADO-DOIS-NA-LINHA] c25 real: linhas OD e OE = AO; achado vizinho não herda lado', () => {
+  const resposta = {"tipo_consulta": "retorno", "dados": {"retorno": "Caroço na pálpebra direita e lesão conjuntival ('carninha') em ambos os olhos", "medicacoes_em_uso": "Nega uso de medicações oculares", "diagnostico": "H001 - Calázio OD\nH110 - Pterígio AO", "conduta": "Drenagem de calázio OD\nConduta expectante para pterígio AO", "tratamento": "Carmelose sódica ou hialuronato de sódio AO", "biomicroscopia": "OD: calázio palpebral, pterígio pequeno; córnea transparente nas demais regiões, câmara anterior formada, pupila regular e reagente, cristalino transparente\nOE: pterígio pequeno; córnea transparente nas demais regiões, câmara anterior formada, pupila regular e reagente, cristalino transparente"}, "lados": [{"achado": "calázio", "campos": ["diagnostico", "biomicroscopia", "conduta"], "lado": "OD", "certeza": "clara", "contexto": "atual", "trecho": "Aqui na pálpebra direita. É um calázio."}, {"achado": "pterígio", "campos": ["diagnostico", "biomicroscopia", "conduta"], "lado": "AO", "certeza": "clara", "contexto": "atual", "trecho": "Os dois têm pterígio pequeno."}, {"achado": "lubrificante ocular", "campos": ["tratamento"], "lado": "AO", "certeza": "clara", "contexto": "atual", "trecho": "Lubrificante para os dois."}]};
+  const fala = "Dois assuntos, doutor. Primeiro o caroço. Está onde? Aqui na pálpebra direita. É um calázio. E o segundo? Essa carninha nos dois olhos. Os dois têm pterígio pequeno. O calázio a gente drena na sexta. O pterígio só observa. Lubrificante para os dois.";
+  const d = _decidir(JSON.parse(JSON.stringify(resposta)), fala);
+  expect(d.perguntasLado).toEqual([]);
+  // Entrada OD com o achado nas duas linhas é divergência.
+  const errado = JSON.parse(JSON.stringify(resposta));
+  Object.assign(errado.lados[1], { lado: 'OD' });
+  expect(_decidir(errado, fala).perguntasLado.map(p => p.id)).toEqual(['pterigio']);
+});
+
+test('[LADO-FECHO] conduta que nomeia o achado, comparação, cabeçalho e dois achados na linha', () => {
+  const cz = _lado('calázio', 'OD', 'calazio no olho direito', 'clara', ['diagnostico']);
+  expect(_perguntas({ diagnostico: 'H001 - Calázio OD', conduta: 'Drenagem de calázio OE' }, 'calazio no olho direito', [cz])).toBe('calazio:campos_divergem:null');
+  const pt = _lado('ptose', 'OE', 'ptose do lado esquerdo', 'clara', ['diagnostico', 'biomicroscopia']);
+  for (const ref of ['abaixo do OD', 'em relação ao OD', 'pior que OD']) {
+    expect(_perguntas({ diagnostico: 'H024 - Ptose OE', biomicroscopia: `OE: ptose, margem 2 mm ${ref}` }, 'ptose do lado esquerdo', [pt])).toBe('nenhuma');
+  }
+  const h = _decidir({ dados: { fundoscopia: 'FUNDOSCOPIA INDIRETA:\nOD: visualização prejudicada\nOE: fundo sem alterações' } },
+    'o fundo do esquerdo ta normal e no direito mal consigo ver', [_lado('visualização de fundo', 'OD', 'no direito mal consigo ver', 'clara', ['fundoscopia'])]);
+  expect(h.avisos.join(' ')).not.toContain('FUNDOSCOPIA');
+  const dois = [_lado('pterígio', 'OD', 'pterigio no olho direito'), _lado('calázio', 'OE', 'calazio no olho esquerdo')];
+  const fala = 'pterigio no olho direito e calazio no olho esquerdo';
+  expect(_perguntas({ diagnostico: 'H110 - Pterígio OD, H001 - Calázio OE' }, fala, dois)).toBe('nenhuma');
+  expect(_perguntas({ diagnostico: 'H110 - Pterígio OE, H001 - Calázio OD' }, fala, dois)).toContain('pterigio:');
+});
+
+test('[LADO-TRECHO] a pergunta traz a citação literal ou palavras inteiras com reticências', () => {
+  const fala = 'Então, dona Fulana, olhando aqui na lâmpada, é um calázio na pálpebra direita, tudo bem? Vamos acompanhar com calma por um mês inteiro.';
+  const d = _decidir({ dados: { diagnostico: 'H001 - Calázio OE' } }, fala, [_lado('calázio', 'OD', 'é um calázio na pálpebra direita')]);
+  expect(d.perguntasLado[0].trecho).toBe('é um calázio na pálpebra direita');
+  expect(d.avisos.join(' ')).not.toContain('confirme o olho');
+  const t = _decidir({ dados: { diagnostico: 'H001 - Calázio OE' } }, fala, []).perguntasLado[0].trecho;
+  expect(t.startsWith('… ') && t.endsWith(' …')).toBe(true);
+  const palavras = fala.split(/\s+/);
+  expect(t.slice(2, -2).split(/\s+/).every(p => palavras.includes(p))).toBe(true);
 });
 
 test('[LADO-ANAMNESE-1] trauma na face direita com lado claro: preenche OD e avisa', () => {
@@ -3925,7 +4024,7 @@ test('[LADO-ESTR-1] trecho com os dois lados não completa; com lado já escrito
   // Prova incompleta em achado de exame: confirma, mesmo com o lado igual (2026-12-29).
   // Lado escrito igual à entrada clara cala, mesmo com os dois olhos ditos (2026-12-29).
   expect(_perguntas({ diagnostico: 'H110 - Pterígio OD' }, fala, e)).toBe('nenhuma');
-  expect(_perguntas({ diagnostico: 'H110 - Pterígio OE' }, fala, e)).toBe('pterigio:fala_dois:null');
+  expect(_perguntas({ diagnostico: 'H110 - Pterígio OE' }, fala, e)).toBe('pterigio:fala_oposta:OD');
 });
 
 test('[LADO-ESTR-2] o mesmo trecho em dois achados só vale para o que ele nomeia', () => {

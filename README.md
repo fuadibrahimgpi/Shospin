@@ -53,6 +53,7 @@ OCT ──► Gemini (laudo) ──► alertas ──► injeção no campo OCT
 | Background | `src/background.js` | abre o painel (um só) e repassa os atalhos |
 | Fila de dilatação | `scripts/dilatacao-pausas.js` | guarda a consulta de quem está dilatando |
 | Consultas guardadas | `scripts/consultas-guardadas.js`, `scripts/sidepanel-consultas.js` | guardam a consulta até ela entrar no prontuário e separam uma consulta da outra |
+| Qual é o olho | `scripts/sidepanel-lado.js` | quando o olho de um achado de exame não ficou claro, segura a injeção e pergunta OD, OE ou AO |
 | Chamada ao Gemini | `src/ApiService.js` | repetição com espera crescente, limite de 30 pedidos por minuto e 200 por hora |
 | Configuração do Gemini | `config/gemini.js` | modelo, endereço e chave num lugar só; a chave vai no cabeçalho e fica só neste navegador |
 

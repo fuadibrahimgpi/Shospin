@@ -595,6 +595,15 @@ async function injectAll(force = false) {
     }
   }
 
+  // Olho ainda sem resposta: injeção automática (câmera) leva só os exames.
+  if (!force && audioData?.lado_pendente) {
+    if (!cameraData || cameraDataInjected) {
+      _setRunningState(false);
+      throw new Error('Olho a confirmar');
+    }
+    skipAudioDueToError = true;
+  }
+
   // (Guard de dilatação removido — agora injetamos todos os dados coletados imediatamente)
 
   // 1. Buscar aba do SHOSP
@@ -921,6 +930,11 @@ async function injectAll(force = false) {
     }
   }
 
+  // Olho sem resposta: nada do áudio entra, nem o exame. Lido aqui, depois das
+  // esperas: a análise pode ter terminado no meio desta injeção.
+  const _ladoRetido = !force && !!audioData?.lado_pendente;
+  if (_ladoRetido) combinedData.examesNormais = null;
+
   // Áudio
   if (temAudio) {
     const tipo = audioData.tipo_consulta;
@@ -1047,6 +1061,7 @@ async function injectAll(force = false) {
 
   if (injectResp.success) {
     if (combinedData.audio) {
+      if (audioData?.lado_pendente) LadoTela.injetadoSemResposta();
       await _concluirGuardada();
       _avisarExameContraditorio(_dxAnterior, _dxPosterior, combinedData.examesNormais);
     }
@@ -1162,7 +1177,9 @@ async function injectAll(force = false) {
 
       // CIDs a mesclar: os do OCR desta passada OU, numa passada de áudio, os CIDs
       // refrativos pendentes de uma passada de câmera anterior do mesmo paciente.
-      const cidsToMerge = ocrCids.length
+      // Olho sem resposta: o campo ainda tem o diagnóstico do áudio; os CIDs do
+      // ticket ficam pendentes e entram junto com ele.
+      const cidsToMerge = _ladoRetido ? [] : ocrCids.length
         ? ocrCids
         : (combinedData.audio && _pendingOcrRefracaoCids.length ? [..._pendingOcrRefracaoCids] : []);
 
@@ -1355,6 +1372,7 @@ function clearAll(options = { clearAudio: true, clearCamera: true }) {
 
     // ── 1. Resetar dados ──
     if (clearAudio) {
+      if (typeof LadoTela !== 'undefined') LadoTela.fechar();
       audioData = null;
       audioDataInjected = false;
     }

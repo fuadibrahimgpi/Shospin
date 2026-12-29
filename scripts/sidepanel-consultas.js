@@ -127,6 +127,8 @@ function _abrirNovaConsulta() {
       cidsRefracao: [..._pendingOcrRefracaoCids], exameNormal: { ..._exameNormalInjetado },
     },
   };
+  // Pergunta de olho sem resposta é da consulta anterior: sai com o dado dela.
+  if (typeof LadoTela !== 'undefined') LadoTela.descartar();
   _sessaoConsulta++;
   _consultaAtual = null;
   injectAll._cidPendente = false;
@@ -208,7 +210,8 @@ function mostrarAvisoConsulta(id, texto, acoes) {
 }
 
 function limparAvisosConsulta() {
-  for (const id of ['exameContraditorio', 'cidsNaoLancados', 'consultaPerdida', 'pausaNaoGuardada']) {
+  for (const id of ['exameContraditorio', 'cidsNaoLancados', 'consultaPerdida', 'pausaNaoGuardada',
+    'ladoFechado', 'ladoAjuste', 'ladoNaoConfirmado']) {
     const el = document.getElementById(id);
     if (el) el.remove();
   }
@@ -262,6 +265,9 @@ async function renderConsultasGuardadas() {
   catch (e) { console.error('[Consultas] Lista não carregada:', e && e.message); }
   // A consulta em análise agora já tem o indicador próprio.
   lista = lista.filter(c => !(_consultaAtual && c.id === _consultaAtual.id && _consultasEmVoo.has(c.id)));
+  // A que espera o olho já tem a própria tela no alto do painel.
+  const aguardaOlho = typeof LadoTela !== 'undefined' ? LadoTela.consultaPendente() : null;
+  lista = lista.filter(c => c.id !== aguardaOlho);
   consultasGuardadasContainer.textContent = '';
   consultasGuardadasContainer.classList.toggle('hidden', !lista.length);
   for (const c of lista.reverse()) consultasGuardadasContainer.appendChild(_linhaConsultaGuardada(c));

@@ -195,6 +195,174 @@ teste('[RECEITA-4] olho irritado: só vai ao SHOSP quando a gravação para; fal
   ok(saidas() === 2 && !p.botao('Tentar de novo'), 'a nova tentativa não funcionou');
 });
 
+// ── QUAL É O OLHO: TELA DE UM CLIQUE (itens 5 e 41) ──────────────────────────
+
+const FALA_CAL = 'o senhor tem um calazio. vamos drenar o calazio. muito obrigado tchau';
+const calazio = (extra = {}) => ({ tipo_consulta: 'retorno', dados: {
+  retorno: 'Calázio em pálpebra', diagnostico: 'H001 - Calázio', conduta: 'Drenagem de calázio', tratamento: null, ...extra } });
+const tela = (p) => p.els.ladoContainer;
+const aberta = (p) => !!tela(p) && tela(p).filhos.length > 0 && !tela(p).classList.contains('hidden');
+const clicar = async (p, i, lado) => {
+  const linha = tela(p).filhos[i + 1].filhos[2];
+  await linha.filhos.find(b => b.textContent.startsWith(lado)).clicar();
+  await espera(150);
+};
+const perguntando = async (p, resp = calazio(), fala = FALA_CAL, flags = {}) => {
+  await p.gravar(); await p.parar(fala, flags);
+  p.analises[p.analises.length - 1].ok(resp);
+  await espera(150);
+};
+const audios = (p) => p.injecoes().filter(m => m.data.audio);
+
+teste('[LADO-TELA-1] com pergunta a injeção espera; um clique preenche e injeta sozinho', async () => {
+  const p = montarPainel();
+  await perguntando(p);
+  await espera(800);
+  ok(aberta(p) && p.injecoes().length === 0, 'não esperou o olho');
+  ok(/Calázio/i.test(tela(p).textContent) && /O olho não foi dito|calazio/.test(tela(p).textContent), tela(p).textContent);
+  ok(!/provável/.test(tela(p).textContent), 'sugeriu sem base');
+  ok(p.guardadas().length === 1 && p.guardadas()[0].situacao === 'pendente' && !p.botao('Analisar de novo'), 'guardada: ' + JSON.stringify(p.guardadas()));
+  await clicar(p, 0, 'OE');
+  await espera(1500);
+  ok(!aberta(p), 'a tela ficou');
+  const a = audios(p);
+  ok(a.length === 1 && /Calázio OE/.test(a[0].data.audio.diagnostico) && /OE/.test(a[0].data.audio.conduta), JSON.stringify(a));
+  ok(p.guardadas().length === 0, 'continuou guardada');
+});
+
+teste('[LADO-TELA-2] sem pergunta o fluxo é o de sempre, sem tela', async () => {
+  const p = montarPainel();
+  await perguntando(p, resposta('Rotina', 'H521 - Miopia'), FALA_B);
+  ok(!aberta(p) && p.injecoes().length === 1, 'não injetou direto');
+});
+
+teste('[LADO-TELA-3] duas perguntas: dá para trocar a resposta enquanto falta a outra', async () => {
+  const p = montarPainel();
+  await perguntando(p, calazio({ diagnostico: 'H001 - Calázio\nH110 - Pterígio', conduta: 'Retorno em um ano' }),
+    'o senhor tem um calazio e um pterigio. retorno em um ano. muito obrigado tchau');
+  ok(tela(p).filhos.length === 3, 'perguntas: ' + tela(p).textContent);
+  await clicar(p, 0, 'OD');
+  await clicar(p, 0, 'AO');
+  ok(aberta(p) && p.injecoes().length === 0, 'aplicou antes da última');
+  await clicar(p, 1, 'OE');
+  await espera(1500);
+  const dx = audios(p)[0].data.audio.diagnostico.split('\n');
+  ok(dx.length === 2 && dx.some(l => / AO$/.test(l)) && dx.some(l => / OE$/.test(l)) && !dx.some(l => / OD$/.test(l)), dx.join('|'));
+});
+
+teste('[LADO-TELA-4] outra gravação antes de responder: a tela some, os campos saem e nada é injetado', async () => {
+  const p = montarPainel();
+  await perguntando(p);
+  await p.gravar();
+  ok(!aberta(p) && p.run('audioData') === null && p.els.diagnosticoRetornoField.value === '' && p.els.condutaRetornoField.value === '', 'sobrou dado');
+  ok(p.injecoes().length === 0 && p.guardadas().length === 1 && p.botao('Analisar de novo'), 'não ficou guardada');
+});
+
+teste('[LADO-TELA-5] Limpar fecha a pergunta e a consulta continua guardada', async () => {
+  const p = montarPainel();
+  await perguntando(p);
+  await p.els.clearBtn.clicar(); await espera(150);
+  ok(!aberta(p) && p.injecoes().length === 0 && p.botao('Analisar de novo'), 'Limpar');
+});
+
+teste('[LADO-TELA-6] ficha aberta mudou antes do clique: nada é injetado', async () => {
+  const p = montarPainel();
+  await perguntando(p);
+  p.run("chrome.tabs.query = async () => [{ id: 2, url: 'https://sistema.shosp.com.br/', title: 'outra ficha', active: true }]");
+  await clicar(p, 0, 'OD');
+  await espera(900);
+  ok(!aberta(p) && p.injecoes().length === 0 && p.run('audioData') === null, 'injetou na outra ficha');
+  ok(/ficha aberta mudou/.test(p.run("document.getElementById('ladoFechado')").textContent), 'sem aviso');
+});
+
+teste('[LADO-TELA-7] Injetar manual com pergunta pendente vai como está e avisa', async () => {
+  const p = montarPainel();
+  await perguntando(p);
+  await p.els.injectAllBtn.clicar(); await espera(150);
+  ok(audios(p).length === 1 && !/O[DE]/.test(audios(p)[0].data.audio.diagnostico), JSON.stringify(audios(p)));
+  ok(!aberta(p) && /sem confirmar o olho/.test(p.run("document.getElementById('ladoNaoConfirmado')").textContent), 'sem aviso');
+});
+
+teste('[LADO-TELA-8] câmera com pergunta pendente leva só o exame; o áudio entra depois do clique', async () => {
+  const p = montarPainel();
+  await perguntando(p, calazio({ biomicroscopia: 'calázio em pálpebra superior' }));
+  p.run("cameraData = { tonometria: { od: '14', oe: '15' } }; injectAll()");
+  await espera(1200);
+  const c = p.injecoes();
+  ok(c.length === 1 && c[0].data.exames.tonometria.od === 14 && !c[0].data.audio && !c[0].data.examesNormais, 'levou áudio: ' + JSON.stringify(c));
+  ok(!p.enviadas.some(m => m.action === 'searchCid'), 'buscou CID do áudio');
+  ok(aberta(p) && /Calázio/.test(p.els.diagnosticoRetornoField.value), 'perdeu a pergunta');
+  await clicar(p, 0, 'OD');
+  await espera(1200);
+  ok(audios(p).length === 1 && /OD/.test(audios(p)[0].data.audio.diagnostico) && /OD: calázio/.test(audios(p)[0].data.examesNormais.biomicroscopia), JSON.stringify(audios(p)));
+});
+
+teste('[LADO-TELA-9] edição do médico antes do clique é mantida; linha reescrita pede ajuste à mão', async () => {
+  const p = montarPainel();
+  await perguntando(p);
+  p.els.condutaRetornoField.value = 'Drenagem de calázio\nCompressa morna digitada';
+  p.els.diagnosticoRetornoField.value = 'H001 - Calázio reescrito';
+  await clicar(p, 0, 'OE');
+  await espera(1500);
+  const a = audios(p)[0].data.audio;
+  ok(/OE/.test(a.conduta) && /Compressa morna digitada/.test(a.conduta), a.conduta);
+  ok(a.diagnostico === 'H001 - Calázio reescrito', a.diagnostico);
+  ok(/diagnóstico/.test(p.run("document.getElementById('ladoAjuste')").textContent), 'sem aviso de ajuste');
+});
+
+teste('[LADO-TELA-10] suspensa por outro motivo: pergunta junto, preenche e não injeta', async () => {
+  const p = montarPainel();
+  p.run('paradaPorSilencioSemDespedida = false');
+  await p.gravar();
+  p.run('paradaPorSilencioSemDespedida = true');
+  await p.parar(FALA_CAL);
+  p.analises[0].ok(calazio()); await espera(150);
+  ok(aberta(p), 'sem pergunta');
+  await clicar(p, 0, 'OD');
+  await espera(900);
+  ok(!aberta(p) && p.injecoes().length === 0 && /OD/.test(p.els.diagnosticoRetornoField.value), 'injetou ou não preencheu');
+  ok(/Injetar/.test(p.els.statusText.textContent), p.els.statusText.textContent);
+  await p.els.injectAllBtn.clicar(); await espera(150);
+  ok(audios(p).length === 1 && /OD/.test(audios(p)[0].data.audio.diagnostico), 'manual');
+});
+
+teste('[LADO-TELA-11] pausa de dilatação: a fase 1 só entra depois do olho e a pausa fica na fila', async () => {
+  const p = montarPainel();
+  await perguntando(p, { ...calazio(), dilatacaoDetectada: true }, FALA_CAL, { dilatacaoDetectada: true });
+  await espera(500);
+  ok(aberta(p) && p.injecoes().length === 0, 'injetou antes');
+  await clicar(p, 0, 'AO');
+  await espera(1500);
+  ok(audios(p).length === 1 && /AO/.test(audios(p)[0].data.audio.diagnostico), JSON.stringify(audios(p)));
+  const fila = p.store._shospDilatacaoPausas;
+  ok(fila.length === 1 && /AO/.test(fila[0].audio.diagnostico), 'pausa: ' + JSON.stringify(fila));
+});
+
+teste('[LADO-TELA-12] reprocessamento da dilatação: espera o clique e só então tira a pausa da fila', async () => {
+  const p = montarPainel({ _shospDilatacaoPausas: [{ id: 's', ts: Date.now(), motivo: 'dilatacao', transcript: FALA_CAL, retomar: false }] });
+  p.run('cancelarDilatacao()'); await espera(50);
+  p.analises[0].ok(calazio()); await espera(150);
+  ok(aberta(p) && p.injecoes().length === 0 && p.store._shospDilatacaoPausas.length === 1, 'não esperou');
+  await clicar(p, 0, 'OD');
+  await espera(1200);
+  ok(audios(p).length === 1 && /OD/.test(audios(p)[0].data.audio.diagnostico) && p.store._shospDilatacaoPausas.length === 0, 'não concluiu');
+});
+
+teste('[LADO-TELA-13] consulta guardada reaberta também pergunta e injeta depois do clique', async () => {
+  const p = montarPainel();
+  await p.gravar(); await p.parar(FALA_CAL);
+  await p.gravar();
+  p.analises[0].ok(calazio()); await espera(100);
+  ok(!aberta(p), 'perguntou da consulta retida durante a gravação');
+  await p.parar(FALA_B);
+  p.analises[1].ok(resposta('DADO DE B', 'H521 - Miopia')); await espera(1500);
+  await p.botao('Inserir na ficha aberta').clicar(); await espera(150);
+  ok(aberta(p) && audios(p).length === 1, 'não perguntou');
+  await clicar(p, 0, 'OE');
+  await espera(1200);
+  ok(audios(p).length === 2 && /Calázio OE/.test(audios(p)[1].data.audio.diagnostico) && p.guardadas().length === 0, JSON.stringify(audios(p)));
+});
+
 // ── TROCA DE PACIENTE ───────────────────────────────────────────────────────
 
 teste('[CONS-1] gravação nova durante a análise: nada da anterior vai ao SHOSP nem às flags da nova', async () => {
@@ -532,6 +700,8 @@ const comGatilhoNormal = async (diag, extra, fala = FALA_A) => {
   await p.run('injectExamesNormaisDirect()');
   await p.parar('exames estao normais. ' + fala);
   p.analises[0].ok(resposta('Visão embaçada OD', diag, extra)); await espera(1500);
+  // Achado de exame sem olho dito: a injeção espera o clique (LADO-TELA).
+  if (aberta(p)) { await clicar(p, 0, 'OD'); await espera(1500); }
   return { p, aviso: p.run(`document.getElementById('exameContraditorio')`) };
 };
 

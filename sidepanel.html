@@ -10,6 +10,9 @@
 
 <body>
   <div class="container">
+    <!-- Qual é o olho? (scripts/sidepanel-lado.js). Fica no alto, visível em qualquer modo. -->
+    <div id="ladoContainer" class="lado-tela hidden" role="region" aria-label="Confirmar o olho" tabindex="-1"></div>
+
     <!-- Seletor de Modo -->
     <div class="mode-selector">
       <button id="audioModeBtn" class="mode-btn active" data-mode="audio">
@@ -402,6 +405,7 @@
   <script src="scripts/sidepanel-injection.js"></script>
   <script src="scripts/sidepanel-remedio.js"></script>
   <script src="scripts/sidepanel-consultas.js"></script>
+  <script src="scripts/sidepanel-lado.js"></script>
   <script src="scripts/sidepanel-amostras.js"></script>
   <script src="scripts/sidepanel-init.js"></script>
   <script src="scripts/sidepanel-oct.js"></script>

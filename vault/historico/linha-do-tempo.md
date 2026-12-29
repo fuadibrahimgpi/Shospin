@@ -13,6 +13,7 @@ Up: [Histórico](INDEX.md) · Related: [Changelog v5.1](changelog-v5.1.md)
 
 ## 2026-12
 
+- 2026-12-29 · memória: [revisao-2026-12-29-camera-em-consulta-suspensa](../memorias/revisao-2026-12-29-camera-em-consulta-suspensa.md): Consulta suspensa para conferência deixava a câmera levar à ficha o exame do áudio e, na primeira consulta, buscar o CID do diagnóstico não conferido. Agora a câmera leva só as medidas até o médico clicar em Injetar
 - 2026-12-29 · memória: [revisao-2026-12-29-cilios-viravam-cirurgia](../memorias/revisao-2026-12-29-cilios-viravam-cirurgia.md): "Cílios" na queixa virava "cirurgia ocular prévia" e apagava diagnóstico, porque a busca por LIO não conhecia acento. Corrigido; "lente artificial" e "coloquei a lente" passam a valer como evidência de pseudofacia
 - 2026-12-26 · memória: [revisao-2026-12-26-cilindro-antigo-na-refoto](../memorias/revisao-2026-12-26-cilindro-antigo-na-refoto.md): Leitura do TOPCON sem cilindro limpava o eixo e deixava o cilindro antigo na ficha. Agora cilindro e eixo saem juntos, com aviso do olho e do valor apagado; esférico ausente segue a mesma regra
 - 2026-12-26 · memória: [revisao-2026-12-26-pausa-exame-paciente-seguinte](../memorias/revisao-2026-12-26-pausa-exame-paciente-seguinte.md): A pausa de exame nascia armada e entrava sozinha na gravação seguinte, mesmo de outro paciente; "retorno daqui um ou dois anos" criava essa pausa. Agora nasce desarmada e só o clique em Retomar a anexa

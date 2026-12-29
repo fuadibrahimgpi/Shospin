@@ -930,10 +930,13 @@ async function injectAll(force = false) {
     }
   }
 
-  // Olho sem resposta: nada do áudio entra, nem o exame. Lido aqui, depois das
-  // esperas: a análise pode ter terminado no meio desta injeção.
-  const _ladoRetido = !force && !!audioData?.lado_pendente;
-  if (_ladoRetido) combinedData.examesNormais = null;
+  // Olho sem resposta ou consulta suspensa para conferência: nada do áudio entra, nem
+  // o exame. Lido aqui, depois das esperas: a análise pode ter terminado no meio
+  // desta injeção.
+  const _suspensa = !!audioData && !audioDataInjected &&
+    (audioData.revisao_manual === true || audioData.noiseDetected === true || audioData.tipo_consulta === 'invalida');
+  const _audioRetido = !force && (_suspensa || !!audioData?.lado_pendente);
+  if (_audioRetido) combinedData.examesNormais = null;
 
   // Áudio
   if (temAudio) {
@@ -1180,9 +1183,9 @@ async function injectAll(force = false) {
 
       // CIDs a mesclar: os do OCR desta passada OU, numa passada de áudio, os CIDs
       // refrativos pendentes de uma passada de câmera anterior do mesmo paciente.
-      // Olho sem resposta: o campo ainda tem o diagnóstico do áudio; os CIDs do
+      // Áudio retido: o campo ainda tem o diagnóstico sem conferência; os CIDs do
       // ticket ficam pendentes e entram junto com ele.
-      const cidsToMerge = _ladoRetido ? [] : ocrCids.length
+      const cidsToMerge = _audioRetido ? [] : ocrCids.length
         ? ocrCids
         : (combinedData.audio && _pendingOcrRefracaoCids.length ? [..._pendingOcrRefracaoCids] : []);
 

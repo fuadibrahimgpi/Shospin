@@ -31,7 +31,7 @@ Up: [Cofre](../INDEX.md)
 - [exame-nomeado-por-deducao](exame-nomeado-por-deducao.md): nome de exame na conduta só pode vir da fala do médico; H400 não acompanha OCT/campo visual por padrão
 - [ordem-olhos-od-antes-de-oe](ordem-olhos-od-antes-de-oe.md): Em qualquer descrição por olho, OD vem sempre antes de OE — ordem do prontuário, nunca a da fala
 
-## Projeto (estado e logs) (47)
+## Projeto (estado e logs) (48)
 
 - [lubrificante-registro-padrao](lubrificante-registro-padrao.md): "lubrificante(s)" dito pelo médico vira "Carmelose sódica ou hialuronato de sódio" no tratamento (decisão 2026-11-05); marca/princípio dito vence
 - [laudo-oct-modo-painel](laudo-oct-modo-painel.md): Modo OCT do painel (2026-11-09) injeta o laudo da skill de OCT glaucoma no campo OCT da aba Glaucoma; rótulo/ID real do campo NUNCA conferido no DOM — PENDENTE
@@ -79,4 +79,5 @@ Up: [Cofre](../INDEX.md)
 - [revisao-2026-12-26-pausa-exame-paciente-seguinte](revisao-2026-12-26-pausa-exame-paciente-seguinte.md): A pausa de exame nascia armada e entrava sozinha na gravação seguinte, mesmo de outro paciente; "retorno daqui um ou dois anos" criava essa pausa. Agora nasce desarmada e só o clique em Retomar a anexa
 - [revisao-2026-12-26-cilindro-antigo-na-refoto](revisao-2026-12-26-cilindro-antigo-na-refoto.md): Leitura do TOPCON sem cilindro limpava o eixo e deixava o cilindro antigo na ficha. Agora cilindro e eixo saem juntos, com aviso do olho e do valor apagado; esférico ausente segue a mesma regra
 - [revisao-2026-12-29-cilios-viravam-cirurgia](revisao-2026-12-29-cilios-viravam-cirurgia.md): "Cílios" na queixa virava "cirurgia ocular prévia" e apagava diagnóstico, porque a busca por LIO não conhecia acento. Corrigido; "lente artificial" e "coloquei a lente" passam a valer como evidência de pseudofacia
+- [revisao-2026-12-29-camera-em-consulta-suspensa](revisao-2026-12-29-camera-em-consulta-suspensa.md): Consulta suspensa para conferência deixava a câmera levar à ficha o exame do áudio e, na primeira consulta, buscar o CID do diagnóstico não conferido. Agora a câmera leva só as medidas até o médico clicar em Injetar
 - [digitalizacao-fichas-ferramenta](digitalizacao-fichas-ferramenta.md): Ferramenta separada (fora do repo shosp) que renomeia fichas escaneadas para NOME_CPF.pdf via Google Cloud Vision; local, decisões não especificadas e pendências

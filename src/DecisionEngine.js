@@ -2445,6 +2445,12 @@
   // óculos ("queria ver de lente", "a lente do óculos riscou") — aceitá-la faria o
   // guard não disparar justamente na consulta que o motivou. Entram as formas em que
   // a lente é a INTRAOCULAR: o médico falando dela no exame, ou o relato do implante.
+  // Óculos e lente de contato usam os mesmos verbos: nas formas "coloquei/troquei"
+  // e "lente artificial" essas palavras por perto anulam a evidência.
+  const _LENTE_DE_FORA = '(?:contato|grau|oculos?|gelatinosas?|armacao)';
+  const _SEM_LENTE_DE_FORA_ANTES = `(?<!\\b${_LENTE_DE_FORA}\\b(?:\\s+\\w+){0,6}\\s*)`;
+  const _SEM_LENTE_DE_FORA_DEPOIS = `(?!(?:\\s+\\w+){0,4}\\s+${_LENTE_DE_FORA}\\b)`;
+
   const _LENTE_EVIDENCIA_RE = new RegExp([
     'catarat|catara\\s?ta|cata\\s?rata|facectomia|facoemulsif|\\blios?\\b|intra\\s?ocular',
     'pseudofac|\\byag\\b|capsulotomi|implant',
@@ -2460,10 +2466,16 @@
     'limpeza\\s+d[ao]s?\\s+lentes?',
     '\\b(?:a|as)\\s+lentes?\\s+(?:esta|estao|est\\wo|ta|tao|t\\wo|ficou|ficaram|e)\\b',
     'lentes?\\s+(?:transparente|bem\\s+posicionada|opacificada|do\\s+olho|dentro\\s+do\\s+olho)',
+    `lentes?\\s+artificia(?:l|is)\\b(?!\\s+(?:d[eo]s?\\s+)?${_LENTE_DE_FORA}\\b)`,
+    `${_SEM_LENTE_DE_FORA_ANTES}\\b(?:coloqu|troqu)\\w*\\s+(?:(?:a|as|uma|duas|essa)\\s+)?lentes?\\b${_SEM_LENTE_DE_FORA_DEPOIS}`,
+    `${_SEM_LENTE_DE_FORA_ANTES}\\blentes?\\s+(?:(?!${_LENTE_DE_FORA}\\b)\\w+\\s+){0,4}(?:coloqu|troqu)\\w*${_SEM_LENTE_DE_FORA_DEPOIS}`,
   ].join('|'));
 
   // Afirmações de lente na SAÍDA do modelo (o que o guard procura para desfazer).
-  const _LENTE_AFIRMADA_SRC = 'pseudofac\\w*|lentes?\\s+intra-?\\s?ocular(?:es)?|\\bLIOs?\\b|\\bZ\\s?96\\.?1\\b|facectomia\\w*|facoemulsifica\\w*|cirurgia(?:\\s+\\S+){0,2}\\s+de\\s+catarata|catarata\\s+operada|operad[ao]s?\\s+de\\s+catarata';
+  // "LIO" com fronteira própria: o \b não conhece acento e achava LIO dentro de
+  // "cílios". Letra acentuada e acento solto (NFD) contam como letra.
+  const _LETRA = '[A-Za-z0-9_\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u024F\\u0300-\\u036F]';
+  const _LENTE_AFIRMADA_SRC = 'pseudofac\\w*|lentes?\\s+intra-?\\s?ocular(?:es)?|(?<!' + _LETRA + ')LIOs?(?!' + _LETRA + ')|\\bZ\\s?96\\.?1\\b|facectomia\\w*|facoemulsifica\\w*|cirurgia(?:\\s+\\S+){0,2}\\s+de\\s+catarata|catarata\\s+operada|operad[ao]s?\\s+de\\s+catarata';
   const _NEUTRO_CIRURGIA = 'cirurgia ocular prévia (tipo não especificado)';
 
   // Marca as respostas em que a pseudofacia foi desfeita por falta de evidência —

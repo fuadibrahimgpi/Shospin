@@ -4707,6 +4707,57 @@ test('[LENTE-EV-1] caso real: cirurgia sem nome não vira Z961 e a presbiopia so
   expect(decision.guardsApplied.some(g => /não falou de lente/i.test(g))).toBe(true);
 });
 
+test('[CILIOS-1] "cílios" (NFC e NFD) não vira cirurgia em campo nenhum', () => {
+  for (const forma of ['NFC', 'NFD']) {
+    const dados = {
+      diagnostico: 'H010 - Blefarite com crostas nos cílios',
+      antecedentes_oftalmologicos: 'Cílios grudados pela manhã (supercílio íntegro)',
+      hda: 'Refere coceira no cílio e no supercílio',
+      retorno: 'Retorno para rever os cílios',
+      biomicroscopia: 'AO: cílios com crostas, pseudofacia'
+    };
+    for (const c of Object.keys(dados)) dados[c] = dados[c].normalize(forma);
+    const decision = _decidir({ tipo_consulta: 'retorno', dados: { ...dados } }, 'os cilios amanhecem grudados isso e blefarite');
+    const d = decision.clonedAIResponse.dados;
+    for (const c of ['diagnostico', 'antecedentes_oftalmologicos', 'hda', 'retorno']) expect(d[c]).toBe(dados[c]);
+    expect(d.biomicroscopia).toContain('cílios com crostas'.normalize(forma));
+  }
+  const limpo = _decidir({ tipo_consulta: 'retorno', dados: { antecedentes_oftalmologicos: 'Cílios grudados' } },
+    'os cilios amanhecem grudados');
+  expect(limpo.guardsApplied.some(g => /não falou de lente/i.test(g))).toBe(false);
+});
+
+test('[CILIOS-2] "LIO", "LIOs", "(LIO)" e "LIO:" continuam desfeitos sem evidência', () => {
+  for (const texto of ['LIO AO', 'LIOs AO', 'Operada (LIO)', 'LIO: transparente']) {
+    const decision = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: texto + '\nH524 - Presbiopia' } }, 'vim ver o grau');
+    expect(decision.clonedAIResponse.dados.diagnostico).toBe('H524 - Presbiopia');
+  }
+});
+
+test('[CILIOS-3] "lente artificial", "coloquei" e "troquei a lente" são evidência', () => {
+  for (const fala of ['eu tenho lente artificial nos dois', 'as lentes artificiais', 'eu coloquei a lente',
+    'troquei as lentes', 'a lente eu troquei faz dois anos', 'coloquei uma lente artificial nao uso mais oculos']) {
+    const decision = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'Z961 - Presença de lente intra-ocular AO' } }, fala);
+    expect(decision.clonedAIResponse.dados.diagnostico).toContain('Z961');
+  }
+});
+
+test('[CILIOS-4] formas novas não aceitam lente de contato, de grau nem de óculos', () => {
+  for (const fala of ['coloquei a lente de contato', 'troquei a lente do oculos', 'troquei as lentes dos meus oculos',
+    'coloquei uma lente de grau', 'no oculos eu troquei a lente', 'a lente de contato eu troquei']) {
+    const decision = _decidir({ tipo_consulta: 'retorno', dados: { diagnostico: 'Z961 - Presença de lente intra-ocular AO' } }, fala);
+    expect(decision.clonedAIResponse.dados.diagnostico).not.toContain('Z961');
+  }
+});
+
+test('[CILIOS-5] texto com "cílios" não conta como lente já escrita na biomicroscopia', () => {
+  const src = readSrcNormalized('scripts', 'sidepanel-constants.js');
+  const jaAfirma = new Function(_extractFn(src, '_textoJaAfirmaPseudofacia') + '\nreturn _textoJaAfirmaPseudofacia;')();
+  expect(jaAfirma('OD: supercílio íntegro, cristalino transparente')).toBe(false);
+  expect(jaAfirma('OD: supercílio íntegro, cristalino transparente'.normalize('NFD'))).toBe(false);
+  expect(jaAfirma('OD: pseudofacia, LIO transparente')).toBe(true);
+});
+
 test('[LENTE-EV-2] cirurgia de catarata DITA na consulta: Z961 e a lente ficam intactos', () => {
   const raw = {
     tipo_consulta: 'retorno',

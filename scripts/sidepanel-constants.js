@@ -513,7 +513,8 @@ const MAX_TIME = 15000;
  * com "cristalino transparente" — ou seja, o olho FÁCICO. Ver _aplicaLente.
  */
 function _textoJaAfirmaPseudofacia(baseText) {
-  return /pseudofac|\bLIO\b|lente\s+intra\s?ocular/i.test(baseText || '');
+  // Sem \b no "LIO": ele não conhece acento e achava LIO dentro de "cílios".
+  return /pseudofac|(?<![A-Za-z0-9_\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u0300-\u036F])LIO(?![A-Za-z0-9_\u00C0-\u00D6\u00D8-\u00F6\u00F8-\u024F\u0300-\u036F])|lente\s+intra\s?ocular/i.test(baseText || '');
 }
 
 /**

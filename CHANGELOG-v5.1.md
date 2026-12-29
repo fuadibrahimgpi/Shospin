@@ -1,3 +1,17 @@
+# CHANGELOG — v5.1.20
+
+Lote 1 da revisão geral de 2026-12-25: informação clínica errada. Detalhes de cada item em `vault/memorias/revisao-2026-12-*.md`.
+
+- **Item 2:** pausa de exame não entra sozinha no paciente seguinte. Ressalvas no item 42 (lote 2).
+- **Item 3:** remédio em uso não vira "Nega uso".
+- **Item 4:** colírio suspenso não volta ao tratamento.
+- **Itens 5 e 41:** olho conferido pela fala. Alteração de exame com lado em dúvida pergunta OD, OE ou AO em um clique; no resto, olho não mencionado é AO.
+- **Item 6:** "não precisa dilatar" não é lido como dilatação.
+- **Item 7:** suspeita de glaucoma não some com pressão alta.
+- **Item 8:** leitura sem cilindro não deixa o cilindro antigo na ficha.
+- **Item 44:** "cílios" não vira "cirurgia ocular prévia".
+- **Item 45:** consulta suspensa para conferência não vai à ficha pela câmera.
+
 # CHANGELOG — v5.1.5
 
 ## Correções de segurança clínica (2026-07-21, a partir do log de 4 consultas)

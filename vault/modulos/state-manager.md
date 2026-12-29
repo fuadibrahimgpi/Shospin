@@ -18,6 +18,7 @@ API sobre as variáveis de sessão: `resetSession()`, `getSnapshot()`, `setHookF
 - [dilatacao-contaminacao-fase2](../memorias/dilatacao-contaminacao-fase2.md): Dilatação virou fila multi-paciente (v5.1.5, _shospDilatacaoPausas) — opt-in por slot; histórico da contaminação entre pacientes
 - [reestruturacao-fases](../memorias/reestruturacao-fases.md): Plano de reestruturação Caminho B — fases −1/0/1 executadas (2026-07-14); fases 2–4 planejadas sob demanda
 - [revisao-2026-12-29-camera-em-consulta-suspensa](../memorias/revisao-2026-12-29-camera-em-consulta-suspensa.md): Consulta suspensa para conferência deixava a câmera levar à ficha o exame do áudio e, na primeira consulta, buscar o CID do diagnóstico não conferido. Agora a câmera leva só as medidas até o médico clicar em Injetar
+- [revisao-2026-12-29-olho-confirmado-na-duvida](../memorias/revisao-2026-12-29-olho-confirmado-na-duvida.md): Decisão do médico: o olho segue a leitura do Gemini; alteração de exame com lado em dúvida pergunta OD, OE ou AO em uma tela de um clique; olho não mencionado no resto é AO
 
 ---
 

@@ -1317,8 +1317,9 @@
   const _CORRECAO_CLARA = String.raw`alias|(?<!\b(?:igual|mesmo|bom|boa)\s)ou\s+melhor|melhor\s+dizendo|nao\s*,?\s*(?:pera|espera)|pera|pensando\s+(?:bem|melhor)`;
   const _AUTOCORRECAO_RE = new RegExp(String.raw`\b(?:${_CORRECAO_CLARA}|na\s+verdade)\b`);
   const _SO_LIGACAO_RE = /^(?:\s|[.,;!?]|#\d+|\b(?:e|mas|entao|nao|vamos|vou|a\s+gente|pode|o\s+senhor|a\s+senhora|que|(?:(?:acho|seria|vai\s+ser)\s+)?melhor)\b)*$/;
-  // Decisão desfeita no fim, sem outro verbo. As formas fracas só valem coladas ao remédio/verbo.
-  const _DESFEITO_NO_FIM_RE = new RegExp(String.raw`(?:\b(?:${_CORRECAO_CLARA})\b|^(?:[\s.,;!?]|#\d+|\b(?:o|a|e|mas|colirio)\b)*\b(?:na\s+verdade\b|melhor(?=\s*,|\s+nao\b)))[\s,.]*(?:nao)?[\s,.!]*$`);
+  // Decisão desfeita no fim, sem outro verbo: só colada ao remédio/verbo. Longe dele
+  // ("mantém o Xalatan. A pressão está boa, aliás") é fecho de outra frase.
+  const _DESFEITO_NO_FIM_RE = new RegExp(String.raw`^(?:[\s.,;!?]|#\d+|\b(?:o|a|e|mas|colirio)\b)*\b(?:(?:${_CORRECAO_CLARA}|na\s+verdade)\b|melhor(?=\s*,|\s+nao\b))[\s,.]*(?:nao)?[\s,.!]*$`);
 
   // Marca entre parênteses que o léxico não conhece ("Carmelose (Fresh Tears)") também nomeia a linha.
   function _apelidosDasLinhas(linhas, Lexico) {

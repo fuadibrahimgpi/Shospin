@@ -3980,6 +3980,15 @@ function _juntas(biomicroscopia, ...lados) {
   return DecisionEngine.aplicarLados({ biomicroscopia }, q, { calazio: lados[0], pterigio: lados[1] });
 }
 
+test('[CORRECAO-FIM] palavra de correção no fim de outra frase não tira o remédio mantido', () => {
+  for (const fim of ['a pressao esta muito boa, alias', 'o senhor esta otimo pensando bem', 'a visao esta igual ou melhor',
+    'o nervo nao mudou nada, ou melhor', 'esta enxergando bem melhor', 'a pressao baixou na verdade']) {
+    const fala = 'mantem o timolol. examinei a cornea e a retina. ' + fim;
+    expect([fala, ..._susp(fala, [_T])]).toEqual([fala, _T, 0]);
+  }
+  expect(_susp('examinei a cornea e a retina. mantem o timolol, alias, nao', [_T])[0]).toBe('');
+});
+
 test('[LADO-SEM-ENTRADA] sem `lados` e sem olho na fala, olho escrito em achado de um olho só pergunta', () => {
   const r = DecisionEngine.buildDecision({ tipo_consulta: 'retorno', dados: { retorno: 'x', diagnostico: 'H110 - Pterígio', conduta: 'Retorno', biomicroscopia: 'OD: pterígio nasal' } },
     { transcribedText: 'o senhor tem um terigio examinei a cornea a pupila o cristalino e a pressao colirio lubrificante', hookFlags: {} });

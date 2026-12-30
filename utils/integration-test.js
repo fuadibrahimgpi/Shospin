@@ -3989,6 +3989,19 @@ test('[CORRECAO-FIM] palavra de correção no fim de outra frase não tira o rem
   expect(_susp('examinei a cornea e a retina. mantem o timolol, alias, nao', [_T])[0]).toBe('');
 });
 
+test('[PARAR-COLADO] "suspende" colado ao nome e seguido de outra frase é dúvida: fica fora e avisa', () => {
+  const X = 'Xalatan 1x/noite';
+  for (const fim of ['suspende a pressao deu dezesseis', 'suspende vamos fazer o campo visual', 'suspende o senhor volta em seis meses',
+    'pode parar a pressao deu dezesseis', 'para a pressao deu dezesseis', 'pode tirar a pressao deu dezesseis', 'interrompe a visao esta boa']) {
+    const fala = 'o xalatan continua o timolol ' + fim;
+    expect([fala, ..._susp(fala, [X, _T])]).toEqual([fala, X, 1]);
+  }
+  for (const fala of ['mantem o timolol suspende a lente de contato', 'continua o timolol vou tirar a pressao', 'mantem o timolol para a pressao',
+    'mantem o timolol parou de arder', 'mantem o timolol para o senhor usar a noite']) {
+    expect([fala, ..._susp(fala, [_T])]).toEqual([fala, _T, 0]);
+  }
+});
+
 test('[LADO-SEM-ENTRADA] sem `lados` e sem olho na fala, olho escrito em achado de um olho só pergunta', () => {
   const r = DecisionEngine.buildDecision({ tipo_consulta: 'retorno', dados: { retorno: 'x', diagnostico: 'H110 - Pterígio', conduta: 'Retorno', biomicroscopia: 'OD: pterígio nasal' } },
     { transcribedText: 'o senhor tem um terigio examinei a cornea a pupila o cristalino e a pressao colirio lubrificante', hookFlags: {} });

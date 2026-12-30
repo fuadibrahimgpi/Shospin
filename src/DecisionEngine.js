@@ -1321,6 +1321,14 @@
   // ("mantém o Xalatan. A pressão está boa, aliás") é fecho de outra frase.
   const _DESFEITO_NO_FIM_RE = new RegExp(String.raw`^(?:[\s.,;!?]|#\d+|\b(?:o|a|e|mas|colirio)\b)*\b(?:(?:${_CORRECAO_CLARA}|na\s+verdade)\b|melhor(?=\s*,|\s+nao\b))[\s,.]*(?:nao)?[\s,.!]*$`);
 
+  // "o Timolol suspende a pressão deu dezesseis": fala sem pontuação, verbo de parar colado ao
+  // nome e seguido de outra frase. É dúvida: não vai ao tratamento e avisa. Não conta quando o
+  // verbo tem outro objeto ("suspende a lente de contato", "vou tirar a pressão", "parou de arder").
+  const _COLADO_AO_NOME = String.raw`#(\d+)(?:\s+(?:o\s+senhor|a\s+senhora|a\s+gente|eu|voce|vai|vou|vamos|pode|podemos|deve|quero|que|ja|hoje|agora|entao|esse|este|ai))*\s+`;
+  const _OUTRO_OBJETO_PARAR = String.raw`(?!\s+de\s+(?!usar|pingar|tomar)|(?:\s+(?:o|a|os|as|seu|sua|uso|de|do|da))*\s+(?:lentes?|maquiagem|rimel|cigarro|fumo|oculos|celular|tela|academia|natacao|piscina|losartana|metformina|insulina|enalapril|captopril|atenolol|propranolol|anlodipino|sinvastatina|aas)\b)`;
+  const _OUTRA_FRASE_DEPOIS = String.raw`(?=\s+(?:a\s+pressao\s+(?:deu|esta|ta|ficou|caiu|baixou|subiu)|vamos|retorno|(?:o\s+senhor|a\s+senhora)\s+(?:volta|retorna|vai|vem|faz|esta))\b)`;
+  const _PARAR_COLADO_RE = new RegExp(String.raw`${_COLADO_AO_NOME}(?:(?:suspend\w*|interromp\w*|descontinu\w*|parar|parou|pare|encerr\w*)(?![a-z])${_OUTRO_OBJETO_PARAR}|(?:para|tirar|tira|tiro|retirar|retira|cortar|corta)(?![a-z])${_OUTRA_FRASE_DEPOIS})`, 'g');
+
   // Marca entre parênteses que o léxico não conhece ("Carmelose (Fresh Tears)") também nomeia a linha.
   function _apelidosDasLinhas(linhas, Lexico) {
     const apelidos = [];
@@ -1428,6 +1436,23 @@
         marcar(i, e.tipo === 'S' ? 'suspende' : (e.tipo === 'N' ? 'negou' : 'mantem'));
         if (incerto) marcar(i, 'incerto');
       }
+    }
+
+    // Verbo de parar colado ao nome que nenhuma regra ligou a ele: dúvida.
+    for (const m of t.matchAll(_PARAR_COLADO_RE)) {
+      const nome = Number(m[1]);
+      const fimVerbo = m.index + m[0].length;
+      const e = eventos.find(x => x.tipo === 'S' && x.fim === fimVerbo);
+      if (e && e.alvo === nome) continue;
+      if (e && e.alvo !== null && e.alvo !== undefined) {
+        // "o Timolol pode parar o Xalatan continua a pressão…": não dá para saber qual dos dois.
+        const segue = eventos.find(x => x.tipo === 'M' && x.obj === null && x.ini > e.fim);
+        if (e.obj === null || !segue || !new RegExp(`#${e.obj}\\s*$`).test(t.slice(e.fim, segue.ini))) continue;
+        if (eventos.some(x => x !== e && x.alvo === nome)) continue;
+        marcar(e.obj, 'incerto');
+      }
+      marcar(nome, 'suspende');
+      marcar(nome, 'incerto');
     }
 
     // "suspende o X, aliás, não": a decisão foi desfeita sem outro verbo.
